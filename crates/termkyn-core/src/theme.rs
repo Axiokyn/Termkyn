@@ -1,0 +1,411 @@
+//! Colores de la interfaz (los de Dokyn) y de la terminal: mezcla la configuración con lo que dice
+//! el escritorio.
+
+use crate::color::Rgba;
+use crate::config::{BgStyle, Config, Scheme, ThemeMode};
+use crate::xdg;
+use termkyn_vt::term::Theme;
+
+/// Lo que se lee del sistema una vez (y al recargar).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemLook {
+    pub dark: bool,
+    pub accent: Option<Rgba>,
+}
+
+impl SystemLook {
+    pub fn detect() -> SystemLook {
+        let kde = xdg::read_ini(&xdg::config_home().join("kdeglobals"));
+        let mut dark = None;
+        let mut accent = None;
+        if let Some(g) = kde.get("General") {
+            accent = g.get("AccentColor").and_then(|s| Rgba::parse_kde(s));
+            if let Some(scheme) = g.get("ColorScheme") {
+                dark = Some(scheme.to_lowercase().contains("dark"));
+            }
+        }
+        if let Some(w) = kde.get("Colors:Window")
+            && let Some(bg) = w.get("BackgroundNormal").and_then(|s| Rgba::parse_kde(s))
+        {
+            dark = Some(bg.luminance() < 0.2);
+        }
+        if accent.is_none() {
+            accent =
+                kde.get("Colors:Selection").and_then(|s| s.get("BackgroundNormal")).and_then(|s| Rgba::parse_kde(s));
+        }
+        let gtk = xdg::read_ini(&xdg::config_home().join("gtk-3.0/settings.ini"));
+        if let Some(s) = gtk.get("Settings")
+            && dark.is_none()
+        {
+            dark = s
+                .get("gtk-application-prefer-dark-theme")
+                .map(|v| v == "1" || v == "true")
+                .or_else(|| s.get("gtk-theme-name").map(|t| t.to_lowercase().contains("dark")));
+        }
+        SystemLook { dark: dark.unwrap_or(true), accent }
+    }
+}
+
+/// Paleta resuelta para dibujar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Palette {
+    pub dark: bool,
+    pub accent: Rgba,
+    pub on_accent: Rgba,
+    /// Fondo de la ventana (ya con opacidad) y su borde.
+    pub bg: Rgba,
+    pub border: Rgba,
+    /// Texto principal y secundario.
+    pub fg: Rgba,
+    pub fg_dim: Rgba,
+    /// Fondo de menús y paneles.
+    pub panel: Rgba,
+    pub panel_border: Rgba,
+    pub hover: Rgba,
+    pub pressed: Rgba,
+    pub field: Rgba,
+    pub separator: Rgba,
+    pub shadow: Rgba,
+    pub good: Rgba,
+    pub bad: Rgba,
+    pub warn: Rgba,
+}
+
+/// Contraste mínimo para texto chico (WCAG AA).
+const TEXT_CONTRAST: f32 = 4.5;
+
+fn text_color(dark: bool) -> Rgba {
+    if dark { Rgba::rgb8(0xf2, 0xf2, 0xf5) } else { Rgba::rgb8(0x1c, 0x1c, 0x21) }
+}
+
+/// Corre `c` lo justo para que se distinga de `bg`.
+pub fn readable(c: Rgba, bg: Rgba, min: f32) -> Rgba {
+    let bg = bg.with_alpha(1.0);
+    let dark_bg = bg.is_dark();
+    let mut c = c;
+    for _ in 0..20 {
+        if c.contrast(&bg) >= min {
+            break;
+        }
+        c = if dark_bg { c.lighten(0.08) } else { c.darken(0.08) };
+    }
+    c
+}
+
+impl Palette {
+    /// El acento, oscurecido o aclarado lo justo para que un texto se lea sobre `bg` (un
+    /// celeste sobre blanco no llega al contraste mínimo).
+    pub fn accent_text(&self, bg: Rgba) -> Rgba {
+        readable(self.accent, bg, TEXT_CONTRAST)
+    }
+
+    /// La de la ventana de ajustes y los dibujos: sigue al tema, con cualquier fondo de terminal.
+    pub fn resolve(cfg: &Config, sys: &SystemLook) -> Palette {
+        Palette::with(cfg, sys, is_dark(cfg, sys))
+    }
+
+    /// La de lo que va encima del fondo de la terminal: con un fondo claro elegido a mano el texto
+    /// va oscuro aunque el tema sea oscuro.
+    pub fn over_terminal(cfg: &Config, sys: &SystemLook) -> Palette {
+        Palette::with(cfg, sys, background(cfg, sys).is_dark())
+    }
+
+    fn with(cfg: &Config, sys: &SystemLook, dark: bool) -> Palette {
+        let g = &cfg.general;
+        let accent = if g.accent_from_system { sys.accent.unwrap_or(g.accent) } else { g.accent };
+        let on_accent = if accent.luminance() > 0.45 { Rgba::BLACK } else { Rgba::WHITE };
+        let fg = text_color(dark);
+        let line = if dark { Rgba::WHITE } else { Rgba::BLACK };
+        let border = if cfg.look.border_accent {
+            accent.with_alpha(cfg.look.border_opacity)
+        } else {
+            line.with_alpha(cfg.look.border_opacity * if dark { 0.5 } else { 0.35 })
+        };
+        let pick = |d: u32, l: u32| hex(if dark { d } else { l });
+        Palette {
+            dark,
+            accent,
+            on_accent,
+            bg: background(cfg, sys).with_alpha(cfg.look.bg_opacity),
+            border,
+            fg,
+            fg_dim: fg.with_alpha(0.62),
+            panel: pick(0x24252b, 0xf3f3f6),
+            panel_border: line.with_alpha(if dark { 0.12 } else { 0.10 }),
+            hover: fg.with_alpha(if dark { 0.10 } else { 0.07 }),
+            pressed: fg.with_alpha(if dark { 0.16 } else { 0.12 }),
+            field: if dark { hex(0x18191e).with_alpha(0.7) } else { Rgba::WHITE.with_alpha(0.8) },
+            separator: fg.with_alpha(if dark { 0.16 } else { 0.14 }),
+            shadow: Rgba::BLACK.with_alpha(if dark { 0.55 } else { 0.32 }),
+            good: pick(0x4cc38a, 0x1f8f5c),
+            bad: pick(0xff706b, 0xd32f2f),
+            warn: pick(0xffb13b, 0xc77700),
+        }
+    }
+}
+
+pub fn hex(v: u32) -> Rgba {
+    Rgba::rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+pub fn is_dark(cfg: &Config, sys: &SystemLook) -> bool {
+    match cfg.general.theme_mode {
+        ThemeMode::Auto => sys.dark,
+        ThemeMode::Light => false,
+        ThemeMode::Dark => true,
+    }
+}
+
+/// El color de fondo de la terminal, sin opacidad.
+pub fn background(cfg: &Config, sys: &SystemLook) -> Rgba {
+    let dark = is_dark(cfg, sys);
+    if cfg.look.bg_from_scheme {
+        hex(colors(cfg.look.scheme, dark).bg)
+    } else if dark {
+        cfg.look.bg_dark
+    } else {
+        cfg.look.bg_light
+    }
+}
+
+/// El fondo de la ventana, de arriba a abajo: las capas que arman cada estilo.
+pub fn layers(cfg: &Config, pal: &Palette) -> Vec<[(f32, Rgba); 2]> {
+    let bg = pal.bg;
+    let flat = |c: Rgba| [(0.0, c), (1.0, c)];
+    match cfg.look.background {
+        BgStyle::Solid => vec![flat(bg)],
+        // Cristal: un brillo suave arriba que se apaga hacia abajo.
+        BgStyle::Glass => {
+            let (hl, sh) = if pal.dark { (0.085, 0.16) } else { (0.45, 0.04) };
+            vec![
+                flat(bg),
+                [(0.0, Rgba::WHITE.with_alpha(hl)), (0.55, Rgba::WHITE.with_alpha(0.0))],
+                [(0.45, Rgba::BLACK.with_alpha(0.0)), (1.0, Rgba::BLACK.with_alpha(sh))],
+            ]
+        }
+        // Esmerilado: un velo parejo con un toque del acento.
+        BgStyle::Acrylic => {
+            let veil = if pal.dark { 0.1 } else { 0.2 };
+            vec![flat(bg), flat(Rgba::WHITE.mix(pal.accent, 0.7).with_alpha(veil))]
+        }
+        BgStyle::Gradient => {
+            let top = bg.mix(pal.accent.with_alpha(bg.a), if pal.dark { 0.30 } else { 0.24 });
+            vec![[(0.0, top), (1.0, bg.darken(if pal.dark { 0.2 } else { 0.04 }))]]
+        }
+    }
+}
+
+/// Los colores de un esquema: fondo, texto y los 16 de siempre.
+pub struct Colors {
+    pub bg: u32,
+    pub fg: u32,
+    pub c: [u32; 16],
+}
+
+pub fn colors(s: Scheme, dark: bool) -> Colors {
+    let (bg, fg, c) = match (s, dark) {
+        (Scheme::Own, true) => (
+            0x1a1b21,
+            0xe6e7ee,
+            [
+                0x3a3c47, 0xf2667a, 0x4cc38a, 0xf2b84b, 0x5b9dff, 0xb48cf7, 0x3cc2cf, 0xc9ccd8, 0x6b6f80, 0xff8c9b,
+                0x73dba8, 0xffd07a, 0x8bbaff, 0xccb0ff, 0x74dce6, 0xffffff,
+            ],
+        ),
+        (Scheme::Own, false) => (
+            0xf6f6fa,
+            0x24262e,
+            [
+                0x24262e, 0xc9304a, 0x1f8555, 0x9a6700, 0x1f66d1, 0x7d46d6, 0x0e7c88, 0x8a8e9c, 0x5c6070, 0xe0485f,
+                0x2b9c67, 0xb37a08, 0x3a7fe8, 0x9460e8, 0x1b95a2, 0x3a3d48,
+            ],
+        ),
+        (Scheme::Night, true) => (
+            0x1a1b26,
+            0xc0caf5,
+            [
+                0x414868, 0xf7768e, 0x9ece6a, 0xe0af68, 0x7aa2f7, 0xbb9af7, 0x7dcfff, 0xa9b1d6, 0x565f89, 0xff899d,
+                0xb3e285, 0xf2c47f, 0x93b5ff, 0xcdb2ff, 0x9bdcff, 0xd5dcf8,
+            ],
+        ),
+        (Scheme::Night, false) => (
+            0xe6e9f5,
+            0x343b58,
+            [
+                0x343b58, 0xb3324c, 0x4d6b1f, 0x8f5e15, 0x2e5fc2, 0x7847bd, 0x166b84, 0x7d839e, 0x6a7087, 0xc94460,
+                0x5d7f29, 0xa56f1e, 0x3f72db, 0x8b5ad0, 0x1f7f9b, 0x4a5270,
+            ],
+        ),
+        (Scheme::Pastel, true) => (
+            0x1e1e2e,
+            0xcdd6f4,
+            [
+                0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de, 0x6c7086, 0xf7a3ba,
+                0xbcebb8, 0xfbeac2, 0xa4c5fb, 0xf8d3ee, 0xaeeae0, 0xe2e8f9,
+            ],
+        ),
+        (Scheme::Pastel, false) => (
+            0xeff1f5,
+            0x4c4f69,
+            [
+                0x4c4f69, 0xd20f39, 0x33821f, 0xa86508, 0x1e66f5, 0xb5489b, 0x147a80, 0x8c8fa1, 0x6c6f85, 0xe0304f,
+                0x40962b, 0xbd7613, 0x3a7af7, 0xc65cad, 0x1b8f95, 0x5c5f77,
+            ],
+        ),
+        (Scheme::Frost, true) => (
+            0x2e3440,
+            0xd8dee9,
+            [
+                0x4c566a, 0xcf707a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0, 0xd8dee9, 0x7b879d, 0xd98790,
+                0xb5cc9f, 0xf0d6a2, 0x98b3ce, 0xc3a3bd, 0x9fcfdc, 0xeceff4,
+            ],
+        ),
+        (Scheme::Frost, false) => (
+            0xeceff4,
+            0x2e3440,
+            [
+                0x2e3440, 0xac3f4b, 0x4c7239, 0x8c6416, 0x3f6797, 0x80527a, 0x2f7184, 0x7f8aa0, 0x5f6b82, 0xbf4f5b,
+                0x5b8646, 0xa1761f, 0x4e79ad, 0x95648e, 0x3c8499, 0x434c5e,
+            ],
+        ),
+        (Scheme::Earth, true) => (
+            0x282828,
+            0xebdbb2,
+            [
+                0x504945, 0xea6962, 0xa9b665, 0xd8a657, 0x7daea3, 0xd3869b, 0x89b482, 0xd4be98, 0x7c6f64, 0xf38079,
+                0xbcc87c, 0xe6b86d, 0x93c1b7, 0xe09db0, 0x9dc696, 0xfbf1c7,
+            ],
+        ),
+        (Scheme::Earth, false) => (
+            0xfbf1c7,
+            0x3c3836,
+            [
+                0x3c3836, 0xb0201a, 0x5f6b0c, 0x8f5d0c, 0x24626f, 0x8f3f71, 0x356b4c, 0x8f8272, 0x6f6459, 0xc4332c,
+                0x727f12, 0xa66e14, 0x327885, 0xa65285, 0x447f5d, 0x504945,
+            ],
+        ),
+        (Scheme::Neon, true) => (
+            0x191a21,
+            0xf8f8f2,
+            [
+                0x44475a, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xbd93f9, 0xff79c6, 0x8be9fd, 0xd6d7e0, 0x6272a4, 0xff6e6e,
+                0x69ff94, 0xffffa5, 0xd6acff, 0xff92df, 0xa4ffff, 0xffffff,
+            ],
+        ),
+        (Scheme::Neon, false) => (
+            0xfdfdff,
+            0x1f1f2b,
+            [
+                0x1f1f2b, 0xd81e3a, 0x087f3a, 0x8a6d00, 0x6a3fd1, 0xc2258a, 0x007a94, 0x83859a, 0x62657c, 0xee3350,
+                0x0c9947, 0xa38200, 0x7f54e6, 0xd93d9f, 0x0891ae, 0x3b3c4f,
+            ],
+        ),
+        (Scheme::Sun, true) => (
+            0x002b36,
+            0xa9b8b9,
+            [
+                0x1c4a55, 0xe8504d, 0x98a80f, 0xc99a12, 0x3a9ae0, 0xdf4a90, 0x35ada3, 0xc8d0c4, 0x6f8c93, 0xf06a55,
+                0xaebd2a, 0xddb02f, 0x5cb2f0, 0xe96ba6, 0x52c4ba, 0xfdf6e3,
+            ],
+        ),
+        (Scheme::Sun, false) => (
+            0xfdf6e3,
+            0x4f666e,
+            [
+                0x073642, 0xc72a27, 0x657200, 0x8c6900, 0x1a6fb0, 0xb82b70, 0x1a7a72, 0x84928f, 0x5f747c, 0xd9402f,
+                0x788600, 0xa27a00, 0x2682cc, 0xcf3d84, 0x229088, 0x2c4a53,
+            ],
+        ),
+        (Scheme::Mono, true) => (
+            0x17181b,
+            0xdcdde0,
+            [
+                0x3c3d42, 0xf0f1f3, 0xb9bbc1, 0xd6d8dc, 0xa5a7ae, 0xc6c8cd, 0xe2e3e6, 0xcfd1d5, 0x75777e, 0xffffff,
+                0xcfd1d6, 0xe9eaed, 0xbcbec4, 0xdadce0, 0xf3f4f6, 0xffffff,
+            ],
+        ),
+        (Scheme::Mono, false) => (
+            0xfafafb,
+            0x2b2c30,
+            [
+                0x2b2c30, 0x101113, 0x55575e, 0x3e4046, 0x64666d, 0x4a4c52, 0x2f3035, 0x8b8d94, 0x6d6f76, 0x000000,
+                0x46484e, 0x2c2d32, 0x56585f, 0x3b3d42, 0x202125, 0x1b1c1f,
+            ],
+        ),
+    };
+    Colors { bg, fg, c }
+}
+
+fn rgb(c: Rgba) -> [u8; 3] {
+    let [r, g, b, _] = c.with_alpha(1.0).premul8();
+    [r, g, b]
+}
+
+/// Los colores que usa el motor: los del esquema sobre el fondo elegido.
+pub fn terminal(cfg: &Config, sys: &SystemLook) -> Theme {
+    let bg = background(cfg, sys);
+    let dark = bg.is_dark();
+    let s = colors(cfg.look.scheme, dark);
+    let pal = Palette::over_terminal(cfg, sys);
+    let fg = hex(s.fg);
+    let cursor = if cfg.text.cursor_accent { readable(pal.accent, bg, 2.0) } else { fg };
+    Theme { fg: rgb(fg), bg: rgb(bg), cursor: rgb(cursor), palette: s.c.map(|c| rgb(hex(c))), dark }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DARK: SystemLook = SystemLook { dark: true, accent: None };
+    const LIGHT: SystemLook = SystemLook { dark: false, accent: None };
+
+    /// Con cualquier esquema, claro u oscuro, se lee todo lo que escriben los programas.
+    #[test]
+    fn los_esquemas_se_leen() {
+        for &s in Scheme::ALL {
+            for dark in [true, false] {
+                let c = colors(s, dark);
+                let bg = hex(c.bg);
+                assert_eq!(bg.is_dark(), dark, "{s:?}");
+                assert!(hex(c.fg).contrast(&bg) >= 7.0 || s == Scheme::Sun, "{s:?} {dark} texto");
+                for (i, v) in c.c.iter().enumerate().skip(1) {
+                    let k = hex(*v).contrast(&bg);
+                    // El 8 es el gris de lo secundario y el 0, el que se confunde con el fondo.
+                    let min = if i == 8 || i == 7 {
+                        2.3
+                    } else if dark {
+                        3.4
+                    } else {
+                        3.2
+                    };
+                    assert!(k >= min, "{s:?} oscuro={dark} color {i}: {k:.2}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn el_texto_sigue_al_fondo_elegido() {
+        let mut c = Config::factory();
+        assert!(terminal(&c, &DARK).dark && !terminal(&c, &LIGHT).dark);
+        c.look.bg_from_scheme = false;
+        c.look.bg_dark = Rgba::rgb8(250, 250, 240);
+        assert!(!terminal(&c, &DARK).dark);
+        assert!(!Palette::over_terminal(&c, &DARK).dark && Palette::resolve(&c, &DARK).dark);
+    }
+
+    #[test]
+    fn el_texto_de_acento_se_lee_con_cualquier_acento() {
+        for dark in [true, false] {
+            let bg = if dark { Rgba::rgb8(0x25, 0x26, 0x2c) } else { Rgba::rgb8(0xfb, 0xfb, 0xfd) };
+            for h in (0..360).step_by(15) {
+                for l in [0.1, 0.3, 0.5, 0.7, 0.9] {
+                    let accent = Rgba::from_hsl(h as f32, 0.8, l);
+                    let pal = Palette::resolve(&Config::default(), &SystemLook { dark, accent: Some(accent) });
+                    let c = pal.accent_text(bg);
+                    assert!(c.contrast(&bg) >= TEXT_CONTRAST, "oscuro={dark} h={h} l={l}: {:.2}", c.contrast(&bg));
+                }
+            }
+        }
+    }
+}

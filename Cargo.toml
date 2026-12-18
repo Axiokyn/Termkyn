@@ -1,0 +1,76 @@
+[workspace]
+resolver = "3"
+members = ["crates/termkyn-vt", "crates/termkyn-core", "crates/termkyn", "crates/empaquetar"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.95"
+
+[workspace.dependencies]
+termkyn-vt = { path = "crates/termkyn-vt" }
+termkyn-core = { path = "crates/termkyn-core" }
+# Dibujo, siempre con el procesador: así el ejecutable no necesita ninguna biblioteca del sistema.
+ab_glyph = "0.2.33"
+ab_glyph_rasterizer = "0.1"
+resvg = { version = "0.45.1", default-features = false }
+tiny-skia = "0.11.4"
+# Letra de la terminal: contornos con ajuste a la grilla, emojis a color y ligaduras.
+skrifa = "0.49"
+harfrust = "0.15"
+unicode-width = "0.2.3"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8.23"
+# Wayland y X11, los dos en Rust puro (sin libwayland ni libxcb).
+smithay-client-toolkit = { version = "0.20.0", default-features = false }
+wayland-client = "0.31"
+wayland-backend = "0.3"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+x11rb = { version = "0.14.0", features = ["xkb", "shm", "render", "randr", "xinput", "cursor", "resource_manager", "sync", "shape"] }
+# Teclado: mapas XKB y teclas muertas sin libxkbcommon.
+kbvm = { version = "0.2", default-features = false, features = ["compose", "x11"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "pipe", "process", "pty", "stdio", "termios", "time", "shm", "mm", "system"] }
+# Imágenes adentro de la terminal.
+png = "0.17.16"
+miniz_oxide = { version = "0.8.9", features = ["with-alloc"] }
+zune-jpeg = "0.5.15"
+backhand = { version = "0.25.5", default-features = false, features = ["gzip"] }
+sha2 = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+style = { level = "allow", priority = -1 }
+complexity = { level = "allow", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# El motor de la terminal, optimizado también al probar: hay pruebas con millones de bytes.
+[profile.dev.package.termkyn-vt]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Optimizado para probar a mano, sin LTO.
+[profile.diario]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

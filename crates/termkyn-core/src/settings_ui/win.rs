@@ -1,0 +1,328 @@
+//! La ventana de ajustes para el programa: recibe el mouse y el teclado, se dibuja y pide cosas.
+
+use super::*;
+use crate::app::{Edge as Side, Pointer};
+use crate::chrome::{Hit, ResizeEdge};
+use crate::face::{Face, WindowState};
+use crate::gfx::Res;
+use crate::text::Fonts;
+use crate::view::Area;
+use termkyn_vt::keys::{self as vt, Button, Kind};
+use tiny_skia::Pixmap;
+
+/// Lo que mide al abrirse, y lo mínimo (sin la sombra).
+pub const SIZE: (f32, f32) = (980.0, 700.0);
+pub const MIN: (f32, f32) = (640.0, 420.0);
+
+pub struct SettingsWin {
+    pub ui: Settings,
+    pub cfg: Config,
+    sys: SystemLook,
+    info: Info,
+    res: Res,
+    pm: Option<Pixmap>,
+    size: (f32, f32),
+    scale: f32,
+    dirty: bool,
+    damage: Vec<Area>,
+    pub cmds: Vec<Cmd>,
+    pointer: Pointer,
+    /// Se apretó la barra de arriba: si se mueve, se arrastra la ventana.
+    grab: Option<(f32, f32)>,
+    last_click: (f64, f32, f32),
+}
+
+impl SettingsWin {
+    pub fn new(cfg: Config, sys: SystemLook, info: Info, fonts: Fonts) -> SettingsWin {
+        let mut ui = Settings::new();
+        ui.chrome.style = chrome::ButtonStyle::of(cfg.general.window_buttons);
+        SettingsWin {
+            ui,
+            cfg,
+            sys,
+            info,
+            res: Res::new(fonts),
+            pm: None,
+            size: (0.0, 0.0),
+            scale: 1.0,
+            dirty: true,
+            damage: Vec::new(),
+            cmds: Vec::new(),
+            pointer: Pointer::Arrow,
+            grab: None,
+            last_click: (f64::MIN, 0.0, 0.0),
+        }
+    }
+
+    pub fn take(&mut self) -> Vec<Cmd> {
+        std::mem::take(&mut self.cmds)
+    }
+
+    pub fn set_config(&mut self, cfg: Config, sys: SystemLook) {
+        self.dirty |= self.cfg != cfg || self.sys != sys;
+        (self.cfg, self.sys) = (cfg, sys);
+    }
+
+    pub fn set_info(&mut self, info: Info) {
+        self.dirty |= self.info != info;
+        self.info = info;
+    }
+
+    /// Las teclas nuevas de una acción.
+    fn record(&mut self, a: Action, i: &vt::Input) {
+        use vt::Key as K;
+        let plain = !(i.mods.ctrl || i.mods.alt || i.mods.logo);
+        let k = &mut self.ui.keys_ui;
+        match i.key {
+            K::Modifier(_) => return,
+            K::Escape if plain => {
+                *k = KeysUi::default();
+                return;
+            }
+            K::Backspace if plain => {
+                *k = KeysUi::default();
+                self.cfg.keys.insert(a.id().into(), String::new());
+                self.changed();
+                return;
+            }
+            // Sola, o con Mayús, es para escribir.
+            K::F(_) | K::Insert | K::PageUp | K::PageDown | K::Pause | K::PrintScreen | K::Menu => {}
+            _ if plain => {
+                k.note = Some((a, tr("Esa tecla sirve para escribir: sumale Ctrl o Alt").into()));
+                return;
+            }
+            _ => {}
+        }
+        let Some(c) = Combo::of(i) else { return };
+        let owner = Keymap::new(&self.cfg).owner(&c).filter(|o| *o != a);
+        if let Some(o) = owner {
+            // Se le saca al que lo tenía; si le quedaba otro, ese sigue.
+            let keep = self.combos(o).into_iter().filter(|x| *x != c).map(|x| x.text()).collect::<Vec<_>>().join(" ");
+            self.cfg.keys.insert(o.id().into(), keep);
+        }
+        self.cfg.keys.insert(a.id().into(), c.text());
+        if a.defaults().len() == 1 && Combo::parse(a.defaults()[0]) == Some(c) {
+            self.cfg.keys.remove(a.id());
+        }
+        let k = &mut self.ui.keys_ui;
+        k.waiting = None;
+        k.note = owner.map(|o| (a, trf!("Antes era de «{}», que quedó sin ese atajo", o.label())));
+        self.changed();
+    }
+
+    /// Todos los atajos que tiene una acción.
+    fn combos(&self, a: Action) -> Vec<Combo> {
+        match self.cfg.keys.get(a.id()) {
+            Some(s) => s.split_whitespace().filter_map(Combo::parse).collect(),
+            None => a.defaults().iter().filter_map(|s| Combo::parse(s)).collect(),
+        }
+    }
+
+    fn changed(&mut self) {
+        self.dirty = true;
+        self.cmds.push(Cmd::Config(Box::new(self.cfg.clone())));
+    }
+
+    fn hit(&self, x: f32, y: f32) -> Hit {
+        self.ui.chrome.hit(self.size.0, self.size.1, x, y)
+    }
+}
+
+/// Cuánto pasa entre los dos clics de un doble clic.
+const DOUBLE_S: f64 = 0.4;
+
+fn side(e: ResizeEdge) -> Side {
+    match e {
+        ResizeEdge::Top => Side::N,
+        ResizeEdge::Bottom => Side::S,
+        ResizeEdge::Left => Side::W,
+        ResizeEdge::Right => Side::E,
+        ResizeEdge::TopLeft => Side::Nw,
+        ResizeEdge::TopRight => Side::Ne,
+        ResizeEdge::BottomLeft => Side::Sw,
+        ResizeEdge::BottomRight => Side::Se,
+    }
+}
+
+impl Face for SettingsWin {
+    fn chrome(&self) -> &Chrome {
+        &self.ui.chrome
+    }
+
+    fn set_window(&mut self, w: WindowState) {
+        self.dirty |= self.ui.chrome.set(w) || self.ui.chrome.active != w.active;
+        self.ui.chrome.active = w.active;
+    }
+
+    fn resize(&mut self, w: f32, h: f32, scale: f32) {
+        self.dirty |= self.size != (w, h) || self.scale != scale;
+        (self.size, self.scale) = ((w, h), scale);
+    }
+
+    fn key(&mut self, i: &vt::Input, _: f64) {
+        use vt::Key as K;
+        if i.kind == Kind::Release {
+            return;
+        }
+        self.dirty = true;
+        if let Some(a) = self.ui.keys_ui.waiting {
+            self.record(a, i);
+            return;
+        }
+        if i.mods.ctrl && matches!(i.key, K::Char('w' | 'q')) {
+            self.cmds.push(Cmd::Close);
+            return;
+        }
+        let k = match i.key {
+            K::Up => Key::Up,
+            K::Down => Key::Down,
+            K::Left => Key::Left,
+            K::Right => Key::Right,
+            K::Enter => Key::Enter,
+            K::Escape => Key::Escape,
+            K::Tab if i.mods.shift => Key::BackTab,
+            K::Tab => Key::Tab,
+            K::Home => Key::Home,
+            K::End => Key::End,
+            K::PageUp => Key::PageUp,
+            K::PageDown => Key::PageDown,
+            _ => {
+                self.ui.input.type_str(i.text);
+                return;
+            }
+        };
+        self.ui.input.press(k);
+    }
+
+    fn commit(&mut self, _: &str, _: f64) {}
+
+    fn compose(&mut self, _: &str) {}
+
+    fn motion(&mut self, x: f32, y: f32, _: f64) {
+        self.ui.input.pos = Some((x, y));
+        self.ui.input.motion = true;
+        self.dirty = true;
+        if let Some((gx, gy)) = self.grab
+            && (x - gx).hypot(y - gy) > 4.0
+        {
+            self.grab = None;
+            self.ui.input.down = false;
+            self.cmds.push(Cmd::Move);
+        }
+        self.pointer = match self.hit(x, y) {
+            Hit::Resize(e) if !self.ui.dragging() => Pointer::Edge(side(e)),
+            _ => Pointer::Arrow,
+        };
+    }
+
+    fn leave(&mut self, _: f64) {
+        self.ui.input.pos = None;
+        self.ui.input.down = false;
+        self.grab = None;
+        self.dirty = true;
+    }
+
+    fn press(&mut self, b: Button, x: f32, y: f32, now: f64) {
+        if b != Button::Left {
+            return;
+        }
+        self.dirty = true;
+        match self.hit(x, y) {
+            Hit::Resize(e) => {
+                self.cmds.push(Cmd::Resizing(e));
+                return;
+            }
+            Hit::TitleBar => {
+                let (t, lx, ly) = self.last_click;
+                if now - t < DOUBLE_S && (x - lx).hypot(y - ly) < 6.0 {
+                    self.last_click.0 = f64::MIN;
+                    self.cmds.push(Cmd::Maximize);
+                    return;
+                }
+                self.last_click = (now, x, y);
+                self.grab = Some((x, y));
+            }
+            _ => {}
+        }
+        // Un clic en cualquier otro lado deja el atajo como estaba.
+        let input = &mut self.ui.input;
+        (input.pos, input.press_pos) = (Some((x, y)), Some((x, y)));
+        (input.down, input.just_pressed) = (true, true);
+    }
+
+    fn release(&mut self, b: Button, x: f32, y: f32, _: f64) {
+        if b != Button::Left {
+            return;
+        }
+        self.dirty = true;
+        self.grab = None;
+        let input = &mut self.ui.input;
+        input.pos = Some((x, y));
+        input.just_released = input.down;
+        input.down = false;
+    }
+
+    fn wheel(&mut self, _: f32, dy: f32, exact: bool, _: f64) {
+        self.ui.input.scroll -= if exact { dy / 2.6 } else { dy * 22.0 };
+        self.dirty = true;
+    }
+
+    fn render(&mut self, now: f64) {
+        if !self.dirty && !self.ui.needs_frame() || self.size.0 <= 0.0 {
+            return;
+        }
+        self.dirty = false;
+        let (w, h) = ((self.size.0 * self.scale).round() as u32, (self.size.1 * self.scale).round() as u32);
+        if self.pm.as_ref().is_none_or(|p| (p.width(), p.height()) != (w, h)) {
+            self.pm = Pixmap::new(w.max(1), h.max(1));
+        }
+        let Some(pm) = &mut self.pm else { return };
+        let pal = Palette::resolve(&self.cfg, &self.sys);
+        self.ui.chrome.style = chrome::ButtonStyle::of(self.cfg.general.window_buttons);
+        self.ui.tick(now);
+        let mut p = Painter::new(pm.as_mut(), self.scale, &mut self.res);
+        let (changed, cmds) = self.ui.frame(&mut p, &mut self.cfg, &pal, &self.sys, &self.info);
+        drop(p);
+        self.damage = vec![Area::new(0, 0, w as i32, h as i32)];
+        self.cmds.extend(cmds);
+        if changed {
+            self.changed();
+        }
+    }
+
+    fn damage(&mut self) -> Vec<Area> {
+        std::mem::take(&mut self.damage)
+    }
+
+    fn pixmap(&self) -> Option<&Pixmap> {
+        self.pm.as_ref()
+    }
+
+    fn caret(&self) -> Option<Rect> {
+        None
+    }
+
+    fn next(&self, now: f64) -> Option<f64> {
+        if self.dirty {
+            Some(now)
+        } else if self.ui.only_animating() {
+            Some(now + 1.0 / 60.0)
+        } else {
+            self.ui.needs_frame().then_some(now)
+        }
+    }
+
+    fn pointer(&self) -> Pointer {
+        self.pointer
+    }
+
+    fn paste(&mut self, _: &str) {}
+
+    fn close(&mut self) {
+        self.cmds.push(Cmd::Close);
+    }
+
+    fn see_through(&self) -> bool {
+        false
+    }
+}

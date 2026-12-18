@@ -1,0 +1,13 @@
+[package]
+name = "termkyn-vt"
+description = "Motor de terminal: intérprete de secuencias, pantalla e historial"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unicode-width.workspace = true
+
+[lints]
+workspace = true

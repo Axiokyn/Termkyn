@@ -1,0 +1,2648 @@
+# Los textos de Termkyn en cada idioma (los usa `i18n.rs`).
+#
+# Un bloque por texto: `es` es el del código, tal cual, y los demás son sus traducciones (`*`, si
+# es igual en todos). `{}` es un valor: tiene que haber los mismos. Lo que va después de `##` es
+# una aclaración y no se muestra. Los renglones que empiezan con `#` no cuentan.
+
+# config.rs
+
+es: Automático
+en: Automatic
+pt: Automático
+fr: Automatique
+de: Automatisch
+it: Automatico
+
+es: Español
+*: Español
+
+es: English
+*: English
+
+es: Português
+*: Português
+
+es: Français
+*: Français
+
+es: Deutsch
+*: Deutsch
+
+es: Italiano
+*: Italiano
+
+es: Según el sistema
+en: Same as the system
+pt: Igual ao sistema
+fr: Comme le système
+de: Wie das System
+it: Come il sistema
+
+es: Claro
+en: Light
+pt: Claro
+fr: Clair
+de: Hell
+it: Chiaro
+
+es: Oscuro
+en: Dark
+pt: Escuro
+fr: Sombre
+de: Dunkel
+it: Scuro
+
+es: Windows
+*: Windows
+
+es: macOS
+*: macOS
+
+es: KDE Plasma
+*: KDE Plasma
+
+es: GNOME
+*: GNOME
+
+es: Cristal
+en: Glass
+pt: Vidro
+fr: Verre
+de: Glas
+it: Vetro
+
+es: Acrílico
+en: Acrylic
+pt: Acrílico
+fr: Acrylique
+de: Acryl
+it: Acrilico
+
+es: Sólido
+en: Solid
+pt: Sólido
+fr: Uni
+de: Einfarbig
+it: Tinta unita
+
+es: Degradado
+en: Gradient
+pt: Degradê
+fr: Dégradé
+de: Verlauf
+it: Sfumato
+
+es: Noche
+en: Night
+pt: Noite
+fr: Nuit
+de: Nacht
+it: Notte
+
+es: Pastel
+en: Pastel
+pt: Pastel
+fr: Pastel
+de: Pastell
+it: Pastello
+
+es: Escarcha
+en: Frost
+pt: Geada
+fr: Givre
+de: Frost
+it: Brina
+
+es: Tierra
+en: Earth
+pt: Terra
+fr: Terre
+de: Erde
+it: Terra
+
+es: Neón
+en: Neon
+pt: Neon
+fr: Néon
+de: Neon
+it: Neon
+
+es: Solar
+en: Solar
+pt: Solar
+fr: Solaire
+de: Solar
+it: Solare
+
+es: Sin color
+en: No color
+pt: Sem cor
+fr: Sans couleur
+de: Ohne Farbe
+it: Senza colore
+
+es: Bloque
+en: Block
+pt: Bloco
+fr: Bloc
+de: Block
+it: Blocco
+
+es: Barra
+en: Bar
+pt: Barra
+fr: Barre
+de: Strich
+it: Barra
+
+es: Raya
+en: Line
+pt: Traço
+fr: Trait
+de: Unterstrich
+it: Linea
+
+es: Nada
+en: Nothing
+pt: Nada
+fr: Rien
+de: Nichts
+it: Niente
+
+es: Un destello
+en: A flash
+pt: Um clarão
+fr: Un éclair
+de: Aufblitzen
+it: Un lampo
+
+es: Marcar la pestaña
+en: Mark the tab
+pt: Marcar a aba
+fr: Marquer l’onglet
+de: Tab markieren
+it: Segnala la scheda
+
+es: Carpeta personal
+en: Home
+pt: Pasta pessoal
+fr: Dossier personnel
+de: Persönlicher Ordner
+it: Cartella personale
+
+es: La misma carpeta
+en: Same folder
+pt: A mesma pasta
+fr: Le même dossier
+de: Derselbe Ordner
+it: La stessa cartella
+
+es: Arriba
+en: Top
+pt: Em cima
+fr: En haut
+de: Oben
+it: In alto
+
+es: Abajo
+en: Bottom
+pt: Embaixo
+fr: En bas
+de: Unten
+it: In basso
+
+es: Al moverse
+en: While moving
+pt: Ao se mover
+fr: En bougeant
+de: Beim Scrollen
+it: Durante lo scorrimento
+
+es: Siempre
+en: Always
+pt: Sempre
+fr: Toujours
+de: Immer
+it: Sempre
+
+es: Nunca
+en: Never
+pt: Nunca
+fr: Jamais
+de: Nie
+it: Mai
+
+es: No se pudo leer {}: {}
+en: Could not read {}: {}
+pt: Não foi possível ler {}: {}
+fr: Impossible de lire {} : {}
+de: {} konnte nicht gelesen werden: {}
+it: Impossibile leggere {}: {}
+
+es: Hay un error en {}: {}
+en: There is an error in {}: {}
+pt: Há um erro em {}: {}
+fr: Il y a une erreur dans {} : {}
+de: In {} ist ein Fehler: {}
+it: C’è un errore in {}: {}
+
+es: La configuración tenía un error y se apartó a {}: {}
+en: The configuration had an error and was set aside as {}: {}
+pt: A configuração tinha um erro e foi movida para {}: {}
+fr: La configuration contenait une erreur et a été mise de côté dans {} : {}
+de: Die Konfiguration hatte einen Fehler und wurde als {} beiseitegelegt: {}
+it: La configurazione aveva un errore ed è stata messa da parte in {}: {}
+
+# xdg.rs
+
+es: ruta sin carpeta: {}
+en: path without a folder: {}
+pt: caminho sem pasta: {}
+fr: chemin sans dossier : {}
+de: Pfad ohne Ordner: {}
+it: percorso senza cartella: {}
+
+es: no se pudo crear {}: {}
+en: could not create {}: {}
+pt: não foi possível criar {}: {}
+fr: impossible de créer {} : {}
+de: {} konnte nicht erstellt werden: {}
+it: impossibile creare {}: {}
+
+es: no se pudo guardar {}: {}
+en: could not save {}: {}
+pt: não foi possível salvar {}: {}
+fr: impossible d’enregistrer {} : {}
+de: {} konnte nicht gespeichert werden: {}
+it: impossibile salvare {}: {}
+
+# app.rs
+
+es: Todavía está trabajando: {}
+en: Still running: {}
+pt: Ainda em execução: {}
+fr: Encore en cours : {}
+de: Läuft noch: {}
+it: Ancora in esecuzione: {}
+
+es: Hay {} programas trabajando.
+en: {} programs are running.
+pt: Há {} programas em execução.
+fr: {} programmes sont en cours.
+de: {} Programme laufen noch.
+it: Ci sono {} programmi in esecuzione.
+
+es: ¿Cerrar igual?
+en: Close anyway?
+pt: Fechar mesmo assim?
+fr: Fermer quand même ?
+de: Trotzdem schließen?
+it: Chiudere comunque?
+
+es: Cerrar
+en: Close
+pt: Fechar
+fr: Fermer
+de: Schließen
+it: Chiudi
+
+es: Terminó bien, en {}.
+en: Finished fine in {}.
+pt: Terminou bem, em {}.
+fr: Terminé sans erreur en {}.
+de: Erfolgreich beendet nach {}.
+it: Finito senza errori in {}.
+
+es: Terminó con el error {}, en {}.
+en: Ended with error {} in {}.
+pt: Terminou com o erro {}, em {}.
+fr: Terminé avec l’erreur {} en {}.
+de: Mit Fehler {} beendet nach {}.
+it: Finito con l’errore {} in {}.
+
+es: El programa terminó con el error {}. Con Entrar se cierra.
+en: The program ended with error {}. Press Enter to close.
+pt: O programa terminou com o erro {}. Enter fecha.
+fr: Le programme s’est terminé avec l’erreur {}. Entrée pour fermer.
+de: Das Programm endete mit Fehler {}. Eingabe schließt es.
+it: Il programma è finito con l’errore {}. Invio per chiudere.
+
+es: ¿Pegar y ejecutar?
+en: Paste and run?
+pt: Colar e executar?
+fr: Coller et exécuter ?
+de: Einfügen und ausführen?
+it: Incollare ed eseguire?
+
+es: ¿Pegar {} líneas?
+en: Paste {} lines?
+pt: Colar {} linhas?
+fr: Coller {} lignes ?
+de: {} Zeilen einfügen?
+it: Incollare {} righe?
+
+es: Cada línea se ejecuta apenas se pega.
+en: Each line runs as soon as it is pasted.
+pt: Cada linha é executada assim que é colada.
+fr: Chaque ligne s’exécute dès qu’elle est collée.
+de: Jede Zeile wird beim Einfügen sofort ausgeführt.
+it: Ogni riga viene eseguita appena incollata.
+
+es: Pegar
+en: Paste
+pt: Colar
+fr: Coller
+de: Einfügen
+it: Incolla
+
+es: Copiado
+en: Copied
+pt: Copiado
+fr: Copié
+de: Kopiert
+it: Copiato
+
+es: No hay nada seleccionado
+en: Nothing is selected
+pt: Nada selecionado
+fr: Rien n’est sélectionné
+de: Nichts ausgewählt
+it: Non c’è nulla di selezionato
+
+es: Todavía no hay ninguna salida para copiar
+en: There is no output to copy yet
+pt: Ainda não há saída para copiar
+fr: Aucune sortie à copier pour l’instant
+de: Noch keine Ausgabe zum Kopieren
+it: Non c’è ancora nessun output da copiare
+
+es: Hace falta más de un panel
+en: You need more than one pane
+pt: É preciso mais de um painel
+fr: Il faut plus d’un panneau
+de: Dafür braucht es mehr als einen Bereich
+it: Serve più di un pannello
+
+es: Se escribe en todos los paneles
+en: Typing in every pane
+pt: Escrevendo em todos os painéis
+fr: Écriture dans tous les panneaux
+de: Eingabe geht an alle Bereiche
+it: Si scrive in tutti i pannelli
+
+es: Se escribe en un solo panel
+en: Typing in one pane
+pt: Escrevendo em um só painel
+fr: Écriture dans un seul panneau
+de: Eingabe geht an einen Bereich
+it: Si scrive in un solo pannello
+
+es: Nombre de la pestaña
+en: Tab name
+pt: Nome da aba
+fr: Nom de l’onglet
+de: Name des Tabs
+it: Nome della scheda
+
+es: Vacío, vuelve a ser el de siempre.
+en: Leave it empty for the usual one.
+pt: Vazio, volta a ser o de sempre.
+fr: Vide, il reprend son nom habituel.
+de: Leer gilt wieder der übliche Name.
+it: Vuoto, torna quello di sempre.
+
+es: Guardar
+en: Save
+pt: Salvar
+fr: Enregistrer
+de: Speichern
+it: Salva
+
+es: Ese comando no mostró nada
+en: That command printed nothing
+pt: Esse comando não mostrou nada
+fr: Cette commande n’a rien affiché
+de: Dieser Befehl hat nichts ausgegeben
+it: Quel comando non ha mostrato nulla
+
+es: Abrir el enlace
+en: Open the link
+pt: Abrir o link
+fr: Ouvrir le lien
+de: Link öffnen
+it: Apri il link
+
+es: Abrir el archivo
+en: Open the file
+pt: Abrir o arquivo
+fr: Ouvrir le fichier
+de: Datei öffnen
+it: Apri il file
+
+es: Copiar el enlace
+en: Copy the link
+pt: Copiar o link
+fr: Copier le lien
+de: Link kopieren
+it: Copia il link
+
+es: Copiar la salida
+en: Copy the output
+pt: Copiar a saída
+fr: Copier la sortie
+de: Ausgabe kopieren
+it: Copia l’output
+
+es: Copiar el comando
+en: Copy the command
+pt: Copiar o comando
+fr: Copier la commande
+de: Befehl kopieren
+it: Copia il comando
+
+es: Repetir el comando
+en: Run the command again
+pt: Repetir o comando
+fr: Répéter la commande
+de: Befehl wiederholen
+it: Ripeti il comando
+
+es: Cerrar las demás
+en: Close the others
+pt: Fechar as outras
+fr: Fermer les autres
+de: Andere schließen
+it: Chiudi le altre
+
+es: No hay enlaces a la vista
+en: There are no links in view
+pt: Não há links à vista
+fr: Aucun lien visible
+de: Keine Links zu sehen
+it: Non ci sono link in vista
+
+es: Pestaña
+en: Tab
+pt: Aba
+fr: Onglet
+de: Tab
+it: Scheda
+
+es: Conectarse a {}
+en: Connect to {}
+pt: Conectar a {}
+fr: Se connecter à {}
+de: Mit {} verbinden
+it: Connettiti a {}
+
+es: Ya usado
+en: Used before
+pt: Já usado
+fr: Déjà utilisé
+de: Schon benutzt
+it: Già usato
+
+# palette.rs
+
+es: Qué querés hacer
+en: What do you want to do
+pt: O que você quer fazer
+fr: Que voulez-vous faire
+de: Was möchtest du tun
+it: Cosa vuoi fare
+
+es: No hay nada con ese nombre
+en: Nothing with that name
+pt: Não há nada com esse nome
+fr: Rien ne porte ce nom
+de: Nichts mit diesem Namen
+it: Non c’è nulla con quel nome
+
+# actions.rs
+
+es: Pestaña nueva
+en: New tab
+pt: Nova aba
+fr: Nouvel onglet
+de: Neuer Tab
+it: Nuova scheda
+
+es: Ventana nueva
+en: New window
+pt: Nova janela
+fr: Nouvelle fenêtre
+de: Neues Fenster
+it: Nuova finestra
+
+es: Dividir a la derecha
+en: Split right
+pt: Dividir à direita
+fr: Diviser à droite
+de: Nach rechts teilen
+it: Dividi a destra
+
+es: Dividir abajo
+en: Split down
+pt: Dividir abaixo
+fr: Diviser en bas
+de: Nach unten teilen
+it: Dividi in basso
+
+es: Copiar
+en: Copy
+pt: Copiar
+fr: Copier
+de: Kopieren
+it: Copia
+
+es: Pegar lo último que se seleccionó
+en: Paste the last selection
+pt: Colar a última seleção
+fr: Coller la dernière sélection
+de: Letzte Auswahl einfügen
+it: Incolla l’ultima selezione
+
+es: Seleccionar todo
+en: Select all
+pt: Selecionar tudo
+fr: Tout sélectionner
+de: Alles auswählen
+it: Seleziona tutto
+
+es: Buscar
+en: Search
+pt: Buscar
+fr: Rechercher
+de: Suchen
+it: Cerca
+
+es: Buscar una acción o un comando
+en: Find an action or a command
+pt: Buscar uma ação ou um comando
+fr: Chercher une action ou une commande
+de: Aktion oder Befehl suchen
+it: Cerca un’azione o un comando
+
+es: Copiar la última salida
+en: Copy the last output
+pt: Copiar a última saída
+fr: Copier la dernière sortie
+de: Letzte Ausgabe kopieren
+it: Copia l’ultimo output
+
+es: Abrir un enlace con el teclado
+en: Open a link with the keyboard
+pt: Abrir um link com o teclado
+fr: Ouvrir un lien au clavier
+de: Link mit der Tastatur öffnen
+it: Apri un link con la tastiera
+
+es: Ir al comando anterior
+en: Go to the previous command
+pt: Ir ao comando anterior
+fr: Aller à la commande précédente
+de: Zum vorherigen Befehl
+it: Vai al comando precedente
+
+es: Ir al comando siguiente
+en: Go to the next command
+pt: Ir ao próximo comando
+fr: Aller à la commande suivante
+de: Zum nächsten Befehl
+it: Vai al comando successivo
+
+es: Limpiar la pantalla
+en: Clear the screen
+pt: Limpar a tela
+fr: Effacer l’écran
+de: Bildschirm leeren
+it: Pulisci lo schermo
+
+es: Reiniciar la terminal
+en: Restart the terminal
+pt: Reiniciar o terminal
+fr: Réinitialiser le terminal
+de: Terminal zurücksetzen
+it: Reimposta il terminale
+
+es: Agrandar o achicar el panel
+en: Enlarge or restore the pane
+pt: Ampliar ou restaurar o painel
+fr: Agrandir ou réduire le panneau
+de: Bereich vergrößern
+it: Ingrandisci o riduci il pannello
+
+es: Escribir en todos los paneles
+en: Type in every pane
+pt: Escrever em todos os painéis
+fr: Écrire dans tous les panneaux
+de: In allen Bereichen schreiben
+it: Scrivi in tutti i pannelli
+
+es: Ir al panel de la izquierda
+en: Go to the pane on the left
+pt: Ir ao painel da esquerda
+fr: Aller au panneau de gauche
+de: Zum linken Bereich
+it: Vai al pannello a sinistra
+
+es: Ir al panel de la derecha
+en: Go to the pane on the right
+pt: Ir ao painel da direita
+fr: Aller au panneau de droite
+de: Zum rechten Bereich
+it: Vai al pannello a destra
+
+es: Ir al panel de arriba
+en: Go to the pane above
+pt: Ir ao painel de cima
+fr: Aller au panneau du haut
+de: Zum oberen Bereich
+it: Vai al pannello in alto
+
+es: Ir al panel de abajo
+en: Go to the pane below
+pt: Ir ao painel de baixo
+fr: Aller au panneau du bas
+de: Zum unteren Bereich
+it: Vai al pannello in basso
+
+es: Correr la división a la izquierda
+en: Move the divider left
+pt: Mover a divisão para a esquerda
+fr: Déplacer la séparation à gauche
+de: Trennlinie nach links
+it: Sposta il divisore a sinistra
+
+es: Correr la división a la derecha
+en: Move the divider right
+pt: Mover a divisão para a direita
+fr: Déplacer la séparation à droite
+de: Trennlinie nach rechts
+it: Sposta il divisore a destra
+
+es: Correr la división para arriba
+en: Move the divider up
+pt: Mover a divisão para cima
+fr: Monter la séparation
+de: Trennlinie nach oben
+it: Sposta il divisore in alto
+
+es: Correr la división para abajo
+en: Move the divider down
+pt: Mover a divisão para baixo
+fr: Descendre la séparation
+de: Trennlinie nach unten
+it: Sposta il divisore in basso
+
+es: Pestaña siguiente
+en: Next tab
+pt: Próxima aba
+fr: Onglet suivant
+de: Nächster Tab
+it: Scheda successiva
+
+es: Pestaña anterior
+en: Previous tab
+pt: Aba anterior
+fr: Onglet précédent
+de: Vorheriger Tab
+it: Scheda precedente
+
+es: Correr la pestaña a la derecha
+en: Move the tab right
+pt: Mover a aba para a direita
+fr: Déplacer l’onglet à droite
+de: Tab nach rechts
+it: Sposta la scheda a destra
+
+es: Correr la pestaña a la izquierda
+en: Move the tab left
+pt: Mover a aba para a esquerda
+fr: Déplacer l’onglet à gauche
+de: Tab nach links
+it: Sposta la scheda a sinistra
+
+es: Ponerle nombre a la pestaña
+en: Rename the tab
+pt: Renomear a aba
+fr: Renommer l’onglet
+de: Tab umbenennen
+it: Rinomina la scheda
+
+es: Ir a la pestaña 1
+en: Go to tab 1
+pt: Ir à aba 1
+fr: Aller à l’onglet 1
+de: Zu Tab 1
+it: Vai alla scheda 1
+
+es: Ir a la pestaña 2
+en: Go to tab 2
+pt: Ir à aba 2
+fr: Aller à l’onglet 2
+de: Zu Tab 2
+it: Vai alla scheda 2
+
+es: Ir a la pestaña 3
+en: Go to tab 3
+pt: Ir à aba 3
+fr: Aller à l’onglet 3
+de: Zu Tab 3
+it: Vai alla scheda 3
+
+es: Ir a la pestaña 4
+en: Go to tab 4
+pt: Ir à aba 4
+fr: Aller à l’onglet 4
+de: Zu Tab 4
+it: Vai alla scheda 4
+
+es: Ir a la pestaña 5
+en: Go to tab 5
+pt: Ir à aba 5
+fr: Aller à l’onglet 5
+de: Zu Tab 5
+it: Vai alla scheda 5
+
+es: Ir a la pestaña 6
+en: Go to tab 6
+pt: Ir à aba 6
+fr: Aller à l’onglet 6
+de: Zu Tab 6
+it: Vai alla scheda 6
+
+es: Ir a la pestaña 7
+en: Go to tab 7
+pt: Ir à aba 7
+fr: Aller à l’onglet 7
+de: Zu Tab 7
+it: Vai alla scheda 7
+
+es: Ir a la pestaña 8
+en: Go to tab 8
+pt: Ir à aba 8
+fr: Aller à l’onglet 8
+de: Zu Tab 8
+it: Vai alla scheda 8
+
+es: Ir a la última pestaña
+en: Go to the last tab
+pt: Ir à última aba
+fr: Aller au dernier onglet
+de: Zum letzten Tab
+it: Vai all’ultima scheda
+
+es: Subir una página
+en: Page up
+pt: Subir uma página
+fr: Page précédente
+de: Eine Seite nach oben
+it: Su di una pagina
+
+es: Bajar una página
+en: Page down
+pt: Descer uma página
+fr: Page suivante
+de: Eine Seite nach unten
+it: Giù di una pagina
+
+es: Ir al principio
+en: Go to the top
+pt: Ir ao início
+fr: Aller au début
+de: Zum Anfang
+it: Vai all’inizio
+
+es: Ir al final
+en: Go to the bottom
+pt: Ir ao fim
+fr: Aller à la fin
+de: Zum Ende
+it: Vai alla fine
+
+es: Letra más grande
+en: Larger text
+pt: Letra maior
+fr: Texte plus grand
+de: Schrift größer
+it: Testo più grande
+
+es: Letra más chica
+en: Smaller text
+pt: Letra menor
+fr: Texte plus petit
+de: Schrift kleiner
+it: Testo più piccolo
+
+es: Tamaño normal de la letra
+en: Normal text size
+pt: Tamanho normal da letra
+fr: Taille normale du texte
+de: Normale Schriftgröße
+it: Dimensione normale del testo
+
+es: Pantalla completa
+en: Full screen
+pt: Tela cheia
+fr: Plein écran
+de: Vollbild
+it: Schermo intero
+
+es: Abrir la carpeta en el explorador
+en: Open the folder in the file manager
+pt: Abrir a pasta no gerenciador de arquivos
+fr: Ouvrir le dossier dans l’explorateur
+de: Ordner in der Dateiverwaltung öffnen
+it: Apri la cartella nel gestore file
+
+es: Guardar el texto en un archivo
+en: Save the text to a file
+pt: Salvar o texto em um arquivo
+fr: Enregistrer le texte dans un fichier
+de: Text in einer Datei speichern
+it: Salva il testo in un file
+
+es: Ajustes
+en: Settings
+pt: Configurações
+fr: Réglages
+de: Einstellungen
+it: Impostazioni
+
+es: Espacio##tecla
+en: Space
+pt: Espaço
+fr: Espace
+de: Leertaste
+it: Spazio
+
+es: Entrar
+en: Enter
+pt: Enter
+fr: Entrée
+de: Eingabe
+it: Invio
+
+es: Retroceso
+en: Backspace
+pt: Backspace
+fr: Retour arrière
+de: Rücktaste
+it: Backspace
+
+es: Inicio##tecla
+en: Home
+pt: Home
+fr: Début
+de: Pos1
+it: Inizio
+
+es: Fin
+en: End
+pt: End
+fr: Fin
+de: Ende
+it: Fine
+
+es: RePág
+en: PgUp
+pt: PgUp
+fr: Page haut
+de: Bild auf
+it: Pag su
+
+es: AvPág
+en: PgDn
+pt: PgDn
+fr: Page bas
+de: Bild ab
+it: Pag giù
+
+es: Insert
+en: Insert
+pt: Insert
+fr: Inser
+de: Einfg
+it: Ins
+
+es: Supr
+en: Del
+pt: Del
+fr: Suppr
+de: Entf
+it: Canc
+
+es: Menú##tecla
+en: Menu
+pt: Menu
+fr: Menu
+de: Menü
+it: Menu
+
+# demo.rs
+
+es: hola
+en: hello
+pt: olá
+fr: salut
+de: hallo
+it: ciao
+
+es: proyecto
+en: project
+pt: projeto
+fr: projet
+de: projekt
+it: progetto
+
+es: LEEME
+en: README
+pt: LEIAME
+fr: LISEZ
+de: LIESMICH
+it: LEGGIMI
+
+es: fotos
+en: photos
+pt: fotos
+fr: photos
+de: fotos
+it: foto
+
+es: bien
+en: good
+pt: bem
+fr: bien
+de: gut
+it: bene
+
+es: ojo
+en: hmm
+pt: hum
+fr: gare
+de: naja
+it: ehi
+
+es: mal
+en: bad
+pt: mal
+fr: mal
+de: übel
+it: male
+
+es: un texto
+en: a text
+pt: um texto
+fr: un texte
+de: ein Text
+it: un testo
+
+es: que casi
+en: you can
+pt: que mal
+fr: qu’on a
+de: den man
+it: che quasi
+
+es: no se lee
+en: barely see
+pt: se lê
+fr: du mal à lire
+de: kaum sieht
+it: non si legge
+
+es: una línea
+en: one line
+pt: uma linha
+fr: une ligne
+de: eine Zeile
+it: una riga
+
+es: otra más
+en: one more
+pt: outra mais
+fr: une autre
+de: noch eine
+it: un’altra
+
+es: y otra
+en: another
+pt: e outra
+fr: et une autre
+de: und eine
+it: e un’altra
+
+es: azul
+en: blue
+pt: azul
+fr: bleu
+de: blau
+it: blu
+
+es: rojo
+en: red
+pt: verm.
+fr: rouge
+de: rot
+it: rosso
+
+es: verde
+en: green
+pt: verde
+fr: vert
+de: grün
+it: verde
+
+es: línea
+en: line
+pt: linha
+fr: ligne
+de: Zeile
+it: riga
+
+es: copiar
+en: copy
+pt: copiar
+fr: copier
+de: kopier
+it: copia
+
+es: esto
+en: this
+pt: isto
+fr: ceci
+de: das
+it: questo
+
+es: listo
+en: done
+pt: pronto
+fr: prêt
+de: fertig
+it: pronto
+
+es: falló
+en: failed
+pt: falhou
+fr: échec
+de: fehlgeschlagen
+it: non riuscito
+
+es: archivo
+en: file
+pt: arquivo
+fr: fichier
+de: datei
+it: file
+
+es: chau
+en: bye
+pt: tchau
+fr: adieu
+de: tschüs
+it: addio
+
+# draw.rs
+
+es: {} de {}
+en: {} of {}
+pt: {} de {}
+fr: {} sur {}
+de: {} von {}
+it: {} di {}
+
+es: Nada##al buscar
+en: None
+pt: Nada
+fr: Aucun
+de: Keine
+it: Nulla
+
+es: Menú##de la ventana
+en: Menu
+pt: Menu
+fr: Menu
+de: Menü
+it: Menu
+
+es: Ir a donde empieza
+en: Go to where it starts
+pt: Ir para onde começa
+fr: Aller là où elle commence
+de: Zum Anfang springen
+it: Vai a dove inizia
+
+es: Cancelar
+en: Cancel
+pt: Cancelar
+fr: Annuler
+de: Abbrechen
+it: Annulla
+
+# form.rs
+
+es: {}: {}.
+en: {}: {}.
+pt: {}: {}.
+fr: {} : {}.
+de: {}: {}.
+it: {}: {}.
+
+es: Tono
+en: Hue
+pt: Matiz
+fr: Teinte
+de: Farbton
+it: Tonalità
+
+es: Rojo, amarillo, verde, azul…
+en: Red, yellow, green, blue…
+pt: Vermelho, amarelo, verde, azul…
+fr: Rouge, jaune, vert, bleu…
+de: Rot, Gelb, Grün, Blau…
+it: Rosso, giallo, verde, blu…
+
+es: Intensidad
+en: Intensity
+pt: Intensidade
+fr: Intensité
+de: Intensität
+it: Intensità
+
+es: De gris a color vivo
+en: From gray to vivid
+pt: De cinza a cor viva
+fr: Du gris à la couleur vive
+de: Von Grau bis kräftig
+it: Da grigio a colore vivo
+
+es: Claridad
+en: Lightness
+pt: Luminosidade
+fr: Clarté
+de: Helligkeit
+it: Luminosità
+
+es: De negro a blanco
+en: From black to white
+pt: De preto a branco
+fr: Du noir au blanc
+de: Von Schwarz bis Weiß
+it: Da nero a bianco
+
+es: En color, lo que cambia cada opción. Pasá el mouse por encima del dibujo para verla en acción.
+en: What each option changes is shown in color. Hover over a drawing to see it in action.
+pt: Em cores, o que cada opção muda. Passe o mouse sobre o desenho para vê-la em ação.
+fr: En couleur, ce que change chaque option. Survolez un dessin pour la voir à l’œuvre.
+de: Farbig ist, was die Option ändert. Fahre mit der Maus über die Zeichnung, um sie in Aktion zu sehen.
+it: A colori, ciò che cambia con ogni opzione. Passa il mouse sul disegno per vederla all’opera.
+
+es: Versión {}
+en: Version {}
+pt: Versão {}
+fr: Version {}
+de: Version {}
+it: Versione {}
+
+es: Apretá las teclas…
+en: Press the keys…
+pt: Aperte as teclas…
+fr: Nouvelles touches…
+de: Tasten drücken…
+it: Premi i tasti…
+
+es: Sin atajo
+en: No shortcut
+pt: Sem atalho
+fr: Aucun raccourci
+de: Kein Kürzel
+it: Nessuna scorciatoia
+
+# win.rs
+
+es: Esa tecla sirve para escribir: sumale Ctrl o Alt
+en: That key is for typing: add Ctrl or Alt
+pt: Essa tecla serve para escrever: junte Ctrl ou Alt
+fr: Cette touche écrit : ajoutez Ctrl ou Alt
+de: Diese Taste ist zum Schreiben da: nimm Strg oder Alt dazu
+it: Quel tasto serve per scrivere: aggiungi Ctrl o Alt
+
+es: Antes era de «{}», que quedó sin ese atajo
+en: It belonged to “{}”, which no longer has it
+pt: Era de “{}”, que ficou sem esse atalho
+fr: Il était à « {} », qui ne l’a plus
+de: Gehörte vorher zu „{}“, dort fehlt es jetzt
+it: Era di «{}», che ora non ce l’ha più
+
+# pages.rs
+
+es: Apariencia
+en: Appearance
+pt: Aparência
+fr: Apparence
+de: Aussehen
+it: Aspetto
+
+es: Colores y fondo
+en: Colors and background
+pt: Cores e fundo
+fr: Couleurs et fond
+de: Farben und Hintergrund
+it: Colori e sfondo
+
+es: Texto y cursor
+en: Text and cursor
+pt: Texto e cursor
+fr: Texte et curseur
+de: Text und Cursor
+it: Testo e cursore
+
+es: Uso
+en: Use
+pt: Uso
+fr: Utilisation
+de: Bedienung
+it: Uso
+
+es: Comandos
+en: Commands
+pt: Comandos
+fr: Commandes
+de: Befehle
+it: Comandi
+
+es: Pestañas y paneles
+en: Tabs and panes
+pt: Abas e painéis
+fr: Onglets et panneaux
+de: Tabs und Bereiche
+it: Schede e pannelli
+
+es: Desplegable
+en: Drop-down
+pt: Suspenso
+fr: Déroulant
+de: Aufklappfenster
+it: A comparsa
+
+es: Atajos
+en: Shortcuts
+pt: Atalhos
+fr: Raccourcis
+de: Tastenkürzel
+it: Scorciatoie
+
+es: Acerca de
+en: About
+pt: Sobre
+fr: À propos
+de: Über
+it: Informazioni
+
+es: El idioma y cómo es la ventana
+en: Language and how the window looks
+pt: O idioma e como é a janela
+fr: La langue et l’aspect de la fenêtre
+de: Sprache und Aussehen des Fensters
+it: La lingua e com’è la finestra
+
+es: Los colores del texto y lo que se ve detrás
+en: The text colors and what shows behind
+pt: As cores do texto e o que se vê atrás
+fr: Les couleurs du texte et ce qu’on voit derrière
+de: Die Textfarben und was dahinter zu sehen ist
+it: I colori del testo e ciò che si vede dietro
+
+es: La letra y el lugar donde escribís
+en: The font and the spot where you type
+pt: A letra e o lugar onde você escreve
+fr: La police et l’endroit où vous écrivez
+de: Die Schrift und die Stelle, an der du schreibst
+it: Il carattere e il punto in cui scrivi
+
+es: La rueda, copiar y pegar, y los avisos
+en: The wheel, copy and paste, and alerts
+pt: A roda, copiar e colar, e os avisos
+fr: La molette, copier-coller et les alertes
+de: Mausrad, Kopieren und Einfügen, Hinweise
+it: La rotella, copia e incolla e gli avvisi
+
+es: Las ayudas alrededor de cada comando
+en: The help around each command
+pt: As ajudas ao redor de cada comando
+fr: Les aides autour de chaque commande
+de: Die Hilfen rund um jeden Befehl
+it: Gli aiuti intorno a ogni comando
+
+es: Qué pasa al abrir y al cerrar
+en: What happens on opening and closing
+pt: O que acontece ao abrir e ao fechar
+fr: Ce qui se passe à l’ouverture et à la fermeture
+de: Was beim Öffnen und Schließen passiert
+it: Cosa succede all’apertura e alla chiusura
+
+es: Una terminal que baja desde el borde de la pantalla
+en: A terminal that slides from the edge of the screen
+pt: Um terminal que desce da borda da tela
+fr: Un terminal qui descend du bord de l’écran
+de: Ein Terminal, das vom Bildschirmrand kommt
+it: Un terminale che scende dal bordo dello schermo
+
+es: Las teclas de cada acción
+en: The keys for each action
+pt: As teclas de cada ação
+fr: Les touches de chaque action
+de: Die Tasten für jede Aktion
+it: I tasti di ogni azione
+
+es: Versión, instalación y valores de fábrica
+en: Version, installation and defaults
+pt: Versão, instalação e valores de fábrica
+fr: Version, installation et valeurs d’origine
+de: Version, Installation und Werkseinstellungen
+it: Versione, installazione e valori predefiniti
+
+es: General
+en: General
+pt: Geral
+fr: Général
+de: Allgemein
+it: Generale
+
+es: Idioma
+en: Language
+pt: Idioma
+fr: Langue
+de: Sprache
+it: Lingua
+
+es: el del sistema
+en: the system’s
+pt: o do sistema
+fr: celle du système
+de: die des Systems
+it: quella del sistema
+
+es: todos los textos de Termkyn
+en: every text in Termkyn
+pt: todos os textos do Termkyn
+fr: tous les textes de Termkyn
+de: alle Texte in Termkyn
+it: tutti i testi di Termkyn
+
+es: Claro u oscuro
+en: Light or dark
+pt: Claro ou escuro
+fr: Clair ou sombre
+de: Hell oder dunkel
+it: Chiaro o scuro
+
+es: cambia junto con el escritorio
+en: changes along with the desktop
+pt: muda junto com a área de trabalho
+fr: change avec le bureau
+de: wechselt mit dem Desktop
+it: cambia insieme al desktop
+
+es: fondo claro y letras oscuras
+en: light background, dark text
+pt: fundo claro e letras escuras
+fr: fond clair et texte sombre
+de: heller Hintergrund, dunkle Schrift
+it: sfondo chiaro e testo scuro
+
+es: fondo oscuro y letras claras
+en: dark background, light text
+pt: fundo escuro e letras claras
+fr: fond sombre et texte clair
+de: dunkler Hintergrund, helle Schrift
+it: sfondo scuro e testo chiaro
+
+es: Color de acento del sistema
+en: System accent color
+pt: Cor de destaque do sistema
+fr: Couleur d’accent du système
+de: Akzentfarbe des Systems
+it: Colore di accento del sistema
+
+es: Usa el mismo color que el resto del escritorio
+en: Uses the same color as the rest of the desktop
+pt: Usa a mesma cor que o resto da área de trabalho
+fr: Utilise la même couleur que le reste du bureau
+de: Nimmt dieselbe Farbe wie der übrige Desktop
+it: Usa lo stesso colore del resto del desktop
+
+es: Color de acento
+en: Accent color
+pt: Cor de destaque
+fr: Couleur d’accentuation
+de: Akzentfarbe
+it: Colore d’accento
+
+es: Para lo elegido, los botones y las marcas
+en: For selected items, buttons and marks
+pt: Para o escolhido, os botões e as marcas
+fr: Pour les choix, les boutons et les repères
+de: Für Ausgewähltes, Knöpfe und Markierungen
+it: Per le scelte, i pulsanti e i segni
+
+es: Animaciones
+en: Animations
+pt: Animações
+fr: Animations
+de: Animationen
+it: Animazioni
+
+es: Los menús y las pestañas aparecen de a poco
+en: Menus and tabs fade in smoothly
+pt: Os menus e as abas aparecem aos poucos
+fr: Les menus et les onglets apparaissent en douceur
+de: Menüs und Tabs erscheinen sanft
+it: I menu e le schede appaiono gradualmente
+
+es: La ventana
+en: The window
+pt: A janela
+fr: La fenêtre
+de: Das Fenster
+it: La finestra
+
+es: Botones de la ventana
+en: Window buttons
+pt: Botões da janela
+fr: Boutons de la fenêtre
+de: Fensterknöpfe
+it: Pulsanti della finestra
+
+es: La forma y el lugar de minimizar, maximizar y cerrar
+en: The shape and place of minimize, maximize and close
+pt: A forma e o lugar de minimizar, maximizar e fechar
+fr: La forme et la place de réduire, agrandir et fermer
+de: Form und Platz von Minimieren, Maximieren und Schließen
+it: La forma e il posto di riduci, ingrandisci e chiudi
+
+es: Borde de la ventana
+en: Window border
+pt: Borda da janela
+fr: Bord de la fenêtre
+de: Fensterrand
+it: Bordo della finestra
+
+es: Cuánto se nota la línea del contorno
+en: How visible the outline is
+pt: Quanto se nota a linha do contorno
+fr: À quel point le contour se voit
+de: Wie deutlich die Kontur zu sehen ist
+it: Quanto si nota la linea del contorno
+
+es: Borde con el color de acento
+en: Border in the accent color
+pt: Borda com a cor de destaque
+fr: Bord dans la couleur d’accent
+de: Rand in der Akzentfarbe
+it: Bordo con il colore di accento
+
+es: El contorno de la ventana en uso va en color
+en: The window in use gets a colored outline
+pt: O contorno da janela em uso fica colorido
+fr: Le contour de la fenêtre active est en couleur
+de: Das aktive Fenster bekommt eine farbige Kontur
+it: Il contorno della finestra in uso è colorato
+
+es: Sombra de la ventana
+en: Window shadow
+pt: Sombra da janela
+fr: Ombre de la fenêtre
+de: Fensterschatten
+it: Ombra della finestra
+
+es: Cuánto se despega del escritorio
+en: How much it lifts off the desktop
+pt: Quanto se destaca da área de trabalho
+fr: À quel point elle se détache du bureau
+de: Wie stark es sich vom Desktop abhebt
+it: Quanto si stacca dal desktop
+
+es: Los colores
+en: The colors
+pt: As cores
+fr: Les couleurs
+de: Die Farben
+it: I colori
+
+es: Colores del texto
+en: Text colors
+pt: Cores do texto
+fr: Couleurs du texte
+de: Textfarben
+it: Colori del testo
+
+es: Con qué colores escriben los programas. Cada uno tiene su versión clara y su versión oscura
+en: The colors programs write with. Each one has a light and a dark version
+pt: Com que cores os programas escrevem. Cada um tem sua versão clara e sua versão escura
+fr: Les couleurs qu’utilisent les programmes. Chacune a sa version claire et sa version sombre
+de: Die Farben, mit denen Programme schreiben. Jede hat eine helle und eine dunkle Fassung
+it: I colori con cui scrivono i programmi. Ognuno ha la versione chiara e quella scura
+
+es: Cuidar que se lea
+en: Keep text readable
+pt: Cuidar da leitura
+fr: Garder le texte lisible
+de: Lesbarkeit sichern
+it: Testo sempre leggibile
+
+es: Corrige los colores que casi no se distinguen del fondo
+en: Fixes colors that barely stand out from the background
+pt: Corrige as cores que quase não se distinguem do fundo
+fr: Corrige les couleurs qui se confondent avec le fond
+de: Korrigiert Farben, die im Hintergrund fast verschwinden
+it: Corregge i colori che si confondono con lo sfondo
+
+es: El fondo
+en: The background
+pt: O fundo
+fr: Le fond
+de: Der Hintergrund
+it: Lo sfondo
+
+es: Estilo del fondo
+en: Background style
+pt: Estilo do fundo
+fr: Style du fond
+de: Stil des Hintergrunds
+it: Stile dello sfondo
+
+es: con un brillo suave arriba
+en: with a soft shine at the top
+pt: com um brilho suave em cima
+fr: avec un léger reflet en haut
+de: mit sanftem Glanz oben
+it: con una lieve luce in alto
+
+es: con un velo parejo del color de acento
+en: with an even veil of the accent color
+pt: com um véu uniforme da cor de destaque
+fr: avec un voile uni de la couleur d’accent
+de: mit gleichmäßigem Schleier in der Akzentfarbe
+it: con un velo uniforme del colore di accento
+
+es: un solo color, parejo
+en: one even color
+pt: uma só cor, uniforme
+fr: une seule couleur, unie
+de: eine einzige, gleichmäßige Farbe
+it: un solo colore, uniforme
+
+es: pasa del color de acento al del fondo
+en: goes from the accent color to the background
+pt: vai da cor de destaque à do fundo
+fr: passe de la couleur d’accent à celle du fond
+de: geht von der Akzentfarbe zum Hintergrund über
+it: passa dal colore di accento a quello dello sfondo
+
+es: Opacidad del fondo
+en: Background opacity
+pt: Opacidade do fundo
+fr: Opacité du fond
+de: Deckkraft des Hintergrunds
+it: Opacità dello sfondo
+
+es: Más baja deja ver lo que hay detrás
+en: Lower lets you see what’s behind
+pt: Mais baixa deixa ver o que há atrás
+fr: Plus basse, elle laisse voir derrière
+de: Niedriger lässt durchscheinen, was dahinter ist
+it: Più bassa lascia vedere cosa c’è dietro
+
+es: Desenfocar lo de atrás
+en: Blur what’s behind
+pt: Desfocar o que está atrás
+fr: Flouter l’arrière-plan
+de: Hintergrund weichzeichnen
+it: Sfoca ciò che sta dietro
+
+es: Lo que se trasluce se ve borroso y el texto se lee mejor
+en: What shows through is blurred, so text is easier to read
+pt: O que transparece fica borrado e o texto se lê melhor
+fr: Ce qui transparaît est flou et le texte se lit mieux
+de: Was durchscheint, wird unscharf und der Text besser lesbar
+it: Ciò che traspare è sfocato e il testo si legge meglio
+
+es: Fondo de otro color
+en: Another background color
+pt: Fundo de outra cor
+fr: Fond d’une autre couleur
+de: Andere Hintergrundfarbe
+it: Sfondo di un altro colore
+
+es: En vez del que viene con los colores del texto
+en: Instead of the one that comes with the text colors
+pt: Em vez da que vem com as cores do texto
+fr: Au lieu de celle fournie avec les couleurs du texte
+de: Statt der, die zu den Textfarben gehört
+it: Invece di quello abbinato ai colori del testo
+
+es: Fondo en oscuro
+en: Dark background
+pt: Fundo no escuro
+fr: Fond en mode sombre
+de: Dunkler Hintergrund
+it: Sfondo scuro
+
+es: El color cuando la ventana es oscura
+en: The color when the window is dark
+pt: A cor quando a janela é escura
+fr: La couleur quand la fenêtre est sombre
+de: Die Farbe, wenn das Fenster dunkel ist
+it: Il colore quando la finestra è scura
+
+es: Fondo en claro
+en: Light background
+pt: Fundo no claro
+fr: Fond en mode clair
+de: Heller Hintergrund
+it: Sfondo chiaro
+
+es: El color cuando la ventana es clara
+en: The color when the window is light
+pt: A cor quando a janela é clara
+fr: La couleur quand la fenêtre est claire
+de: Die Farbe, wenn das Fenster hell ist
+it: Il colore quando la finestra è chiara
+
+es: Espacio alrededor del texto
+en: Space around the text
+pt: Espaço ao redor do texto
+fr: Espace autour du texte
+de: Abstand um den Text
+it: Spazio intorno al testo
+
+es: La distancia entre las letras y el borde
+en: The distance between the text and the edge
+pt: A distância entre as letras e a borda
+fr: La distance entre le texte et le bord
+de: Der Abstand zwischen Text und Rand
+it: La distanza tra il testo e il bordo
+
+es: La letra
+en: The font
+pt: A letra
+fr: La police
+de: Die Schrift
+it: Il carattere
+
+es: {} (la de Termkyn)
+en: {} (Termkyn’s own)
+pt: {} (a do Termkyn)
+fr: {} (celle de Termkyn)
+de: {} (die von Termkyn)
+it: {} (quello di Termkyn)
+
+es: Fuente
+en: Font
+pt: Fonte
+fr: Police
+de: Schriftart
+it: Carattere
+
+es: Las que hay en el equipo con todas las letras del mismo ancho
+en: The ones on this computer whose letters are all the same width
+pt: As que há no computador com todas as letras da mesma largura
+fr: Celles de l’ordinateur dont toutes les lettres ont la même largeur
+de: Die auf diesem Rechner, deren Zeichen alle gleich breit sind
+it: Quelli presenti nel computer con lettere tutte della stessa larghezza
+
+es: Tamaño de la letra
+en: Text size
+pt: Tamanho da letra
+fr: Taille du texte
+de: Schriftgröße
+it: Dimensione del testo
+
+es: También se cambia con Ctrl y la rueda
+en: Ctrl and the wheel change it too
+pt: Também muda com Ctrl e a roda
+fr: Se change aussi avec Ctrl et la molette
+de: Geht auch mit Strg und dem Mausrad
+it: Si cambia anche con Ctrl e la rotella
+
+es: Separación entre renglones
+en: Line spacing
+pt: Espaço entre linhas
+fr: Interligne
+de: Zeilenabstand
+it: Spazio tra le righe
+
+es: Más aire entre una línea y la otra
+en: More air between one line and the next
+pt: Mais ar entre uma linha e a outra
+fr: Plus d’air entre les lignes
+de: Mehr Luft zwischen den Zeilen
+it: Più aria tra una riga e l’altra
+
+es: Unir signos
+en: Join symbols
+pt: Unir sinais
+fr: Joindre les signes
+de: Zeichen verbinden
+it: Unisci i segni
+
+es: Los signos como =>, != y <= se dibujan como uno solo
+en: Symbols like =>, != and <= are drawn as one
+pt: Os sinais como =>, != e <= são desenhados como um só
+fr: Les signes comme =>, != et <= sont dessinés d’un seul trait
+de: Zeichen wie =>, != und <= werden als eines gezeichnet
+it: I segni come =>, != e <= si disegnano come uno solo
+
+es: Negrita más viva
+en: Brighter bold
+pt: Negrito mais vivo
+fr: Gras plus vif
+de: Kräftigeres Fett
+it: Grassetto più vivo
+
+es: El texto en negrita va, además, con el color más claro
+en: Bold text also gets the brighter color
+pt: O texto em negrito também fica com a cor mais clara
+fr: Le texte en gras prend aussi la couleur plus claire
+de: Fetter Text bekommt zusätzlich die hellere Farbe
+it: Il testo in grassetto prende anche il colore più chiaro
+
+es: El cursor
+en: The cursor
+pt: O cursor
+fr: Le curseur
+de: Der Cursor
+it: Il cursore
+
+es: Forma del cursor
+en: Cursor shape
+pt: Forma do cursor
+fr: Forme du curseur
+de: Form des Cursors
+it: Forma del cursore
+
+es: Dónde se va a escribir. Algunos programas la cambian por su cuenta
+en: Where you are about to type. Some programs change it on their own
+pt: Onde se vai escrever. Alguns programas mudam por conta própria
+fr: Là où vous allez écrire. Certains programmes la changent d’eux-mêmes
+de: Wo als Nächstes geschrieben wird. Manche Programme ändern sie selbst
+it: Dove si sta per scrivere. Alcuni programmi la cambiano da soli
+
+es: Parpadea
+en: Blinks
+pt: Pisca
+fr: Clignote
+de: Blinkt
+it: Lampeggia
+
+es: Se prende y se apaga mientras no escribís
+en: Turns on and off while you are not typing
+pt: Acende e apaga enquanto você não escreve
+fr: S’allume et s’éteint quand vous n’écrivez pas
+de: Geht an und aus, solange du nicht schreibst
+it: Si accende e si spegne mentre non scrivi
+
+es: Se desliza
+en: Glides
+pt: Desliza
+fr: Glisse
+de: Gleitet
+it: Scorre
+
+es: Va de un lugar al otro en vez de saltar
+en: Moves from one spot to the next instead of jumping
+pt: Vai de um lugar ao outro em vez de saltar
+fr: Va d’un endroit à l’autre au lieu de sauter
+de: Bewegt sich von Stelle zu Stelle, statt zu springen
+it: Va da un punto all’altro invece di saltare
+
+es: Cursor con el color de acento
+en: Cursor in the accent color
+pt: Cursor com a cor de destaque
+fr: Curseur dans la couleur d’accent
+de: Cursor in der Akzentfarbe
+it: Cursore con il colore di accento
+
+es: Subir y bajar
+en: Scrolling
+pt: Subir e descer
+fr: Défilement
+de: Scrollen
+it: Scorrimento
+
+es: Líneas que se guardan
+en: Lines kept
+pt: Linhas guardadas
+fr: Lignes conservées
+de: Gespeicherte Zeilen
+it: Righe conservate
+
+es: Hasta dónde se puede subir a mirar lo de antes
+en: How far back you can scroll to see earlier text
+pt: Até onde se pode subir para ver o de antes
+fr: Jusqu’où remonter pour revoir ce qui précède
+de: Wie weit man zurückblättern kann
+it: Fin dove si può risalire a rivedere il testo
+
+es: Barra del costado
+en: Side bar
+pt: Barra lateral
+fr: Barre latérale
+de: Leiste am Rand
+it: Barra laterale
+
+es: aparece al subir o bajar, y después se va
+en: shows while scrolling, then goes away
+pt: aparece ao subir ou descer, e depois some
+fr: apparaît pendant le défilement, puis disparaît
+de: erscheint beim Scrollen und verschwindet dann
+it: appare mentre si scorre e poi sparisce
+
+es: está todo el tiempo
+en: is there all the time
+pt: fica o tempo todo
+fr: reste tout le temps
+de: ist die ganze Zeit da
+it: c’è sempre
+
+es: no aparece; se usa la rueda o el teclado
+en: does not show; use the wheel or the keyboard
+pt: não aparece; usa-se a roda ou o teclado
+fr: n’apparaît pas ; on utilise la molette ou le clavier
+de: erscheint nicht; Mausrad oder Tastatur reichen
+it: non appare; si usa la rotella o la tastiera
+
+es: Renglones por vuelta de rueda
+en: Lines per wheel step
+pt: Linhas por giro da roda
+fr: Lignes par cran de molette
+de: Zeilen pro Mausraddrehung
+it: Righe per scatto di rotella
+
+es: Cuánto baja con cada tope
+en: How far it moves with each step
+pt: Quanto desce a cada passo
+fr: De combien on descend à chaque cran
+de: Wie weit es pro Raste geht
+it: Quanto scende a ogni scatto
+
+es: Desplazamiento suave
+en: Smooth scrolling
+pt: Rolagem suave
+fr: Défilement fluide
+de: Sanftes Scrollen
+it: Scorrimento fluido
+
+es: El texto se desliza en vez de saltar de a renglones
+en: Text glides instead of jumping line by line
+pt: O texto desliza em vez de saltar linha por linha
+fr: Le texte glisse au lieu de sauter de ligne en ligne
+de: Der Text gleitet, statt zeilenweise zu springen
+it: Il testo scorre invece di saltare riga per riga
+
+es: Copiar y pegar
+en: Copy and paste
+pt: Copiar e colar
+fr: Copier et coller
+de: Kopieren und einfügen
+it: Copia e incolla
+
+es: Copiar al seleccionar
+en: Copy on select
+pt: Copiar ao selecionar
+fr: Copier à la sélection
+de: Beim Auswählen kopieren
+it: Copia alla selezione
+
+es: Lo que marcás con el mouse ya queda copiado
+en: Whatever you select with the mouse is already copied
+pt: O que você marca com o mouse já fica copiado
+fr: Ce que vous sélectionnez à la souris est déjà copié
+de: Was du mit der Maus markierst, ist schon kopiert
+it: Ciò che selezioni con il mouse è già copiato
+
+es: Copiar con Ctrl+C
+en: Copy with Ctrl+C
+pt: Copiar com Ctrl+C
+fr: Copier avec Ctrl+C
+de: Kopieren mit Strg+C
+it: Copia con Ctrl+C
+
+es: Copia si hay texto seleccionado; si no, corta el programa como siempre
+en: Copies if text is selected; otherwise it stops the program as usual
+pt: Copia se há texto selecionado; se não, interrompe o programa como sempre
+fr: Copie s’il y a du texte sélectionné ; sinon, arrête le programme comme d’habitude
+de: Kopiert markierten Text; sonst bricht es wie immer das Programm ab
+it: Copia se c’è testo selezionato; altrimenti ferma il programma come sempre
+
+es: Avisar antes de pegar varias líneas
+en: Warn before pasting several lines
+pt: Avisar antes de colar várias linhas
+fr: Prévenir avant de coller plusieurs lignes
+de: Vor dem Einfügen mehrerer Zeilen warnen
+it: Avvisa prima di incollare più righe
+
+es: Muestra lo que se va a pegar: cada línea se ejecuta sola
+en: Shows what will be pasted: each line runs by itself
+pt: Mostra o que vai ser colado: cada linha se executa sozinha
+fr: Montre ce qui va être collé : chaque ligne s’exécute seule
+de: Zeigt, was eingefügt wird: jede Zeile wird sofort ausgeführt
+it: Mostra cosa si sta per incollare: ogni riga si esegue da sola
+
+es: Avisos
+en: Alerts
+pt: Avisos
+fr: Alertes
+de: Hinweise
+it: Avvisi
+
+es: Cuando un programa llama
+en: When a program calls
+pt: Quando um programa chama
+fr: Quand un programme appelle
+de: Wenn ein Programm ruft
+it: Quando un programma chiama
+
+es: no pasa nada
+en: nothing happens
+pt: não acontece nada
+fr: il ne se passe rien
+de: es passiert nichts
+it: non succede nulla
+
+es: la ventana se ilumina un instante
+en: the window lights up for a moment
+pt: a janela se ilumina por um instante
+fr: la fenêtre s’illumine un instant
+de: das Fenster leuchtet kurz auf
+it: la finestra si illumina un istante
+
+es: la pestaña queda marcada hasta que la mirás
+en: the tab stays marked until you look at it
+pt: a aba fica marcada até você olhar
+fr: l’onglet reste marqué jusqu’à ce que vous le regardiez
+de: der Tab bleibt markiert, bis du hinschaust
+it: la scheda resta segnata finché non la guardi
+
+es: Esconder el puntero al escribir
+en: Hide the pointer while typing
+pt: Esconder o ponteiro ao escrever
+fr: Masquer le pointeur en écrivant
+de: Mauszeiger beim Schreiben ausblenden
+it: Nascondi il puntatore mentre scrivi
+
+es: Vuelve apenas movés el mouse
+en: It returns as soon as you move the mouse
+pt: Volta assim que você move o mouse
+fr: Il revient dès que vous bougez la souris
+de: Er kommt zurück, sobald du die Maus bewegst
+it: Torna appena muovi il mouse
+
+es: Ayudas
+en: Helpers
+pt: Ajudas
+fr: Aides
+de: Hilfen
+it: Aiuti
+
+es: Reconocer los comandos
+en: Recognize commands
+pt: Reconhecer os comandos
+fr: Reconnaître les commandes
+de: Befehle erkennen
+it: Riconosci i comandi
+
+es: Sabe dónde empieza y cómo termina cada uno. Vale para lo que abras de ahora en más
+en: Knows where each one starts and how it ends. Applies to what you open from now on
+pt: Sabe onde começa e como termina cada um. Vale para o que você abrir daqui em diante
+fr: Sait où chacune commence et comment elle finit. Vaut pour ce que vous ouvrirez désormais
+de: Weiß, wo jeder beginnt und wie er endet. Gilt für alles, was du ab jetzt öffnest
+it: Sa dove inizia e come finisce ognuno. Vale per ciò che apri da ora in poi
+
+es: Marcas al costado
+en: Marks on the side
+pt: Marcas ao lado
+fr: Repères sur le côté
+de: Markierungen am Rand
+it: Segni a lato
+
+es: Una marca por comando: en rojo si falló, y al lado cuánto tardó
+en: One mark per command: red if it failed, with the time it took
+pt: Uma marca por comando: em vermelho se falhou, e ao lado quanto demorou
+fr: Un repère par commande : rouge en cas d’échec, avec sa durée à côté
+de: Eine Markierung pro Befehl: rot bei Fehlern, daneben die Dauer
+it: Un segno per comando: rosso se è fallito, e accanto quanto ci ha messo
+
+es: Botones de cada comando
+en: Buttons for each command
+pt: Botões de cada comando
+fr: Boutons de chaque commande
+de: Knöpfe für jeden Befehl
+it: Pulsanti di ogni comando
+
+es: Con el mouse sobre el comando: copiar lo que respondió o repetirlo
+en: With the mouse over the command: copy its output or run it again
+pt: Com o mouse sobre o comando: copiar a resposta ou repetir
+fr: Avec la souris sur la commande : copier sa réponse ou la répéter
+de: Mit der Maus über dem Befehl: Ausgabe kopieren oder wiederholen
+it: Con il mouse sul comando: copia la risposta o ripetilo
+
+es: Comando a la vista
+en: Keep the command in view
+pt: Comando à vista
+fr: Commande visible
+de: Befehl im Blick
+it: Comando in vista
+
+es: Al subir por una respuesta larga, arriba queda qué comando fue
+en: While you scroll a long output, its command stays at the top
+pt: Ao subir por uma resposta longa, em cima fica qual foi o comando
+fr: En remontant une longue réponse, la commande reste en haut
+de: Beim Scrollen in langen Ausgaben bleibt der Befehl oben stehen
+it: Scorrendo una risposta lunga, in alto resta il comando
+
+es: Avisar cuando termina
+en: Notify when it finishes
+pt: Avisar quando termina
+fr: Prévenir à la fin
+de: Melden, wenn er fertig ist
+it: Avvisa quando finisce
+
+es: Si un comando largo termina mientras estás en otra ventana
+en: If a long command finishes while you are in another window
+pt: Se um comando longo termina enquanto você está em outra janela
+fr: Si une longue commande se termine alors que vous êtes ailleurs
+de: Wenn ein langer Befehl endet, während du in einem anderen Fenster bist
+it: Se un comando lungo finisce mentre sei in un’altra finestra
+
+es: {} s
+*: {} s
+
+es: {} min
+*: {} min
+
+es: Desde cuánto es largo
+en: What counts as long
+pt: A partir de quando é longo
+fr: À partir de quand elle est longue
+de: Ab wann er als lang gilt
+it: Da quando è lungo
+
+es: Los más cortos no avisan
+en: Shorter ones don’t notify
+pt: Os mais curtos não avisam
+fr: Les plus courtes ne préviennent pas
+de: Kürzere melden sich nicht
+it: I più brevi non avvisano
+
+es: Cuidado
+en: Caution
+pt: Cuidado
+fr: Prudence
+de: Vorsicht
+it: Attenzione
+
+es: Color cuando hay que tener cuidado
+en: Color when you need to be careful
+pt: Cor quando é preciso ter cuidado
+fr: Couleur quand il faut faire attention
+de: Farbe, wenn Vorsicht nötig ist
+it: Colore quando serve attenzione
+
+es: La barra se pone roja como administrador y naranja en otro equipo
+en: The bar turns red as administrator and orange on another computer
+pt: A barra fica vermelha como administrador e laranja em outro computador
+fr: La barre devient rouge en administrateur et orange sur un autre ordinateur
+de: Die Leiste wird als Administrator rot und auf einem anderen Rechner orange
+it: La barra diventa rossa da amministratore e arancione su un altro computer
+
+es: Al abrir
+en: On opening
+pt: Ao abrir
+fr: À l’ouverture
+de: Beim Öffnen
+it: All’apertura
+
+es: Dónde se abre lo nuevo
+en: Where new ones open
+pt: Onde se abre o novo
+fr: Où s’ouvre le nouveau
+de: Wo Neues geöffnet wird
+it: Dove si apre il nuovo
+
+es: siempre en tu carpeta personal
+en: always in your home folder
+pt: sempre na sua pasta pessoal
+fr: toujours dans votre dossier personnel
+de: immer in deinem persönlichen Ordner
+it: sempre nella tua cartella personale
+
+es: donde estabas parado
+en: where you were
+pt: onde você estava
+fr: là où vous étiez
+de: dort, wo du gerade warst
+it: dove ti trovavi
+
+es: Volver a abrir las pestañas
+en: Reopen the tabs
+pt: Reabrir as abas
+fr: Rouvrir les onglets
+de: Tabs wieder öffnen
+it: Riapri le schede
+
+es: Al arrancar, las mismas de la última vez en las mismas carpetas
+en: On start, the same ones as last time in the same folders
+pt: Ao iniciar, as mesmas da última vez nas mesmas pastas
+fr: Au démarrage, les mêmes que la dernière fois dans les mêmes dossiers
+de: Beim Start dieselben wie beim letzten Mal in denselben Ordnern
+it: All’avvio, le stesse dell’ultima volta nelle stesse cartelle
+
+es: Paneles y cierre
+en: Panes and closing
+pt: Painéis e fechamento
+fr: Panneaux et fermeture
+de: Bereiche und Schließen
+it: Pannelli e chiusura
+
+es: Apagar un poco los demás paneles
+en: Dim the other panes a little
+pt: Escurecer um pouco os outros painéis
+fr: Assombrir un peu les autres panneaux
+de: Andere Bereiche leicht abdunkeln
+it: Attenua un po’ gli altri pannelli
+
+es: Así se nota enseguida en cuál estás escribiendo
+en: So you see at once which one you are typing in
+pt: Assim se nota logo em qual você está escrevendo
+fr: On voit ainsi tout de suite dans lequel vous écrivez
+de: So siehst du sofort, in welchem du schreibst
+it: Così si nota subito in quale stai scrivendo
+
+es: Preguntar antes de cerrar
+en: Ask before closing
+pt: Perguntar antes de fechar
+fr: Demander avant de fermer
+de: Vor dem Schließen fragen
+it: Chiedi prima di chiudere
+
+es: Solo si hay algo trabajando
+en: Only if something is running
+pt: Só se houver algo em execução
+fr: Seulement si quelque chose tourne
+de: Nur wenn noch etwas läuft
+it: Solo se c’è qualcosa in esecuzione
+
+es: Una terminal siempre a mano: con una tecla baja desde el borde, y con la misma tecla se esconde con todo lo que tenía abierto.
+en: A terminal always at hand: one key brings it down from the edge, and the same key hides it with everything it had open.
+pt: Um terminal sempre à mão: com uma tecla desce da borda, e com a mesma tecla se esconde com tudo o que tinha aberto.
+fr: Un terminal toujours à portée de main : une touche le fait descendre du bord, et la même le cache avec tout ce qu’il avait d’ouvert.
+de: Ein Terminal immer griffbereit: Eine Taste holt es vom Rand herein, dieselbe Taste versteckt es mit allem, was darin offen war.
+it: Un terminale sempre a portata di mano: con un tasto scende dal bordo, e con lo stesso tasto si nasconde con tutto ciò che aveva aperto.
+
+es: Cómo se usa
+en: How to use it
+pt: Como se usa
+fr: Comment l’utiliser
+de: So wird es benutzt
+it: Come si usa
+
+es: Ponerle una tecla
+en: Give it a key
+pt: Definir uma tecla
+fr: Lui donner une touche
+de: Eine Taste vergeben
+it: Assegna un tasto
+
+es: En los atajos de teclado del escritorio, sumá uno nuevo con este comando
+en: In your desktop’s keyboard shortcuts, add a new one with this command
+pt: Nos atalhos de teclado da área de trabalho, adicione um novo com este comando
+fr: Dans les raccourcis clavier du bureau, ajoutez-en un avec cette commande
+de: Füge in den Tastenkürzeln des Desktops ein neues mit diesem Befehl hinzu
+it: Nelle scorciatoie da tastiera del desktop, aggiungine una con questo comando
+
+es: Probarla
+en: Try it
+pt: Testar
+fr: L’essayer
+de: Ausprobieren
+it: Provalo
+
+es: Aparece ahora; con el mismo botón se esconde
+en: It shows up now; the same button hides it
+pt: Aparece agora; com o mesmo botão se esconde
+fr: Il apparaît maintenant ; le même bouton le cache
+de: Erscheint jetzt; derselbe Knopf versteckt es
+it: Appare ora; lo stesso pulsante lo nasconde
+
+es: Mostrar
+en: Show
+pt: Mostrar
+fr: Afficher
+de: Zeigen
+it: Mostra
+
+es: Cómo es
+en: What it looks like
+pt: Como é
+fr: Son aspect
+de: So sieht es aus
+it: Com’è
+
+es: Desde dónde sale
+en: Where it comes from
+pt: De onde sai
+fr: D’où il sort
+de: Woher es kommt
+it: Da dove esce
+
+es: El borde de la pantalla al que va pegada
+en: The screen edge it sticks to
+pt: A borda da tela em que fica colado
+fr: Le bord de l’écran auquel il est collé
+de: Der Bildschirmrand, an dem es klebt
+it: Il bordo dello schermo a cui è attaccato
+
+es: Ancho
+en: Width
+pt: Largura
+fr: Largeur
+de: Breite
+it: Larghezza
+
+es: Cuánto ocupa de lado a lado de la pantalla
+en: How much of the screen it takes side to side
+pt: Quanto ocupa de lado a lado da tela
+fr: La place prise d’un côté à l’autre de l’écran
+de: Wie viel es von Rand zu Rand einnimmt
+it: Quanto occupa da un lato all’altro dello schermo
+
+es: Alto
+en: Height
+pt: Altura
+fr: Hauteur
+de: Höhe
+it: Altezza
+
+es: Cuánto ocupa de arriba a abajo
+en: How much it takes top to bottom
+pt: Quanto ocupa de cima a baixo
+fr: La place prise de haut en bas
+de: Wie viel es von oben bis unten einnimmt
+it: Quanto occupa dall’alto in basso
+
+es: Esconder al salir
+en: Hide when you leave
+pt: Esconder ao sair
+fr: Cacher en quittant
+de: Beim Verlassen verstecken
+it: Nascondi quando esci
+
+es: Se guarda sola cuando pasás a otra ventana
+en: It goes away by itself when you switch to another window
+pt: Some sozinho quando você passa para outra janela
+fr: Il se range tout seul quand vous changez de fenêtre
+de: Verschwindet von selbst, wenn du das Fenster wechselst
+it: Si ritira da solo quando passi a un’altra finestra
+
+es: Hacé clic en un atajo y apretá las teclas nuevas. Retroceso lo quita y Escape lo deja como estaba.
+en: Click a shortcut and press the new keys. Backspace removes it and Escape leaves it as it was.
+pt: Clique em um atalho e aperte as novas teclas. Backspace o remove e Escape o deixa como estava.
+fr: Cliquez sur un raccourci et appuyez sur les nouvelles touches. Retour arrière le supprime et Échap le laisse tel quel.
+de: Klicke auf ein Kürzel und drücke die neuen Tasten. Die Rücktaste entfernt es, Escape lässt es, wie es war.
+it: Fai clic su una scorciatoia e premi i nuovi tasti. Backspace la toglie ed Esc la lascia com’era.
+
+es: Atajos de fábrica
+en: Default shortcuts
+pt: Atalhos de fábrica
+fr: Raccourcis d’origine
+de: Ursprüngliche Tastenkürzel
+it: Scorciatoie predefinite
+
+es: Vuelve a poner todos como venían
+en: Puts them all back as they came
+pt: Volta a deixar todos como vinham
+fr: Les remet tous comme au départ
+de: Stellt alle wieder her, wie sie waren
+it: Le rimette tutte com’erano
+
+es: Restablecer
+en: Reset
+pt: Redefinir
+fr: Réinitialiser
+de: Zurücksetzen
+it: Ripristina
+
+es: En este equipo
+en: On this computer
+pt: Neste computador
+fr: Sur cet ordinateur
+de: Auf diesem Rechner
+it: Su questo computer
+
+es: Ya está: se abre desde el menú, como cualquier aplicación
+en: It’s there: open it from the menu like any application
+pt: Já está: abre-se pelo menu, como qualquer aplicativo
+fr: C’est fait : il s’ouvre depuis le menu, comme toute application
+de: Schon da: lässt sich wie jede Anwendung über das Menü öffnen
+it: C’è già: si apre dal menu, come qualsiasi applicazione
+
+es: Quitarla
+en: Remove it
+pt: Remover
+fr: Le retirer
+de: Entfernen
+it: Rimuovi
+
+es: La copia a tu carpeta y la suma al menú
+en: Copies it to your folder and adds it to the menu
+pt: Copia para a sua pasta e adiciona ao menu
+fr: Le copie dans votre dossier et l’ajoute au menu
+de: Kopiert es in deinen Ordner und trägt es ins Menü ein
+it: Lo copia nella tua cartella e lo aggiunge al menu
+
+es: Instalar
+en: Install
+pt: Instalar
+fr: Installer
+de: Installieren
+it: Installa
+
+es: Menú de aplicaciones
+en: Application menu
+pt: Menu de aplicativos
+fr: Menu d’applications
+de: Anwendungsmenü
+it: Menu applicazioni
+
+es: Terminal principal
+en: Main terminal
+pt: Terminal principal
+fr: Terminal principal
+de: Haupt-Terminal
+it: Terminale principale
+
+es: Ya es la que abre el escritorio
+en: It’s already the one the desktop opens
+pt: Já é o que a área de trabalho abre
+fr: C’est déjà celui que le bureau ouvre
+de: Der Desktop öffnet es bereits
+it: È già quello che apre il desktop
+
+es: Listo
+en: Done
+pt: Pronto
+fr: Terminé
+de: Fertig
+it: Fatto
+
+es: Que el escritorio abra Termkyn cuando haga falta una terminal
+en: Let the desktop open Termkyn whenever a terminal is needed
+pt: Que a área de trabalho abra o Termkyn quando precisar de um terminal
+fr: Que le bureau ouvre Termkyn quand il faut un terminal
+de: Der Desktop öffnet Termkyn, wenn ein Terminal gebraucht wird
+it: Che il desktop apra Termkyn quando serve un terminale
+
+es: Usar Termkyn
+en: Use Termkyn
+pt: Usar Termkyn
+fr: Utiliser Termkyn
+de: Termkyn verwenden
+it: Usa Termkyn
+
+es: La configuración
+en: The configuration
+pt: A configuração
+fr: La configuration
+de: Die Konfiguration
+it: La configurazione
+
+es: Archivo de configuración
+en: Configuration file
+pt: Arquivo de configuração
+fr: Fichier de configuration
+de: Konfigurationsdatei
+it: File di configurazione
+
+es: Todo lo de esta ventana, en un archivo de texto
+en: Everything in this window, in a text file
+pt: Tudo desta janela, em um arquivo de texto
+fr: Tout ce que contient cette fenêtre, dans un fichier texte
+de: Alles aus diesem Fenster in einer Textdatei
+it: Tutto ciò che c’è in questa finestra, in un file di testo
+
+es: Abrir
+en: Open
+pt: Abrir
+fr: Ouvrir
+de: Öffnen
+it: Apri
+
+es: Sí, restablecer
+en: Yes, reset
+pt: Sim, redefinir
+fr: Oui, rétablir
+de: Ja, zurücksetzen
+it: Sì, ripristina
+
+es: Valores de fábrica
+en: Factory settings
+pt: Valores de fábrica
+fr: Valeurs d’origine
+de: Werkseinstellungen
+it: Valori predefiniti
+
+es: Vuelve todo a como venía, también los atajos
+en: Puts everything back as it came, shortcuts included
+pt: Volta tudo a como vinha, inclusive os atalhos
+fr: Remet tout comme au départ, raccourcis compris
+de: Setzt alles auf den Anfang zurück, auch die Tastenkürzel
+it: Riporta tutto com’era, anche le scorciatoie
+
+# main.rs
+
+es: Corre ese programa en vez del intérprete. Va al final.
+en: Runs that program instead of the shell. Goes last.
+pt: Executa esse programa em vez do interpretador. Vai no final.
+fr: Lance ce programme au lieu de l’interpréteur. Se met à la fin.
+de: Startet dieses Programm statt der Shell. Steht am Ende.
+it: Esegue quel programma invece della shell. Va alla fine.
+
+es: Empieza en esa carpeta.
+en: Starts in that folder.
+pt: Começa nessa pasta.
+fr: Démarre dans ce dossier.
+de: Startet in diesem Ordner.
+it: Parte da quella cartella.
+
+es: Muestra o esconde la desplegable (para un atajo de teclado).
+en: Shows or hides the drop-down (for a keyboard shortcut).
+pt: Mostra ou esconde o suspenso (para um atalho de teclado).
+fr: Affiche ou cache le déroulant (pour un raccourci clavier).
+de: Zeigt oder versteckt das Aufklappfenster (für ein Tastenkürzel).
+it: Mostra o nasconde quello a comparsa (per una scorciatoia da tastiera).
+
+es: Abre los ajustes.
+en: Opens the settings.
+pt: Abre as configurações.
+fr: Ouvre les paramètres.
+de: Öffnet die Einstellungen.
+it: Apre le impostazioni.
+
+es: La copia a tu carpeta y la suma al menú de aplicaciones.
+en: Copies it to your folder and adds it to the application menu.
+pt: Copia para a sua pasta e adiciona ao menu de aplicativos.
+fr: Le copie dans votre dossier et l’ajoute au menu des applications.
+de: Kopiert es in deinen Ordner und trägt es ins Anwendungsmenü ein.
+it: Lo copia nella tua cartella e lo aggiunge al menu delle applicazioni.
+
+es: Borra lo que se creó al instalar (la configuración queda).
+en: Deletes what installing created (the configuration stays).
+pt: Apaga o que foi criado ao instalar (a configuração fica).
+fr: Supprime ce que l’installation a créé (la configuration reste).
+de: Löscht, was beim Installieren angelegt wurde (die Konfiguration bleibt).
+it: Cancella ciò che l’installazione ha creato (la configurazione resta).
+
+es: Muestra la versión.
+en: Shows the version.
+pt: Mostra a versão.
+fr: Affiche la version.
+de: Zeigt die Version.
+it: Mostra la versione.
+
+es: una terminal simple y completa
+en: a simple, complete terminal
+pt: um terminal simples e completo
+fr: un terminal simple et complet
+de: ein einfaches, vollständiges Terminal
+it: un terminale semplice e completo
+
+es: Uso: termkyn [opciones] [carpeta o programa]
+en: Usage: termkyn [options] [folder or program]
+pt: Uso: termkyn [opções] [pasta ou programa]
+fr: Usage : termkyn [options] [dossier ou programme]
+de: Aufruf: termkyn [Optionen] [Ordner oder Programm]
+it: Uso: termkyn [opzioni] [cartella o programma]
+
+es: Falta algo después de {}
+en: Something is missing after {}
+pt: Falta algo depois de {}
+fr: Il manque quelque chose après {}
+de: Nach {} fehlt etwas
+it: Manca qualcosa dopo {}
+
+es: No existe la opción {}
+en: There is no option {}
+pt: Não existe a opção {}
+fr: L’option {} n’existe pas
+de: Die Option {} gibt es nicht
+it: L’opzione {} non esiste
+
+es: Listo: ya está en el menú de aplicaciones ({}).
+en: Done: it is now in the application menu ({}).
+pt: Pronto: já está no menu de aplicativos ({}).
+fr: Terminé : il est maintenant dans le menu des applications ({}).
+de: Fertig: Es ist jetzt im Anwendungsmenü ({}).
+it: Fatto: ora è nel menu delle applicazioni ({}).
+
+es: Listo. La configuración quedó en {}.
+en: Done. The configuration was kept in {}.
+pt: Pronto. A configuração ficou em {}.
+fr: C’est fait. La configuration est restée dans {}.
+de: Fertig. Die Konfiguration liegt weiterhin in {}.
+it: Fatto. La configurazione è rimasta in {}.
+
+# host.rs
+
+es: Ajustes de {}
+en: {} Settings
+pt: Configurações do {}
+fr: Réglages de {}
+de: {}-Einstellungen
+it: Impostazioni di {}
+
+# out.rs
+
+es: terminal
+en: terminal
+pt: terminal
+fr: terminal
+de: Terminal
+it: terminale
+
+es: Guardado en {}
+en: Saved in {}
+pt: Salvo em {}
+fr: Enregistré dans {}
+de: Gespeichert in {}
+it: Salvato in {}
+
+es: No se pudo guardar: {}
+en: Could not save: {}
+pt: Não foi possível salvar: {}
+fr: Impossible d’enregistrer : {}
+de: Konnte nicht gespeichert werden: {}
+it: Impossibile salvare: {}
+
+# install.rs
+
+es: Terminal
+*: Terminal
+
+es: Una terminal simple y completa
+en: A simple, complete terminal
+pt: Um terminal simples e completo
+fr: Un terminal simple et complet
+de: Ein einfaches, vollständiges Terminal
+it: Un terminale semplice e completo
+
+es: Mostrar o esconder la desplegable
+en: Show or hide the drop-down
+pt: Mostrar ou esconder o suspenso
+fr: Afficher ou cacher le déroulant
+de: Aufklappfenster zeigen oder verstecken
+it: Mostra o nascondi quello a comparsa
+
+es: No se pudo crear {}: {}
+en: Could not create {}: {}
+pt: Não foi possível criar {}: {}
+fr: Impossible de créer {} : {}
+de: {} konnte nicht erstellt werden: {}
+it: Impossibile creare {}: {}
+
+es: No se encontró el programa: {}
+en: The program was not found: {}
+pt: O programa não foi encontrado: {}
+fr: Programme introuvable : {}
+de: Das Programm wurde nicht gefunden: {}
+it: Programma non trovato: {}
+
+es: No se pudo borrar {}: {}
+en: Could not delete {}: {}
+pt: Não foi possível apagar {}: {}
+fr: Impossible de supprimer {} : {}
+de: {} konnte nicht gelöscht werden: {}
+it: Impossibile cancellare {}: {}
+
+es: Para tenerla en el menú de aplicaciones: Ajustes, Acerca de
+en: To have it in the application menu: Settings, About
+pt: Para tê-lo no menu de aplicativos: Configurações, Sobre
+fr: Pour l’avoir dans le menu des applications : Réglages, À propos
+de: Für einen Eintrag im Anwendungsmenü: Einstellungen, Über
+it: Per averlo nel menu delle applicazioni: Impostazioni, Informazioni
+
+es: Es un programa: se abre la carpeta donde está
+en: It is a program: opening its folder instead
+pt: É um programa: a pasta onde ele está será aberta
+fr: C’est un programme : son dossier s’ouvre à la place
+de: Das ist ein Programm: Stattdessen öffnet sich sein Ordner
+it: È un programma: si apre la cartella in cui si trova
+
+es: Ese enlace no se puede abrir desde acá
+en: That link cannot be opened from here
+pt: Esse link não pode ser aberto daqui
+fr: Ce lien ne peut pas être ouvert d’ici
+de: Dieser Link lässt sich von hier nicht öffnen
+it: Questo link non può essere aperto da qui

@@ -1,0 +1,31 @@
+[package]
+name = "termkyn"
+description = "Terminal para Linux, simple y completa, en un solo ejecutable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "termkyn"
+path = "src/main.rs"
+
+[dependencies]
+termkyn-vt.workspace = true
+termkyn-core.workspace = true
+tiny-skia.workspace = true
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
+wayland-backend.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+wayland-protocols-plasma.workspace = true
+x11rb.workspace = true
+kbvm.workspace = true
+rustix.workspace = true
+png.workspace = true
+miniz_oxide.workspace = true
+zune-jpeg.workspace = true
+
+[lints]
+workspace = true

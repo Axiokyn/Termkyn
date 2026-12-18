@@ -1,0 +1,23 @@
+[package]
+name = "termkyn-core"
+description = "Dibujo, configuración y lógica de Termkyn (sin ventanas)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+termkyn-vt.workspace = true
+ab_glyph.workspace = true
+ab_glyph_rasterizer.workspace = true
+resvg.workspace = true
+tiny-skia.workspace = true
+skrifa.workspace = true
+harfrust.workspace = true
+unicode-width.workspace = true
+serde.workspace = true
+toml.workspace = true
+rustix.workspace = true
+
+[lints]
+workspace = true
