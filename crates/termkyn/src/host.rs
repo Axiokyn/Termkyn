@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use termkyn_core::app::{App, Cmd, Pointer};
 use termkyn_core::chrome::TABS_H;
 use termkyn_core::config::{Config, Greeting};
-use termkyn_core::face::Face;
+use termkyn_core::face::{Due, Face};
 use termkyn_core::fontdb;
 use termkyn_core::hints::{self, Folder, Shelf};
 use termkyn_core::layout::PaneId;
@@ -96,6 +96,8 @@ struct Win {
     owed: Vec<Area>,
     /// Output arrived and it is worth waiting a little: since when, and the last one.
     fed: Option<(f64, f64)>,
+    /// When it asked to be drawn again.
+    due: Due,
     maximized: bool,
     fullscreen: bool,
     /// The drop-down, while it is not visible.
@@ -328,6 +330,7 @@ impl Host {
             pointer: Pointer::Arrow,
             owed: Vec::new(),
             fed: None,
+            due: Due::default(),
             maximized: false,
             fullscreen: false,
             hidden: false,
@@ -521,14 +524,14 @@ impl Host {
     }
 
     /// When to come back, even if nothing happens.
-    fn next(&self, t: f64) -> Option<f64> {
+    fn next(&mut self, t: f64) -> Option<f64> {
         let mut at = self.screen.deadline();
         let mut sooner = |x: f64| at = Some(at.map_or(x, |a: f64| a.min(x)));
-        for w in &self.wins {
+        for w in &mut self.wins {
             if w.conf.is_none() {
                 continue;
             }
-            let wish = if w.owed.is_empty() { w.view.face().next(t) } else { Some(t) };
+            let wish = if w.owed.is_empty() { w.due.ask(w.view.face(), t) } else { Some(t) };
             let Some(mut wish) = wish else { continue };
             if let Some(f) = w.fed {
                 wish = wish.max(settle(f));
@@ -940,7 +943,7 @@ impl Host {
             if w.fed.is_some_and(|f| settle(f) > t) {
                 continue;
             }
-            if w.owed.is_empty() && w.view.face().next(t).is_none_or(|n| n > t + 0.0005) {
+            if w.owed.is_empty() && !w.due.is_now(w.view.face(), t) {
                 w.fed = None;
                 continue;
             }
@@ -948,6 +951,7 @@ impl Host {
             let face = w.view.face_mut();
             face.render(t);
             w.owed.extend(face.damage());
+            w.due.done();
             show_pointer(self.screen.as_mut(), w);
             if w.owed.is_empty() {
                 continue;

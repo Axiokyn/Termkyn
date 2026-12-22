@@ -461,7 +461,8 @@ impl App {
             seed: 5,
             shown: Some(t0 - 1.0),
             gone: None,
-            end: (done > 0.0).then_some((now - f64::from(done), How::Good)),
+            // It stays finished until it starts over.
+            end: (done > 0.0).then_some((now - f64::from(done.min(STAY - 0.05)), How::Good)),
         };
         let grid = &p.term.grid;
         p.live.list = (end.saturating_sub(2)..end).filter_map(|l| look(l, grid.line(l)?)).map(one).collect();

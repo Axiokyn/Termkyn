@@ -25,12 +25,78 @@ pub trait Face {
     fn damage(&mut self) -> Vec<Area>;
     fn pixmap(&self) -> Option<&Pixmap>;
     fn caret(&self) -> Option<Rect>;
+    /// When to draw again, as seen from `now`: often it is “in a moment”, however late it is asked.
+    /// That is why whoever waits does it through [`Due`].
     fn next(&self, now: f64) -> Option<f64>;
     fn pointer(&self) -> Pointer;
     fn paste(&mut self, text: &str);
     fn close(&mut self);
     /// Can you see what is behind? (to request the blur).
     fn see_through(&self) -> bool;
+}
+
+/// When a window has to be drawn again. It keeps the earliest time it asked for: on waking up it
+/// is asked once more, and with only that answer (“in 16 ms”, again) the time would never come.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Due(Option<f64>);
+
+impl Due {
+    /// Asks the window and says when to come back.
+    pub fn ask(&mut self, f: &dyn Face, now: f64) -> Option<f64> {
+        self.0 = f.next(now).map(|t| self.0.map_or(t, |old| old.min(t)));
+        self.0
+    }
+
+    /// Is it time to draw?
+    pub fn is_now(&mut self, f: &dyn Face, now: f64) -> bool {
+        self.ask(f, now).is_some_and(|t| t <= now + 0.0005)
+    }
+
+    /// It was drawn: what it asked for before no longer counts.
+    pub fn done(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// What a window drew while it ran on its own. Only the last two drawings are kept: at several
+/// megabytes each, a few seconds of them would fill the machine's memory.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Ran {
+    /// How many drawings there were, and how many looked different from the one before.
+    pub drawn: usize,
+    pub changes: usize,
+    pub before: Option<Pixmap>,
+    pub last: Option<Pixmap>,
+}
+
+/// Lets a window run on its own for `secs`, as the program does: it sleeps until the time it asked
+/// for, draws only if that has come, and never faster than the screen.
+#[cfg(test)]
+pub(crate) fn alone(f: &mut dyn Face, now: &mut f64, secs: f64) -> Ran {
+    const SCREEN: f64 = 1.0 / 144.0;
+    let (mut due, mut ran, end, mut free) = (Due::default(), Ran::default(), *now + secs, *now);
+    while let Some(t) = due.ask(f, *now).map(|t| t.max(free)).filter(|t| *t < end) {
+        // Waking up always takes a little.
+        *now = t.max(*now) + 0.0001;
+        if !due.is_now(f, *now) {
+            continue;
+        }
+        f.render(*now);
+        due.done();
+        free = *now + SCREEN;
+        if f.damage().is_empty() {
+            continue;
+        }
+        ran.drawn += 1;
+        ran.before = ran.last.take();
+        ran.last = f.pixmap().cloned();
+        if let (Some(a), Some(b)) = (&ran.before, &ran.last) {
+            ran.changes += usize::from(a.data() != b.data());
+        }
+    }
+    *now = end;
+    ran
 }
 
 /// How the window is, according to the desktop.

@@ -5,7 +5,7 @@ use crate::fontdb;
 use ab_glyph::{Font, FontVec, GlyphId, PxScale, ScaleFont, point};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::sync::Arc;
 use tiny_skia::PixmapMut;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,28 +25,28 @@ pub struct GlyphBitmap {
 }
 
 pub struct Fonts {
-    regular: Option<Rc<FontVec>>,
-    bold: Option<Rc<FontVec>>,
+    regular: Option<Arc<FontVec>>,
+    bold: Option<Arc<FontVec>>,
     /// (weight, glyph, size in quarter pixels) → coverage map.
-    cache: HashMap<(Weight, u16, u32), Option<Rc<GlyphBitmap>>>,
+    cache: HashMap<(Weight, u16, u32), Option<Arc<GlyphBitmap>>>,
 }
 
-fn load_font(path: Option<PathBuf>, weight: f32) -> Option<Rc<FontVec>> {
+fn load_font(path: Option<PathBuf>, weight: f32) -> Option<Arc<FontVec>> {
     use ab_glyph::VariableFont;
     let p = path?;
     let data = std::fs::read(&p).ok()?;
     let mut f = FontVec::try_from_vec(data).ok()?;
     // Variable fonts (Noto Sans on Fedora): choose the weight through the "wght" axis.
     f.set_variation(b"wght", weight);
-    Some(Rc::new(f))
+    Some(Arc::new(f))
 }
 
 /// With no font on the system, the one the app ships.
-fn own(weight: f32) -> Option<Rc<FontVec>> {
+fn own(weight: f32) -> Option<Arc<FontVec>> {
     use ab_glyph::VariableFont;
     let mut f = FontVec::try_from_vec(crate::termfont::ROMAN.to_vec()).ok()?;
     f.set_variation(b"wght", weight);
-    Some(Rc::new(f))
+    Some(Arc::new(f))
 }
 
 /// The same fonts, without reading them again.
@@ -191,7 +191,7 @@ impl Fonts {
         baseline: f32,
         size: f32,
         w: Weight,
-        mut f: impl FnMut(&Rc<GlyphBitmap>, i32, i32),
+        mut f: impl FnMut(&Arc<GlyphBitmap>, i32, i32),
     ) -> f32 {
         if size < 1.0 {
             return 0.0;
@@ -225,7 +225,7 @@ impl Fonts {
         for (id, gx) in glyphs {
             let key = (w, id.0, size_q);
             if !cache.contains_key(&key) {
-                let bm = rasterize(font, id, scale).map(Rc::new);
+                let bm = rasterize(font, id, scale).map(Arc::new);
                 if cache.len() > 6000 {
                     cache.clear();
                 }

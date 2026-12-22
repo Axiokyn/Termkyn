@@ -3,7 +3,8 @@
 
 use super::win::SettingsWin;
 use super::*;
-use crate::face::{Face, WindowState};
+use crate::config::Greeting;
+use crate::face::{Face, WindowState, alone};
 use crate::text::Fonts;
 use std::rc::Rc;
 use termkyn_vt::keys::{Button, Input as KeyIn, Key as K, Kind, Mods};
@@ -455,6 +456,168 @@ fn the_big_preview_moves_and_stops() {
     r.now += 0.1;
     r.w.render(r.now);
     assert!(r.w.next(r.now).is_some(), "a change sets it going again");
+}
+
+/// On entering a page its small drawings are there right away, even with the big one running, and
+/// the one the pointer leaves goes back to how it was.
+#[test]
+fn the_small_drawings_do_not_wait_for_the_big_one() {
+    let mut r = Rig::new(all_on(), 980.0, 900.0, true);
+    r.w.ui.thumbs.still = false;
+    r.settle();
+    for page in [Page::Welcome, Page::Work, Page::Typing] {
+        r.w.ui.thumbs.log.clear();
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let tab = ui::take_controls().into_iter().find(|c| c.kind == "section" && c.name.ends_with(page.label()));
+        let tab = tab.unwrap().rect;
+        // Without waiting for the big one to finish, which is what `click` does.
+        r.w.motion(tab.cx(), tab.cy(), r.now);
+        r.w.press(Button::Left, tab.cx(), tab.cy(), r.now);
+        r.w.release(Button::Left, tab.cx(), tab.cy(), r.now);
+        r.w.render(r.now);
+        assert!(r.w.ui.page == page);
+        alone(&mut r.w, &mut r.now, 0.3);
+        let small = |r: &Rig| r.w.ui.thumbs.log.iter().filter(|(_, o, _)| *o != crate::sketch::STAGE).count();
+        let soon = small(&r);
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let card = ui::take_controls().into_iter().find(|c| c.kind == "option" && c.rect.bottom() < 880.0);
+        let card = card.unwrap_or_else(|| panic!("{page:?}: no card in view")).rect;
+        // With the big one halfway through, the pointer goes over a small one and leaves.
+        r.w.motion(card.cx(), card.cy(), r.now);
+        alone(&mut r.w, &mut r.now, 0.3);
+        r.w.leave(r.now);
+        alone(&mut r.w, &mut r.now, 0.1);
+        let back = small(&r);
+        let seen = alone(&mut r.w, &mut r.now, 9.0);
+        let all = small(&r);
+        assert!(soon > 3 && back > soon && all == back, "{page:?}: {soon} soon, {back} on leaving, {all} in all");
+        assert!(r.w.next(r.now).is_none(), "{page:?}: does not stop");
+        // It stays the way it ended.
+        let (Some(a), Some(b)) = (&seen.before, &seen.last) else { panic!("{page:?}: did not move") };
+        let jump = differ(a, b);
+        assert!(jump < 0.004, "{page:?}: jumps at the end: {:.2} %", jump * 100.0);
+    }
+}
+
+/// The big welcome never stays halfway: with every style, scrolled, on a screen with a scale, and
+/// with the pointer crossing it on its way to another section, it ends the way it is when still.
+#[test]
+fn the_big_welcome_always_ends() {
+    for &style in Greeting::ALL.iter().filter(|s| **s != Greeting::None) {
+        let mut cfg = Config::factory();
+        cfg.welcome.style = style;
+        let mut r = Rig::new(cfg, 980.0, 700.0, true);
+        r.w.resize(980.0, 700.0, 1.5);
+        r.w.ui.show_page(Page::Welcome);
+        r.w.ui.thumbs.still = false;
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        assert!(alone(&mut r.w, &mut r.now, 0.4).changes > 0, "{style:?}: did not move");
+        r.w.motion(600.0, 300.0, r.now);
+        r.w.wheel(0.0, -170.0, true, r.now);
+        alone(&mut r.w, &mut r.now, 2.0);
+        assert!(r.w.ui.scroll > 100.0, "{style:?}: did not scroll: {}", r.w.ui.scroll);
+        // It starts over on passing by.
+        for x in [600.0, 400.0, 150.0] {
+            r.w.motion(x, 130.0, r.now);
+            r.w.render(r.now);
+        }
+        // Drawn, not changed: with some styles what moves was left out of view.
+        assert!(alone(&mut r.w, &mut r.now, 4.0).drawn > 60, "{style:?}: did not start over");
+        assert!(r.w.next(r.now).is_none(), "{style:?}: does not stop");
+        let end = r.w.pixmap().unwrap().clone();
+        r.w.ui.thumbs.clear();
+        r.w.ui.thumbs.still = true;
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let off = differ(&end, r.w.pixmap().unwrap());
+        assert!(off == 0.0, "{style:?}: stays halfway, {:.2} % differs", off * 100.0);
+    }
+}
+
+/// With the pointer over it, every option shows what it does. Only the ones that are nothing but a
+/// look, or that do nothing, stay as they are.
+#[test]
+fn every_option_moves() {
+    let mut r = Rig::new(all_on(), 980.0, 900.0, true);
+    let (mut still, mut n) = (Vec::new(), 0);
+    for &p in Page::ALL {
+        r.whole(p);
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let all = ui::take_controls();
+        // Over the text of the row: on top of a slider, the drawing shows what is chosen.
+        let left = all.iter().filter(|c| c.kind == "toggle").map(|c| c.rect.x + 90.0).fold(f32::MAX, f32::min);
+        for c in all {
+            let x = match c.kind {
+                "toggle" | "slider" | "own color" => left,
+                "option" => c.rect.cx(),
+                _ => continue,
+            };
+            r.w.ui.thumbs.played.clear();
+            r.w.motion(x, c.rect.cy(), r.now);
+            let moves = (0..14).any(|_| {
+                r.w.render(r.now);
+                r.now += 0.23;
+                let mut made = r.w.ui.thumbs.played.iter().filter(|(_, o, _)| *o != crate::sketch::STAGE);
+                made.next().is_some_and(|first| made.any(|m| m.2.data() != first.2.data()))
+            });
+            r.w.leave(r.now);
+            n += 1;
+            if !moves {
+                still.push(c.name);
+            }
+        }
+    }
+    let looks = [
+        "Language",
+        "Light or dark",
+        "Window buttons",
+        "Text colors",
+        "Background style",
+        "Dark background",
+        "Light background",
+        "Font",
+        "Cursor shape",
+        "Prompt style",
+        "Prompt colors",
+    ];
+    let expected = |s: &String| s.ends_with(" › Nothing") || looks.contains(&s.split(" › ").next().unwrap_or(s));
+    let bad: Vec<_> = still.iter().filter(|s| !expected(s)).collect();
+    assert!(bad.is_empty() && n > 150, "{n} options; these do not move: {bad:#?}");
+}
+
+/// With the pointer resting on an option its drawing moves by itself, and after a while it stops.
+#[test]
+fn drawings_move_with_the_pointer_still() {
+    let mut r = Rig::new(all_on(), 980.0, 900.0, true);
+    let mut n = 0;
+    for (p, only) in [(Page::Text, None), (Page::Look, Some("Window shadow"))] {
+        r.whole(p);
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let rows = ui::take_controls().into_iter().filter(|c| ["slider", "toggle"].contains(&c.kind));
+        for c in rows.filter(|c| only.is_none_or(|o| c.name.ends_with(o))) {
+            // With the slider under the pointer, the drawing shows what is chosen.
+            let x = c.rect.x + if c.kind == "slider" { -90.0 } else { 90.0 };
+            r.w.motion(x, c.rect.cy(), r.now);
+            let seen = alone(&mut r.w, &mut r.now, 1.3);
+            assert!(seen.changes > 0, "{p:?}: “{}” does not move ({} drawings)", c.name, seen.drawn);
+            assert!((60..=85).contains(&seen.drawn), "{}: {} drawings in 1.3 s", c.name, seen.drawn);
+            n += 1;
+        }
+        r.now += 9.0;
+        alone(&mut r.w, &mut r.now, 0.1);
+        assert!(r.w.next(r.now).is_none(), "{p:?}: does not stop");
+        r.w.leave(r.now);
+    }
+    assert_eq!(n, 9, "rows");
 }
 
 /// Clicking a shortcut shows right away that it is waiting for the keys, without moving the

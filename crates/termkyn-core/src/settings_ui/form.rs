@@ -176,7 +176,7 @@ impl Form<'_, '_, '_> {
                 play = Some((now - t0) as f32);
             }
         }
-        let ask = Ask { label, option: crate::sketch::STAGE, art, size: (r.w, r.h), play, urgent: true };
+        let ask = Ask { label, option: crate::sketch::STAGE, art, size: (r.w, r.h), play, urgent: true, seen };
         if let Some(pix) = self.thumbs.get(self.ui.p.res, &ask, |_| {}) {
             let k = self.ui.p.s;
             let d = Rect::new(
@@ -202,10 +202,10 @@ impl Form<'_, '_, '_> {
         alpha: f32,
         set: impl FnOnce(&mut Config),
     ) {
-        // The ones about to come into view are made ahead if there is time to spare.
+        // The ones about to come into view are made ahead.
         let near = t.bottom() > self.view.y - 260.0 && t.y < self.view.bottom() + 420.0;
         let seen = t.bottom() > self.view.y && t.y < self.view.bottom();
-        if !near || !seen && (self.dragging || self.thumbs.busy()) {
+        if !near || !seen && self.dragging {
             return;
         }
         let me = id(label).wrapping_add(option as u64);
@@ -230,7 +230,7 @@ impl Form<'_, '_, '_> {
         }
         // When a slider is dragged, its drawing follows it; the others wait until it is released.
         let urgent = self.dragging && self.ui.is_active(id(label));
-        let ask = Ask { label, option, art, size: (t.w, t.h), play, urgent };
+        let ask = Ask { label, option, art, size: (t.w, t.h), play, urgent, seen };
         let pix = self.thumbs.get(self.ui.p.res, &ask, set);
         if !seen {
             return;

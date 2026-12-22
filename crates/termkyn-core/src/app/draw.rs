@@ -314,11 +314,11 @@ impl App {
         at
     }
 
-    /// Does the cursor blink? After a while without typing it stays still.
+    /// Does the cursor blink? If so, since when: typing starts it over, so it shows while you type.
     fn blinks(&self) -> Option<f64> {
         let p = self.current().filter(|_| self.chrome.active)?;
         let on = p.term.modes.blink.unwrap_or(self.cfg.text.blink) && p.term.modes.cursor;
-        (on && self.now - p.typed_at < 20.0).then_some(p.typed_at)
+        on.then_some(p.typed_at)
     }
 
     fn blink_next(&self, now: f64) -> Option<f64> {

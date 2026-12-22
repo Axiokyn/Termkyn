@@ -25,6 +25,8 @@ pub struct SettingsWin {
     size: (f32, f32),
     scale: f32,
     dirty: bool,
+    /// When it was last drawn.
+    drawn: f64,
     damage: Vec<Area>,
     pub cmds: Vec<Cmd>,
     pointer: Pointer,
@@ -47,6 +49,7 @@ impl SettingsWin {
             size: (0.0, 0.0),
             scale: 1.0,
             dirty: true,
+            drawn: 0.0,
             damage: Vec::new(),
             cmds: Vec::new(),
             pointer: Pointer::Arrow,
@@ -139,6 +142,9 @@ impl SettingsWin {
         self.ui.chrome.hit(self.size.0, self.size.1, x, y)
     }
 }
+
+/// How often a drawing that moves is redone. A hair less than a screen frame, so as not to miss it.
+const FRAME: f64 = 1.0 / 62.0;
 
 /// How long passes between the two clicks of a double click.
 const DOUBLE_S: f64 = 0.4;
@@ -282,7 +288,7 @@ impl Face for SettingsWin {
         if !self.dirty && !self.ui.needs_frame() || self.size.0 <= 0.0 {
             return;
         }
-        self.dirty = false;
+        (self.dirty, self.drawn) = (false, now);
         let (w, h) = ((self.size.0 * self.scale).round() as u32, (self.size.1 * self.scale).round() as u32);
         if self.pm.as_ref().is_none_or(|p| (p.width(), p.height()) != (w, h)) {
             self.pm = Pixmap::new(w.max(1), h.max(1));
@@ -290,15 +296,24 @@ impl Face for SettingsWin {
         let Some(pm) = &mut self.pm else { return };
         let pal = Palette::resolve(&self.cfg, &self.sys);
         self.ui.chrome.style = chrome::ButtonStyle::of(self.cfg.general.window_buttons);
-        self.ui.tick(now);
-        let mut p = Painter::new(pm.as_mut(), self.scale, &mut self.res);
-        let (changed, cmds) = self.ui.frame(&mut p, &mut self.cfg, &pal, &self.sys, &self.info);
-        drop(p);
-        self.damage = vec![Area::new(0, 0, w as i32, h as i32)];
-        self.cmds.extend(cmds);
-        if changed {
-            self.changed();
+        // Twice if drawings were missing: they get made in between, and the page never shows without
+        // them.
+        for _ in 0..2 {
+            self.ui.tick(now);
+            let mut p = Painter::new(pm.as_mut(), self.scale, &mut self.res);
+            let (changed, cmds) = self.ui.frame(&mut p, &mut self.cfg, &pal, &self.sys, &self.info);
+            drop(p);
+            self.cmds.extend(cmds);
+            if changed {
+                self.cmds.push(Cmd::Config(Box::new(self.cfg.clone())));
+                self.dirty = true;
+            }
+            // What the click changed is drawn in the next one.
+            if self.dirty || !self.ui.thumbs.make(&self.res.fonts) {
+                break;
+            }
         }
+        self.damage = vec![Area::new(0, 0, w as i32, h as i32)];
     }
 
     fn damage(&mut self) -> Vec<Area> {
@@ -317,7 +332,8 @@ impl Face for SettingsWin {
         if self.dirty {
             Some(now)
         } else if self.ui.only_animating() {
-            Some(now + 1.0 / 60.0)
+            // From when it started: what drawing takes does not lengthen the wait.
+            Some((self.drawn + FRAME).max(now))
         } else {
             self.ui.needs_frame().then_some(now)
         }

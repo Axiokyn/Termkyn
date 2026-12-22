@@ -2,6 +2,7 @@
 //! is the real terminal with that option set (`app::demo`); what happens outside the window
 //! goes in diagrams, with what changes in color. Each one is made only once and kept.
 
+use crate::anim::smoothstep;
 use crate::app::demo::{self, Shot};
 use crate::chrome::{ButtonStyle, Chrome};
 use crate::color::Rgba;
@@ -9,7 +10,7 @@ use crate::config::*;
 use crate::effects::{self, Scene};
 use crate::geom::Rect;
 use crate::gfx::{HAlign, Painter, Res, arc_path, rrect_path};
-use crate::text::Weight;
+use crate::text::{Fonts, Weight};
 use crate::theme::{self, Palette, SystemLook};
 use crate::ui::Input;
 use std::cell::RefCell;
@@ -17,7 +18,8 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 use tiny_skia::{Mask, PathBuilder, Pixmap, Transform};
 
 /// What is drawn.
@@ -67,33 +69,44 @@ pub enum Part {
     /// In which tabs the welcome appears, and the meters that keep running.
     GreetIn,
     Live,
+    /// Something the start of each line can have.
+    Prompt(Bit),
+    /// A background color of your own.
+    Tint,
+}
+
+/// What can be chosen of the start of each line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bit {
+    User,
+    Git,
+    Clock,
+    /// Typing goes on the row below.
+    Below,
+    /// An empty row between commands.
+    Gap,
+}
+
+/// The drawings that move start by showing the option as it is, and then come and go: 1 and 0 by
+/// turns, every `every` seconds, without jumping from one to the other.
+pub fn turns(t: f32, every: f32) -> f32 {
+    let k = smoothstep(((t % every) / 0.3).min(1.0));
+    match (t / every) as u32 {
+        0 => 1.0,
+        n if n % 2 == 0 => k,
+        _ => 1.0 - k,
+    }
 }
 
 impl Art {
     /// Does it move while the pointer is over it?
     pub fn animated(self) -> bool {
         match self {
-            Art::Shot(s) => matches!(
-                s,
-                Shot::Letters
-                    | Shot::Lines
-                    | Shot::Corner
-                    | Shot::Blink
-                    | Shot::Gliding
-                    | Shot::Ligatures
-                    | Shot::Faint
-                    | Shot::Hello
-                    | Shot::Work
-                    | Shot::Typing
-                    | Shot::GhostFaint
-                    | Shot::Mask
-                    | Shot::MaskColor
-                    | Shot::Lock
-            ),
-            Art::Part(p) => {
-                !matches!(p, Part::Mode | Part::OpenIn | Part::GreetIn | Part::DropEdge | Part::SystemAccent)
-            }
-            _ => false,
+            // These are only a look: there is nothing to see happen.
+            Art::Shot(s) => !matches!(s, Shot::Window | Shot::Colors | Shot::Cursor | Shot::Prompt),
+            Art::Part(p) => p != Part::Mode,
+            Art::Accent => true,
+            Art::Buttons | Art::Language | Art::Font | Art::Glyph(_) => false,
         }
     }
 
@@ -105,8 +118,9 @@ impl Art {
         let slide = match (self, label) {
             (Art::Shot(Shot::Letters), _) => Some((&mut c.text.size, 8.0, 22.0)),
             (Art::Shot(Shot::Lines), _) => Some((&mut c.text.line_height, 0.9, 1.7)),
-            (Art::Shot(Shot::Corner), "Window shadow") => Some((&mut c.look.shadow, 0.0, 1.0)),
+            (Art::Shot(Shot::Shadow), _) => Some((&mut c.look.shadow, 0.0, 1.0)),
             (Art::Shot(Shot::Corner), "Window border") => Some((&mut c.look.border_opacity, 0.0, 1.0)),
+            (Art::Shot(Shot::Thickness), _) => Some((&mut c.text.cursor_width, 1.0, 8.0)),
             (Art::Shot(Shot::GhostFaint), _) => Some((&mut c.typing.strength, 0.2, 0.9)),
             (Art::Part(Part::Opacity), _) => Some((&mut c.look.bg_opacity, 0.2, 1.0)),
             (Art::Part(Part::Padding), _) => Some((&mut c.look.padding, 4.0, 40.0)),
@@ -121,17 +135,13 @@ impl Art {
         match (self, label) {
             (Art::Shot(Shot::Corner), "Border in the accent color") => c.look.border_accent = on,
             (Art::Shot(Shot::Ligatures), _) => c.text.ligatures = on,
+            (Art::Shot(Shot::Bold), _) => c.text.bold_bright = on,
+            (Art::Shot(Shot::AccentCursor), _) => c.text.cursor_accent = on,
             (Art::Shot(Shot::Faint), _) => c.look.readable = on,
             (Art::Part(Part::Blur), _) => c.look.blur = on,
             _ => {}
         }
     }
-}
-
-struct Thumb {
-    pix: Rc<Pixmap>,
-    rev: u64,
-    moving: bool,
 }
 
 /// What is asked of [`Thumbs::get`].
@@ -143,21 +153,23 @@ pub struct Ask<'a> {
     pub size: (f32, f32),
     /// Seconds since the pointer landed on it (`None` = still).
     pub play: Option<f32>,
-    /// It is the option being changed: it is drawn right away, even if it goes over the time.
+    /// It is the option being changed: it is drawn right away.
     pub urgent: bool,
+    /// It is in view, not just about to be.
+    pub seen: bool,
 }
 
 /// The option number of a page's big preview.
 pub const STAGE: usize = 99;
 
-/// The drawings already made. They are redone a few per frame when the configuration changes;
-/// meanwhile the previous one is shown.
+/// The drawings already made. The still ones are made all together between one frame and the next
+/// (see [`Thumbs::make`]); the ones that move, right when they are asked for.
 pub struct Thumbs {
     map: HashMap<u64, Thumb>,
     rev: u64,
     seen: Option<(Config, SystemLook, f32)>,
-    spent: f32,
-    pub pending: bool,
+    /// The ones that were asked for and are not there yet.
+    jobs: Vec<Job>,
     /// A control is being dragged: only what is urgent is redone.
     pub paused: bool,
     /// When off, their places stay empty (to test the controls quickly).
@@ -169,10 +181,36 @@ pub struct Thumbs {
     /// Everything that was drawn: for which option and how it turned out.
     #[cfg(test)]
     pub log: Vec<(String, usize, Rc<Pixmap>)>,
+    /// Likewise, the ones that move with the pointer over them.
+    #[cfg(test)]
+    pub played: Vec<(String, usize, Rc<Pixmap>)>,
 }
 
-/// How much can be drawn per frame without the window stuttering.
-const BUDGET_S: f32 = 0.003;
+struct Thumb {
+    pix: Rc<Pixmap>,
+    rev: u64,
+    /// The instant it shows, if it was moving.
+    at: Option<f32>,
+}
+
+/// A still drawing to be made.
+struct Job {
+    key: u64,
+    #[cfg(test)]
+    label: String,
+    #[cfg(test)]
+    option: usize,
+    art: Art,
+    cfg: Config,
+    size: (f32, f32),
+    seen: bool,
+}
+
+/// How long a frame can wait for the drawings in view, and for the ones about to come into view.
+const IN_VIEW: Duration = Duration::from_millis(60);
+const AHEAD: Duration = Duration::from_millis(3);
+/// How many are made at the same time, at most.
+const HANDS: usize = 8;
 
 impl Default for Thumbs {
     fn default() -> Self {
@@ -180,14 +218,15 @@ impl Default for Thumbs {
             map: HashMap::new(),
             rev: 0,
             seen: None,
-            spent: 0.0,
-            pending: false,
+            jobs: Vec::new(),
             paused: false,
             on: true,
             still: false,
             reel: RefCell::new(None),
             #[cfg(test)]
             log: Vec::new(),
+            #[cfg(test)]
+            played: Vec::new(),
         }
     }
 }
@@ -195,7 +234,7 @@ impl Default for Thumbs {
 impl Thumbs {
     /// Starts a frame with this configuration.
     pub fn begin(&mut self, cfg: &Config, sys: &SystemLook, scale: f32) {
-        (self.spent, self.pending) = (0.0, false);
+        self.jobs.clear();
         // The shortcuts do not show in the drawings.
         let same = |(c, s, k): &(Config, SystemLook, f32)| {
             let mut c = c.clone();
@@ -211,6 +250,7 @@ impl Thumbs {
     /// Drops the drawings (when changing section).
     pub fn clear(&mut self) {
         self.map.clear();
+        self.jobs.clear();
         self.reel.take();
     }
 
@@ -224,12 +264,12 @@ impl Thumbs {
         self.seen = None;
     }
 
-    /// The time for this frame is already used up.
-    pub fn busy(&self) -> bool {
-        self.pending || self.spent >= BUDGET_S
+    /// Some are still to be made.
+    pub fn waiting(&self) -> bool {
+        !self.jobs.is_empty()
     }
 
-    /// The drawing of an option, or the one there was if there is no time. `set` applies the option
+    /// The drawing of an option, or the one there was if it has to be made. `set` applies the option
     /// to the configuration being drawn.
     pub fn get(&mut self, res: &mut Res, ask: &Ask, set: impl FnOnce(&mut Config)) -> Option<Rc<Pixmap>> {
         if !self.on {
@@ -243,19 +283,30 @@ impl Thumbs {
         let play = ask.play.filter(|_| ask.art.animated());
         if let Some(t) = old
             && t.rev == self.rev
-            && play.is_none()
-            && !t.moving
+            && t.at == play
         {
             return Some(t.pix.clone());
         }
-        let late = self.spent >= BUDGET_S && play.is_none();
-        if (late || self.paused) && !ask.urgent {
-            self.pending |= !self.paused;
+        let now = play.is_some() || ask.urgent;
+        if !now && self.paused {
             return old.map(|t| t.pix.clone());
         }
-        let t0 = Instant::now();
         let mut cfg = cfg.clone();
         set(&mut cfg);
+        if !now {
+            self.jobs.push(Job {
+                key,
+                #[cfg(test)]
+                label: ask.label.to_string(),
+                #[cfg(test)]
+                option: ask.option,
+                art: ask.art,
+                cfg,
+                size: ask.size,
+                seen: ask.seen,
+            });
+            return old.map(|t| t.pix.clone());
+        }
         if let Some(t) = play {
             ask.art.sweep(ask.label, &mut cfg, t);
         }
@@ -264,15 +315,57 @@ impl Thumbs {
             self.reel.take();
         }
         let env = Env { cfg: &cfg, sys, reel: (ask.option == STAGE).then_some((&self.reel, self.rev)) };
-        let pix = draw(res, ask.art, &env, ask.size, *scale, play).map(Rc::new);
-        self.spent += t0.elapsed().as_secs_f32();
-        let pix = pix?;
+        let pix = Rc::new(draw(res, ask.art, &env, ask.size, *scale, play)?);
         #[cfg(test)]
-        if play.is_none() {
-            self.log.push((ask.label.to_string(), ask.option, pix.clone()));
+        {
+            let made = (ask.label.to_string(), ask.option, pix.clone());
+            if play.is_none() { self.log.push(made) } else { self.played.push(made) }
         }
-        self.map.insert(key, Thumb { pix: pix.clone(), rev: self.rev, moving: play.is_some() });
+        self.map.insert(key, Thumb { pix: pix.clone(), rev: self.rev, at: play });
         Some(pix)
+    }
+
+    /// Makes the still drawings that were asked for, several at a time and first the ones in view.
+    /// The ones that do not fit in the time stay for later. Returns whether any in view was made.
+    pub fn make(&mut self, fonts: &Fonts) -> bool {
+        let Some((_, sys, scale)) = self.seen.as_ref().filter(|_| !self.jobs.is_empty()) else { return false };
+        self.jobs.sort_by_key(|j| !j.seen);
+        let (jobs, next, t0, lang) = (&self.jobs, AtomicUsize::new(0), Instant::now(), crate::i18n::current());
+        let work = || {
+            let (mut res, mut out) = (Res::new(fonts.clone()), Vec::new());
+            loop {
+                let i = next.fetch_add(1, Relaxed);
+                let Some(j) = jobs.get(i) else { break };
+                // The first one always gets made: that way it always ends.
+                if i > 0 && t0.elapsed() > if j.seen { IN_VIEW } else { AHEAD } {
+                    break;
+                }
+                let env = Env { cfg: &j.cfg, sys, reel: None };
+                out.push((i, draw(&mut res, j.art, &env, j.size, *scale, None)));
+            }
+            out
+        };
+        let hands = std::thread::available_parallelism().map_or(1, usize::from).min(HANDS).min(jobs.len());
+        let made = std::thread::scope(|s| {
+            let others: Vec<_> = (1..hands)
+                .filter_map(|_| std::thread::Builder::new().spawn_scoped(s, || crate::i18n::in_lang(lang, work)).ok())
+                .collect();
+            let mut all = work();
+            others.into_iter().filter_map(|h| h.join().ok()).for_each(|v| all.extend(v));
+            all
+        });
+        let (mut left, mut any) = (vec![true; self.jobs.len()], false);
+        for (i, pix) in made {
+            let j = &self.jobs[i];
+            (left[i], any) = (false, any || j.seen);
+            let Some(pix) = pix.map(Rc::new) else { continue };
+            #[cfg(test)]
+            self.log.push((j.label.clone(), j.option, pix.clone()));
+            self.map.insert(j.key, Thumb { pix, rev: self.rev, at: None });
+        }
+        let mut left = left.into_iter();
+        self.jobs.retain(|_| left.next().unwrap_or(false));
+        any
     }
 }
 
@@ -318,13 +411,12 @@ fn draw(res: &mut Res, art: Art, env: &Env, (w, h): (f32, f32), scale: f32, play
         Art::Part(p) => part(&mut c, p, env, play),
         Art::Buttons => buttons(&mut c, env),
         Art::Language => language(&mut c, env),
-        Art::Accent => accent(&mut c, env),
+        Art::Accent => accent(&mut c, env, play),
         Art::Font => font(&mut c, env),
         Art::Glyph(g) => {
             let pal = env.pal();
             plain(&mut c, &pal);
-            let (w, h) = (c.w, c.h);
-            c.at(1.0, |p| p.glyph(g, Rect::centered(w * 0.5, h * 0.5, h * 0.56, h * 0.56), pal.accent_text(pal.panel)));
+            c.at(1.0, |p| p.glyph(g, icon(w, h), pal.accent_text(pal.panel)));
         }
     });
     let mut pm = c.pm;
@@ -333,6 +425,17 @@ fn draw(res: &mut Res, art: Art, env: &Env, (w, h): (f32, f32), scale: f32, play
     mask.fill_path(&path, tiny_skia::FillRule::Winding, true, Transform::identity());
     pm.apply_mask(&mask);
     Some(pm)
+}
+
+/// Where the icon goes in the drawings that are only that.
+fn icon(w: f32, h: f32) -> Rect {
+    Rect::centered(w * 0.5, h * 0.5, h * 0.56, h * 0.56)
+}
+
+/// That icon on its way to `to`, its place in the drawing.
+fn shrinking(w: f32, h: f32, to: Rect, k: f32) -> Rect {
+    let (from, at) = (icon(w, h), |a: f32, b: f32| a + (b - a) * k);
+    Rect::centered(at(from.cx(), to.cx()), at(from.cy(), to.cy()), at(from.w, to.w), at(from.h, to.h))
 }
 
 // ---------------------------------------------------------------- the real terminal
@@ -346,6 +449,8 @@ fn paste_shot(c: &mut Canvas, s: Shot, env: &Env, play: Option<f32>) -> (f32, f3
         (Some((kept, rev)), Some(t)) => {
             demo::reel(&mut kept.borrow_mut(), s, (env.cfg, rev), env.sys, &fonts, size, c.scale, t)
         }
+        // The big one ends where it got to.
+        (Some(_), None) if s == Shot::Work => demo::shot(Shot::Done, env.cfg, env.sys, &fonts, size, c.scale, None),
         _ => demo::shot(s, env.cfg, env.sys, &fonts, size, c.scale, play),
     };
     let Some((d, k)) = shot else { return (0.0, 0.0) };
@@ -367,7 +472,8 @@ fn shot(c: &mut Canvas, s: Shot, env: &Env, play: Option<f32>) {
     let at = paste_shot(c, s, env, play);
     let h = c.h;
     match s {
-        Shot::Selected => badge(c, "copy", &pal),
+        // Copied once the selection is done.
+        Shot::Selected if play.is_none_or(|t| demo::selecting(t) >= 1.0) => badge(c, "copy", &pal),
         Shot::Toolbar => c.at(1.0, |p| cursor(p, at.0, at.1, h / 60.0)),
         Shot::Scrollbar if env.cfg.r#use.scrollbar == SideBar::Auto => badge(c, "mouse", &pal),
         Shot::Blink => badge(c, "clock", &pal),
@@ -502,22 +608,24 @@ fn language(c: &mut Canvas, env: &Env) {
     });
 }
 
-fn accent(c: &mut Canvas, env: &Env) {
+fn accent(c: &mut Canvas, env: &Env, play: Option<f32>) {
     let pal = env.pal();
     plain(c, &pal);
     let (w, h) = (c.w, c.h);
+    let (on, k) = play.map_or((1.0, 0.6), |t| (turns(t, 1.1), 0.6 + 0.3 * (t * 1.9).sin()));
     c.at(1.0, |p| {
         let u = h / 44.0;
         let tr = Rect::new(w * 0.14, h * 0.2, 22.0 * u, 12.0 * u);
-        p.fill_rrect(tr, tr.h * 0.5, pal.accent);
-        p.fill_circle(tr.right() - tr.h * 0.5, tr.cy(), tr.h * 0.38, Rgba::WHITE);
+        p.fill_rrect(tr, tr.h * 0.5, pal.fg.with_alpha(0.2));
+        p.fill_rrect(tr, tr.h * 0.5, pal.accent.fade(on));
+        p.fill_circle(tr.x + tr.h * 0.5 + (tr.w - tr.h) * on, tr.cy(), tr.h * 0.38, Rgba::WHITE);
         p.fill_circle(w * 0.74, tr.cy(), 7.0 * u, pal.accent);
         p.glyph("check", Rect::centered(w * 0.74, tr.cy(), 9.0 * u, 9.0 * u), pal.on_accent);
         let bar = Rect::new(w * 0.14, h * 0.7, w * 0.72, 3.0 * u);
         p.fill_rrect(bar, bar.h * 0.5, pal.fg.with_alpha(0.18));
-        p.fill_rrect(Rect::new(bar.x, bar.y, bar.w * 0.6, bar.h), bar.h * 0.5, pal.accent);
-        p.fill_circle(bar.x + bar.w * 0.6, bar.cy(), 4.5 * u, Rgba::WHITE);
-        p.fill_circle(bar.x + bar.w * 0.6, bar.cy(), 2.0 * u, pal.accent);
+        p.fill_rrect(Rect::new(bar.x, bar.y, bar.w * k, bar.h), bar.h * 0.5, pal.accent);
+        p.fill_circle(bar.x + bar.w * k, bar.cy(), 4.5 * u, Rgba::WHITE);
+        p.fill_circle(bar.x + bar.w * k, bar.cy(), 2.0 * u, pal.accent);
     });
 }
 
@@ -651,6 +759,80 @@ fn page_behind(c: &mut Canvas, light: bool, blur: bool) {
     }
 }
 
+/// The start of a line, with something that comes and goes. Still, it is only its icon, which then
+/// shrinks to its place.
+fn prompt_bit(p: &mut Painter, bit: Bit, pal: &Palette, ink: &Ink, (w, h, u): (f32, f32, f32), play: Option<f32>) {
+    let glyph = match bit {
+        Bit::User => "user",
+        Bit::Git => "branch",
+        Bit::Clock => "clock",
+        Bit::Below => "edit",
+        Bit::Gap => "layers",
+    };
+    let (k, on) = play.map_or((0.0, 1.0), |t| (smoothstep(t / 0.4), turns(t, 1.2)));
+    let r = Rect::new(5.0 * u, h * 0.13, w - 10.0 * u, h * 0.74);
+    p.fill_rrect(r, 5.0 * u, ink.paper.fade(k));
+    p.stroke_rrect(r, 5.0 * u, 1.0, ink.edge.fade(k));
+    let (mark, ghost) = (ink.mark.fade(k), ink.ghost.fade(k));
+    let small = |x: f32, y: f32| Rect::centered(x, y, 11.0 * u, 11.0 * u);
+    let (mut x, y) = (r.x + 6.0 * u, r.y + 13.0 * u);
+    // Its place, and how much of it is seen once there.
+    let to = match bit {
+        Bit::User | Bit::Git | Bit::Clock => {
+            let mut to = small(0.0, 0.0);
+            let mut pill = |p: &mut Painter, own: bool| {
+                let full = if own { 18.0 * u } else { 26.0 * u };
+                let wide = if own { full * on } else { full };
+                let q = Rect::new(x, y - 7.5 * u, wide, 15.0 * u);
+                if own {
+                    p.fill_rrect(q, (4.0 * u).min(wide * 0.5), ink.fill.fade(k));
+                    to = small(q.cx(), y);
+                } else {
+                    p.fill_rrect(q, 4.0 * u, ghost.fade(0.45));
+                    p.glyph("folder", small(q.x + 8.0 * u, y), ink.text.fade(0.8 * k));
+                    ink.line(p, q.x + 15.0 * u, y - 1.6 * u, 7.0 * u, u, ink.text.fade(0.5 * k));
+                }
+                x += wide + 3.0 * u * if own { on } else { 1.0 };
+            };
+            let first = bit == Bit::User;
+            pill(p, first);
+            pill(p, !first);
+            p.glyph("chevron-right", small(x + 4.0 * u, y), ghost);
+            ink.line(p, x + 11.0 * u, y - 1.6 * u, 15.0 * u, u, ghost);
+            ink.line(p, r.x + 7.0 * u, y + 13.0 * u, 34.0 * u, u, ghost.fade(0.5));
+            ink.line(p, r.x + 7.0 * u, y + 20.0 * u, 24.0 * u, u, ghost.fade(0.5));
+            to
+        }
+        Bit::Below => {
+            p.fill_rrect(Rect::new(x, y - 7.5 * u, 28.0 * u, 15.0 * u), 4.0 * u, ghost.fade(0.45));
+            p.glyph("folder", small(x + 8.0 * u, y), ink.text.fade(0.8 * k));
+            ink.line(p, x + 15.0 * u, y - 1.6 * u, 9.0 * u, u, ink.text.fade(0.5 * k));
+            // From beside it to the row below, with all the width.
+            let (tx, ty) = (x + 34.0 * u * (1.0 - on), y + 18.0 * u * on);
+            let long = (22.0 + 24.0 * on) * u;
+            p.glyph("chevron-right", small(tx + 4.0 * u, ty), mark);
+            ink.line(p, tx + 11.0 * u, ty - 1.6 * u, long, u, mark);
+            small(tx + long + 19.0 * u, ty)
+        }
+        Bit::Gap => {
+            let gap = 13.0 * u * on;
+            let band = Rect::new(r.x + 5.0 * u, r.y + 18.5 * u, r.w - 10.0 * u, gap);
+            p.fill_rrect(band, (3.0 * u).min(gap * 0.5), ink.fill.fade(k * on));
+            for y in [r.y + 5.0 * u, r.y + 19.5 * u + gap] {
+                p.glyph("chevron-right", Rect::centered(x + 3.0 * u, y + 1.6 * u, 8.0 * u, 8.0 * u), ghost);
+                ink.line(p, x + 9.0 * u, y, 26.0 * u, u, ink.text.fade(0.7 * k));
+                ink.line(p, x, y + 7.0 * u, 44.0 * u, u, ghost.fade(0.6));
+            }
+            small(band.cx(), band.cy())
+        }
+    };
+    // The pencil stays with what is typed; the others go away with their place.
+    let seen = if bit == Bit::Below { 1.0 } else { on };
+    let size = shrinking(w, h, to, k);
+    let size = Rect::centered(size.cx(), size.cy(), size.w * (0.4 + 0.6 * seen), size.h * (0.4 + 0.6 * seen));
+    p.glyph(glyph, size, pal.accent_text(pal.panel).fade(seen));
+}
+
 fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
     let (cfg, pal) = (env.cfg, env.pal());
     let ink = Ink::new(&pal);
@@ -731,11 +913,17 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
         }
         Part::SystemAccent => {
             let cy = 20.0 * u;
+            // Another one is chosen on the desktop, and the window follows.
+            const OTHERS: [u32; 4] = [0xe5484d, 0x3cb371, 0, 0xf58a1f];
+            let color = |i: usize| if i == 2 { ink.mark } else { hex(OTHERS[i]) };
+            let (now, since) = (2 + (t / 1.1) as usize, t % 1.1);
+            let before = color((now + 3) % 4);
+            let (now, fade) = (now % 4, if t < 1.1 { 1.0 } else { smoothstep((since / 0.35).min(1.0)) });
             for i in 0..4 {
                 let x = w * 0.5 + (i as f32 - 1.5) * 18.0 * u;
-                if i == 2 {
+                if i == now {
                     p.fill_circle(x, cy, 8.2 * u, ink.text.with_alpha(0.85));
-                    p.fill_circle(x, cy, 6.4 * u, ink.mark);
+                    p.fill_circle(x, cy, 6.4 * u, color(i));
                 } else {
                     p.fill_circle(x, cy, 5.6 * u, ink.ghost.with_alpha(0.6));
                 }
@@ -748,7 +936,7 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
                 bar.cy() - 1.6 * u,
                 bar.w * 0.5,
                 u,
-                if cfg.general.accent_from_system { ink.mark } else { ink.ghost },
+                if cfg.general.accent_from_system { before.mix(color(now), fade) } else { ink.ghost },
             );
         }
         Part::Motion => {
@@ -773,9 +961,15 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             }
         }
         Part::GreetIn => {
-            // Three tabs in a row: which ones have it.
+            // Three tabs in a row: which ones have it. They open one by one.
             for i in 0..3 {
-                let r = Rect::new((9.0 + 29.0 * i as f32) * u + (w - 96.0 * u) * 0.5, 14.0 * u, 26.0 * u, 34.0 * u);
+                let k = play.map_or(1.0, |t| smoothstep((t % 3.2 - 0.6 * i as f32) / 0.3));
+                if i > 0 && k <= 0.0 {
+                    continue;
+                }
+                let drop = if i > 0 { (1.0 - k) * 10.0 * u } else { 0.0 };
+                let x = (9.0 + 29.0 * i as f32) * u + (w - 96.0 * u) * 0.5;
+                let r = Rect::new(x, 14.0 * u + drop, 26.0 * u, 34.0 * u);
                 ink.card(p, r, 3.5 * u);
                 let (x, y) = (r.x + 4.0 * u, r.y + 5.0 * u);
                 if i == 0 || cfg.welcome.on == GreetIn::Tab {
@@ -787,6 +981,20 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
                     ink.line(p, x, y, 10.0 * u, u, ink.ghost);
                 }
             }
+        }
+        Part::Prompt(bit) => prompt_bit(p, bit, &pal, &ink, (w, h, u), play),
+        Part::Tint => {
+            let k = play.map_or(0.0, |t| smoothstep(t / 0.4));
+            // Through every hue, dark or light as the rest.
+            let (s, l) = if pal.dark { (0.34, 0.17) } else { (0.6, 0.9) };
+            let r = Rect::new(w * 0.14, h * 0.16, w * 0.72, h * 0.9);
+            p.fill_rrect(r, 5.0 * u, Rgba::from_hsl((225.0 + t * 80.0) % 360.0, s, l).fade(k));
+            p.stroke_rrect(r, 5.0 * u, 1.0, ink.edge.fade(k));
+            p.glyph("chevron-right", Rect::new(r.x + 5.0 * u, r.y + 6.0 * u, 12.0 * u, 12.0 * u), pal.fg.fade(k));
+            ink.line(p, r.x + 20.0 * u, r.y + 10.5 * u, 22.0 * u, u, pal.fg.fade(k));
+            ink.line(p, r.x + 8.0 * u, r.y + 23.0 * u, 38.0 * u, u, pal.fg.with_alpha(0.6).fade(k));
+            let to = Rect::centered(r.right() - 13.0 * u, h - 13.0 * u, 16.0 * u, 16.0 * u);
+            p.glyph("palette", shrinking(w, h, to, k), pal.accent_text(pal.panel));
         }
         Part::Live => {
             for (i, (k, speed)) in [(0.35, 2.1), (0.62, 0.7), (0.5, 1.3)].into_iter().enumerate() {
@@ -808,12 +1016,13 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             }
         }
         Part::Trail => {
-            let k = if play.is_some() { wave(2.4) } else { 1.0 };
             let (x0, x1, y) = (w * 0.2, w * 0.68, h * 0.5);
+            // The trail is where it was a moment ago: coming back, it stays on the other side.
+            let at = |t: f32| x0 + (x1 - x0) * (0.5 - 0.5 * (t * 2.4).cos());
             ink.line(p, x0 - 6.0 * u, y + 14.0 * u, w * 0.66, u, ink.ghost.with_alpha(0.6));
-            let x = x0 + (x1 - x0) * k;
+            let x = if play.is_some() { at(t) } else { x1 };
             for i in (1..=5).rev() {
-                let gx = x - (x - x0) * i as f32 / 5.5;
+                let gx = if play.is_some() { at(t - i as f32 * 0.06) } else { x - (x - x0) * i as f32 / 5.5 };
                 p.fill_rrect(
                     Rect::new(gx, y - 11.0 * u, 10.0 * u, 20.0 * u),
                     1.5 * u,
@@ -916,7 +1125,12 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
         }
         Part::OpenIn => {
             let same = cfg.tabs.open_in == OpenWith::Same;
-            for (i, x) in [w * 0.1, w * 0.53].into_iter().enumerate() {
+            // The new one comes out of the one that was there.
+            let k = play.map_or(1.0, |t| smoothstep((t % 2.4 - 0.3) / 0.4));
+            for (i, x) in [w * 0.1, w * (0.1 + 0.43 * k)].into_iter().enumerate() {
+                if i == 1 && k <= 0.0 {
+                    continue;
+                }
                 let r = Rect::new(x, h * 0.2, w * 0.37, h * 0.62);
                 ink.card(p, r, 4.0 * u);
                 if i == 1 {
@@ -944,6 +1158,9 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             let mut r = Rect::new(w * (1.0 - d.width) * 0.5, 0.0, w * d.width, h * d.height);
             if d.edge == Edge::Bottom {
                 r.y = h - r.h;
+            }
+            if part == Part::DropEdge && play.is_some() {
+                r.y += r.h * wave(2.4) * if d.edge == Edge::Bottom { 1.0 } else { -1.0 };
             }
             if part == Part::DropHide {
                 // It goes away when another window is clicked.

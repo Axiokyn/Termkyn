@@ -237,13 +237,13 @@ impl Settings {
 
     /// Another frame has to be drawn even if no event arrives.
     pub fn needs_frame(&self) -> bool {
-        self.again || self.animating
+        self.again || self.animating || self.thumbs.waiting()
     }
 
     /// All that is left is moving the drawing under the pointer: 60 frames per second are enough
     /// even if the screen can do more.
     pub fn only_animating(&self) -> bool {
-        self.animating && !self.again
+        self.animating && !self.again && !self.thumbs.waiting()
     }
 
     /// How many rows of the section can be focused with the keyboard.
@@ -431,6 +431,8 @@ impl Settings {
                 }
                 if input.clicked(&r) && !sel {
                     self.page = pg;
+                    self.thumbs.clear();
+                    self.stage = None;
                     self.to_top();
                     self.picker = None;
                     (self.keys_ui, self.sure) = (KeysUi::default(), false);
@@ -483,7 +485,6 @@ impl Settings {
                 self.playing = None;
             }
             self.animating = play_seen;
-            self.again |= self.thumbs.pending;
             self.focus_rect = focus_rect;
             // The height changed (something opened or closed): the position is corrected in another frame.
             self.again |= self.content_h != end - top;
@@ -517,8 +518,6 @@ impl Settings {
         // marked section stayed stale until the mouse moved.
         if self.page != page_before {
             self.again = true;
-            self.thumbs.clear();
-            self.stage = None;
         }
         self.active = active;
         // A control was released or something changed: the drawings catch up in the frames that follow.

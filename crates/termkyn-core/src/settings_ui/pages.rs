@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::demo::{self, Shot};
-use crate::sketch::Part;
+use crate::sketch::{Bit, Part};
 use crate::termfont;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -198,7 +198,7 @@ fn look(f: &mut Form, cfg: &mut Config) {
         1.0,
         0.05,
         &pct,
-        Some(Art::Shot(Shot::Window)),
+        Some(Art::Shot(Shot::Shadow)),
     );
 }
 
@@ -260,7 +260,7 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
         "Another background color",
         "Instead of the one that comes with the text colors",
         &mut own,
-        Art::Glyph("palette"),
+        Art::Part(Part::Tint),
         |_| {},
     );
     l.bg_from_scheme = !own;
@@ -372,7 +372,7 @@ fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
             8.0,
             1.0,
             &|v| format!("{v:.0} px"),
-            Some(Art::Shot(Shot::Cursor)),
+            Some(Art::Shot(Shot::Thickness)),
         );
     }
     f.toggle("Blinks", "Turns on and off while you are not typing", &mut t.blink, Art::Shot(Shot::Blink), |c| {
@@ -680,24 +680,30 @@ fn prompt(f: &mut Form, cfg: &mut Config) {
         "Who you are",
         "Your user, and the machine name if it has one. As administrator it always shows, in red",
         &mut p.user,
-        Art::Glyph("user"),
+        Art::Part(Part::Prompt(Bit::User)),
         |_| {},
     );
     f.toggle(
         "The git branch",
         "In folders with a git project, which one you are working on",
         &mut p.git,
-        Art::Glyph("branch"),
+        Art::Part(Part::Prompt(Bit::Git)),
         |_| {},
     );
-    f.toggle("The time", "When the previous command finished", &mut p.clock, Art::Glyph("clock"), |_| {});
+    f.toggle(
+        "The time",
+        "When the previous command finished",
+        &mut p.clock,
+        Art::Part(Part::Prompt(Bit::Clock)),
+        |_| {},
+    );
     f.section("Layout");
     if crate::prompt::picks_line(p.style) {
         f.toggle(
             "Type on the row below",
             "Leaves the full width for the command",
             &mut p.own_line,
-            Art::Glyph("edit"),
+            Art::Part(Part::Prompt(Bit::Below)),
             |_| {},
         );
     }
@@ -705,7 +711,7 @@ fn prompt(f: &mut Form, cfg: &mut Config) {
         "Space between commands",
         "An empty row between one and the next",
         &mut p.space,
-        Art::Glyph("layers"),
+        Art::Part(Part::Prompt(Bit::Gap)),
         |_| {},
     );
 }
@@ -713,7 +719,7 @@ fn prompt(f: &mut Form, cfg: &mut Config) {
 fn work(f: &mut Form, cfg: &mut Config) {
     let w = &mut cfg.work;
     if w.card {
-        f.stage("Progress", Art::Shot(Shot::Work), 190.0, 7.6);
+        f.stage("Progress", Art::Shot(Shot::Work), 190.0, demo::WORK);
     }
     f.section("How it looks");
     f.toggle(

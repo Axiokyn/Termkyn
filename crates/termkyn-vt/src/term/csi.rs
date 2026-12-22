@@ -361,7 +361,9 @@ impl Core {
             }
             7 => md.wrap = on,
             9 => md.mouse = mouse(md.mouse, MouseMode::Press),
-            12 => md.blink = Some(on),
+            // Turned off, it goes back to what the user chose: any program that hides the cursor sends it
+            // when showing it again (`cnorm`), and it would stay still from then on.
+            12 => md.blink = on.then_some(true),
             25 => md.cursor = on,
             45 => md.reverse_wrap = on,
             47 | 1047 => self.alt_screen(on),

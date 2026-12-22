@@ -648,6 +648,34 @@ fn welcome_where() {
     }
 }
 
+/// The cursor blinks by itself, without touching anything, for as long as the window is the one in
+/// use; and programs that hide it for a while do not leave it still.
+#[test]
+fn the_cursor_blinks_alone() {
+    use crate::face::{Face, WindowState, alone};
+    for on in [true, false] {
+        let mut cfg = Config::factory();
+        (cfg.text.blink, cfg.welcome.style) = (on, Greeting::None);
+        let mut r = Rig::new(cfg, 500.0, 300.0, 1.0);
+        r.a.set_window(WindowState { active: true, ..WindowState::default() });
+        r.feed("$ ");
+        r.wait(1.0);
+        let blinks = |r: &mut Rig, what: &str| {
+            let n = alone(&mut r.a, &mut r.now, 5.3).changes;
+            assert!(if on { (8..=10).contains(&n) } else { n == 0 }, "{what}, on: {on}: {n} changes in 5.3 s");
+        };
+        blinks(&mut r, "at first");
+        // What `less`, `vim` or `top` send on leaving.
+        r.feed("\x1b[?25l\x1b[?12l\x1b[?25h");
+        blinks(&mut r, "after a program");
+        r.wait(60.0);
+        blinks(&mut r, "a minute later");
+        r.a.set_window(WindowState::default());
+        r.settle();
+        assert!(alone(&mut r.a, &mut r.now, 5.3).drawn == 0, "in the background it does not blink");
+    }
+}
+
 /// After the entrance it costs nothing; with live gauges, one look every two seconds.
 fn quiet(live: bool) -> (u32, u32) {
     let mut cfg = Config::factory();
