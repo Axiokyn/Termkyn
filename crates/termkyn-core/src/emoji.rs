@@ -1,4 +1,4 @@
-//! Letras de colores (emoji): las dibujadas con capas y degradados, y las que son una foto.
+//! Color glyphs (emoji): those drawn with layers and gradients, and those that are a picture.
 
 use crate::raster::Shape;
 use skrifa::bitmap::BitmapData;
@@ -12,7 +12,7 @@ use tiny_skia::{
     Pixmap, PixmapPaint, Point, RadialGradient, Rect, Shader, SpreadMode, Transform,
 };
 
-/// Dibuja el glifo `g` para que entre en `w`×`h`, centrado.
+/// Draws glyph `g` so that it fits in `w`×`h`, centered.
 pub fn render(font: &FontRef, g: GlyphId, w: u32, h: u32) -> Option<Pixmap> {
     if let Some(p) = layers(font, g, w, h) {
         return Some(p);
@@ -20,7 +20,7 @@ pub fn render(font: &FontRef, g: GlyphId, w: u32, h: u32) -> Option<Pixmap> {
     picture(font, g, w, h)
 }
 
-/// Cómo llevar el cuadro `b` (en unidades de la fuente, con `y` para arriba) al centro de `w`×`h`.
+/// How to take box `b` (in font units, with `y` up) to the center of `w`×`h`.
 fn fit(b: (f32, f32, f32, f32), w: u32, h: u32) -> Option<Transform> {
     let (bw, bh) = (b.2 - b.0, b.3 - b.1);
     if bw <= 0.0 || bh <= 0.0 || w == 0 || h == 0 {
@@ -35,7 +35,7 @@ fn layers(font: &FontRef, g: GlyphId, w: u32, h: u32) -> Option<Pixmap> {
     let glyph = font.color_glyphs().get(g)?;
     let loc = LocationRef::default();
     let upem = f32::from(font.metrics(Size::unscaled(), loc).units_per_em);
-    // Todos los emoji de una fuente al mismo tamaño: el cuadro es el de la letra entera.
+    // All the emoji of a font at the same size: the box is that of the whole glyph.
     let adv = font.glyph_metrics(Size::unscaled(), loc).advance_width(g).unwrap_or(upem).max(1.0);
     let b = match glyph.bounding_box(loc, Size::unscaled()) {
         Some(b) if b.x_max > b.x_min && b.y_max > b.y_min => {
@@ -81,12 +81,12 @@ fn picture(font: &FontRef, g: GlyphId, w: u32, h: u32) -> Option<Pixmap> {
     Some(scaled(&src, w, h))
 }
 
-/// `src` entera y centrada en `w`×`h`, sin deformarla.
+/// `src` whole and centered in `w`×`h`, without distorting it.
 pub fn scaled(src: &Pixmap, w: u32, h: u32) -> Pixmap {
     let k = (w as f32 / src.width() as f32).min(h as f32 / src.height() as f32);
     let Some(mut out) = Pixmap::new(w.max(1), h.max(1)) else { return src.clone() };
     let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
-    // Achicar de a mitades evita el serrucho.
+    // Shrinking by halves avoids jagged edges.
     let (mut cur, mut k) = (src.clone(), k);
     while k < 0.5 {
         let Some(mut half) = Pixmap::new((cur.width() / 2).max(1), (cur.height() / 2).max(1)) else { break };
@@ -158,7 +158,8 @@ impl Canvas<'_> {
     }
 
     fn color(&self, index: u16, alpha: f32) -> Color {
-        // 0xffff: el color del texto; un emoji suelto lo usa negro o blanco según el fondo, y acá gris.
+        // 0xffff: the text color; a lone emoji uses it black or white depending on the background, and
+        // here gray.
         let mut c = self.colors.get(usize::from(index)).copied().unwrap_or(Color::from_rgba8(128, 128, 128, 255));
         c.apply_opacity(alpha.clamp(0.0, 1.0));
         c
@@ -169,7 +170,7 @@ impl Canvas<'_> {
     }
 
     fn paint(&mut self, path: &Path, path_at: Transform, brush: Brush, brush_at: Transform) {
-        // El relleno va en las coordenadas del trazado.
+        // The fill is in the coordinates of the path.
         let Some(back) = path_at.invert() else { return };
         let local = back.pre_concat(brush_at);
         let sweep;
@@ -183,7 +184,7 @@ impl Canvas<'_> {
                 local,
             ),
             Brush::RadialGradient { c0, r0, c1, r1, color_stops, extend } => {
-                // Los dos círculos, llevados a uno solo: el de adentro corre los colores hacia afuera.
+                // The two circles, reduced to a single one: the inner one pushes the colors outward.
                 let (big, small) = (r1.max(*r0).max(0.001), r0.min(*r1).max(0.0));
                 let flip = r0 > r1;
                 let mut s: Vec<(f32, Color)> = color_stops
@@ -217,7 +218,7 @@ impl Canvas<'_> {
         }
     }
 
-    /// Un degradado que gira, punto por punto.
+    /// A gradient that sweeps around, pixel by pixel.
     fn sweep(
         &self,
         c: (f32, f32),
@@ -370,7 +371,7 @@ fn blend(m: CompositeMode) -> BlendMode {
     }
 }
 
-/// El contorno de un glifo, en píxeles con `y` para abajo y el punto de partida en (0, 0).
+/// The outline of a glyph, in pixels with `y` down and the origin at (0, 0).
 #[derive(Default)]
 pub struct ShapePen(pub Shape);
 

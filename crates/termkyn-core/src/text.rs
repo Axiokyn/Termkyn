@@ -1,4 +1,4 @@
-//! Texto: fuentes del sistema con ab_glyph y caché de glifos ya rasterizados.
+//! Text: system fonts with ab_glyph and a cache of already rasterized glyphs.
 
 use crate::color::Rgba;
 use crate::fontdb;
@@ -14,8 +14,8 @@ pub enum Weight {
     Bold,
 }
 
-/// Glifo rasterizado: cobertura (0–255) de `w`×`h` desplazada `left`, `top` desde el punto
-/// de la línea base.
+/// Rasterized glyph: coverage (0–255) of `w`×`h` offset by `left`, `top` from the baseline
+/// point.
 pub struct GlyphBitmap {
     pub left: i32,
     pub top: i32,
@@ -27,7 +27,7 @@ pub struct GlyphBitmap {
 pub struct Fonts {
     regular: Option<Rc<FontVec>>,
     bold: Option<Rc<FontVec>>,
-    /// (peso, glifo, tamaño en cuartos de píxel) → mapa de cobertura.
+    /// (weight, glyph, size in quarter pixels) → coverage map.
     cache: HashMap<(Weight, u16, u32), Option<Rc<GlyphBitmap>>>,
 }
 
@@ -36,12 +36,12 @@ fn load_font(path: Option<PathBuf>, weight: f32) -> Option<Rc<FontVec>> {
     let p = path?;
     let data = std::fs::read(&p).ok()?;
     let mut f = FontVec::try_from_vec(data).ok()?;
-    // Fuentes variables (Noto Sans en Fedora): elegir el peso por el eje "wght".
+    // Variable fonts (Noto Sans on Fedora): choose the weight through the "wght" axis.
     f.set_variation(b"wght", weight);
     Some(Rc::new(f))
 }
 
-/// Sin ninguna fuente en el sistema, la que trae la app.
+/// With no font on the system, the one the app ships.
 fn own(weight: f32) -> Option<Rc<FontVec>> {
     use ab_glyph::VariableFont;
     let mut f = FontVec::try_from_vec(crate::termfont::ROMAN.to_vec()).ok()?;
@@ -49,7 +49,7 @@ fn own(weight: f32) -> Option<Rc<FontVec>> {
     Some(Rc::new(f))
 }
 
-/// Las mismas fuentes, sin volver a leerlas.
+/// The same fonts, without reading them again.
 impl Clone for Fonts {
     fn clone(&self) -> Fonts {
         Fonts { regular: self.regular.clone(), bold: self.bold.clone(), cache: HashMap::new() }
@@ -57,7 +57,7 @@ impl Clone for Fonts {
 }
 
 impl Fonts {
-    /// Carga la fuente sans-serif del sistema (normal y negrita).
+    /// Loads the system's sans-serif font (regular and bold).
     pub fn load() -> Fonts {
         let regular = load_font(fontdb::sans(false), 400.0).or_else(|| own(400.0));
         let bold = load_font(fontdb::sans(true), 650.0).or_else(|| own(650.0));
@@ -79,13 +79,13 @@ impl Fonts {
         }
     }
 
-    /// Convierte un tamaño "CSS" (em) a la escala de ab_glyph (alto ascendente-descendente).
+    /// Converts a "CSS" size (em) to the ab_glyph scale (ascent-descent height).
     fn px_scale(font: &FontVec, size: f32) -> PxScale {
         let upem = font.units_per_em().unwrap_or(1000.0).max(1.0);
         PxScale::from(size * font.height_unscaled() / upem)
     }
 
-    /// Ancho del texto en las mismas unidades que `size`.
+    /// Width of the text in the same units as `size`.
     pub fn measure(&self, text: &str, size: f32, w: Weight) -> f32 {
         let Some(font) = self.font(w) else { return text.chars().count() as f32 * size * 0.5 };
         let sf = font.as_scaled(Self::px_scale(font, size));
@@ -102,7 +102,7 @@ impl Fonts {
         x
     }
 
-    /// Ascendente (positivo) y descendente (negativo) para `size`.
+    /// Ascent (positive) and descent (negative) for `size`.
     pub fn metrics(&self, size: f32, w: Weight) -> (f32, f32) {
         match self.font(w) {
             Some(font) => {
@@ -113,7 +113,7 @@ impl Fonts {
         }
     }
 
-    /// Recorta con "…" para que entre en `max_w`.
+    /// Trims with "…" to fit in `max_w`.
     pub fn ellipsize(&self, text: &str, size: f32, w: Weight, max_w: f32) -> String {
         if self.measure(text, size, w) <= max_w {
             return text.to_string();
@@ -134,11 +134,11 @@ impl Fonts {
         trimmed + ell
     }
 
-    /// Parte el texto en líneas que entran en `max_w` (por palabras).
+    /// Splits the text into lines that fit in `max_w` (by words).
     pub fn wrap(&self, text: &str, size: f32, w: Weight, max_w: f32, max_lines: usize) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
         let mut cur = String::new();
-        // El espacio duro (el de « » y de antes de los dos puntos, en francés) no corta el renglón.
+        // The non-breaking space (the one in « » and before a colon, in French) doesn't break the line.
         for word in text.split(|c: char| c.is_whitespace() && c != '\u{a0}').filter(|w| !w.is_empty()) {
             let cand = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
             if self.measure(&cand, size, w) <= max_w || cur.is_empty() {
@@ -162,8 +162,8 @@ impl Fonts {
             .collect()
     }
 
-    /// Dibuja en píxeles físicos: `x` es el borde izquierdo y `baseline` la línea base.
-    /// `clip` (x0, y0, x1, y1) limita lo pintado.
+    /// Draws in physical pixels: `x` is the left edge and `baseline` the baseline.
+    /// `clip` (x0, y0, x1, y1) limits what is painted.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -182,8 +182,8 @@ impl Fonts {
         self.glyphs(text, x, baseline, size, w, |bm, gx, gy| blit_coverage(pm, bm, gx, gy, color, clip))
     }
 
-    /// Recorre los glifos ya rasterizados con su esquina superior izquierda en píxeles
-    /// enteros. Devuelve el ancho del texto.
+    /// Goes through the already rasterized glyphs with their top left corner at whole pixels.
+    /// Returns the width of the text.
     pub fn glyphs(
         &mut self,
         text: &str,
@@ -305,25 +305,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sin_fuentes_no_falla() {
+    fn works_without_fonts() {
         let f = Fonts::empty();
-        assert!(f.measure("hola", 10.0, Weight::Regular) > 0.0);
-        assert_eq!(f.ellipsize("hola", 10.0, Weight::Regular, 1000.0), "hola");
+        assert!(f.measure("text", 10.0, Weight::Regular) > 0.0);
+        assert_eq!(f.ellipsize("text", 10.0, Weight::Regular, 1000.0), "text");
     }
 
     #[test]
-    fn con_fuente_del_sistema_mide_y_recorta() {
+    fn measures_and_trims_with_a_system_font() {
         let f = Fonts::load();
         if !f.available() {
             return;
         }
-        let w1 = f.measure("Hola", 14.0, Weight::Regular);
-        let w2 = f.measure("Hola mundo", 14.0, Weight::Regular);
+        let w1 = f.measure("Text", 14.0, Weight::Regular);
+        let w2 = f.measure("Text words", 14.0, Weight::Regular);
         assert!(w2 > w1 && w1 > 10.0);
-        let e = f.ellipsize("Un nombre muy largo de aplicación", 14.0, Weight::Regular, 80.0);
+        let e = f.ellipsize("A very long name of an application", 14.0, Weight::Regular, 80.0);
         assert!(e.ends_with('…'));
         assert!(f.measure(&e, 14.0, Weight::Regular) <= 80.5);
-        let lines = f.wrap("Visual Studio Code Insiders Edición", 12.0, Weight::Regular, 70.0, 2);
+        let lines = f.wrap("Visual Studio Code Insiders Edition", 12.0, Weight::Regular, 70.0, 2);
         assert!(lines.len() <= 2);
     }
 }

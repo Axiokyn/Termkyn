@@ -1,4 +1,4 @@
-//! Copiar y pegar en Wayland: el portapapeles y lo seleccionado (el botón del medio).
+//! Copy and paste on Wayland: the clipboard and the selection (the middle button).
 
 use super::State;
 use crate::screen::{Ev, WinId};
@@ -20,19 +20,19 @@ use wayland_client::{Connection, QueueHandle};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1;
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1;
 
-/// Lo que copió Termkyn, mientras nadie copie otra cosa.
+/// What Termkyn copied, as long as nobody copies something else.
 #[derive(Default)]
 pub struct Own {
     text: Option<(CopyPasteSource, Arc<str>)>,
     primary: Option<(PrimarySelectionSource, Arc<str>)>,
-    /// Dónde se está por soltar algo.
+    /// Where something is about to be dropped.
     drop: Option<WinId>,
 }
 
 const MIMES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
 const FILES: &str = "text/uri-list";
 
-/// El mejor formato de texto que ofrecen.
+/// The best text format on offer.
 fn text_mime(all: &[String]) -> Option<String> {
     MIMES.iter().find(|m| all.iter().any(|a| a.eq_ignore_ascii_case(m))).map(|m| m.to_string())
 }
@@ -54,7 +54,7 @@ impl State {
     }
 
     pub fn ask(&mut self, win: WinId, primary: bool) {
-        // Lo propio, derecho: preguntárselo al compositor sería hablar solo.
+        // Our own, directly: asking the compositor for it would be talking to ourselves.
         let own = if primary { self.own.primary.as_ref().map(|o| &o.1) } else { self.own.text.as_ref().map(|o| &o.1) };
         if let Some(t) = own {
             self.evs.push(Ev::Paste(win, t.to_string()));
@@ -73,9 +73,9 @@ impl State {
     }
 }
 
-/// En otro hilo: quien pega puede leer despacio.
+/// In another thread: whoever pastes may read slowly.
 fn send(pipe: WritePipe, text: Arc<str>) {
-    let _ = std::thread::Builder::new().name("termkyn-pegar".into()).stack_size(64 << 10).spawn(move || {
+    let _ = std::thread::Builder::new().name("termkyn-paste".into()).stack_size(64 << 10).spawn(move || {
         let _ = std::fs::File::from(OwnedFd::from(pipe)).write_all(text.as_bytes());
     });
 }
@@ -108,7 +108,7 @@ impl DataOfferHandler for State {
     fn selected_action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
 }
 
-/// Archivos, si los hay; si no, texto.
+/// Files, if there are any; if not, text.
 fn drop_mime(all: &[String]) -> Option<String> {
     all.iter().find(|m| *m == FILES).cloned().or_else(|| text_mime(all))
 }

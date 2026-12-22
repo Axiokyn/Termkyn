@@ -1,4 +1,4 @@
-//! El programa: junta las ventanas, los paneles y el escritorio en un solo lazo.
+//! The program: brings the windows, the panes and the desktop together in a single loop.
 
 use crate::install;
 use crate::out;
@@ -9,43 +9,51 @@ use crate::util::now;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use termkyn_core::app::{App, Cmd, Pointer};
 use termkyn_core::chrome::TABS_H;
-use termkyn_core::config::Config;
+use termkyn_core::config::{Config, Greeting};
 use termkyn_core::face::Face;
 use termkyn_core::fontdb;
+use termkyn_core::hints::{self, Folder, Shelf};
 use termkyn_core::layout::PaneId;
 use termkyn_core::settings_ui::{self, Info, SettingsWin};
+use termkyn_core::sysinfo::{self, Facts, Sampler};
 use termkyn_core::termfont::Wake;
 use termkyn_core::text::Fonts;
 use termkyn_core::theme::SystemLook;
 use termkyn_core::trf;
 use termkyn_core::view::Area;
+use termkyn_core::xdg;
 use termkyn_vt::term::Decoders;
 
-/// Cuánto se leen los programas, como mucho, antes de volver a atender lo demás.
+/// How long programs are read, at most, before attending to the rest again.
 const READ_BUDGET: f64 = 0.004;
-/// Después de la última salida, cuánto se espera por si sigue (así no se ve a medias), y lo más
-/// que se demora un cuadro por eso.
+/// After the last output, how long to wait in case there is more (so it is not seen half done),
+/// and the most a frame is delayed for that.
 const SETTLE: f64 = 0.0007;
 const SETTLE_MAX: f64 = 0.006;
-/// Lo más que se pega de una vez.
+/// How often what the machine is like is read again (packages change), when opening a window.
+const FACTS_AGE: f64 = 120.0;
+/// And the shell history.
+const SHELF_AGE: f64 = 60.0;
+/// The most that is pasted at once.
 const MAX_PASTE: usize = 64 << 20;
 
-/// Con qué se abre una ventana.
+/// What a window is opened with.
 #[derive(Clone, Debug, Default)]
 pub struct Open {
     pub cwd: String,
     pub argv: Vec<String>,
-    /// La primera vuelve a abrir lo de la última vez.
+    /// The first one reopens what was there last time.
     pub first: bool,
     pub token: Option<String>,
     pub dropdown: bool,
 }
 
-/// Lo que se ve en una ventana.
+/// What is seen in a window.
 enum View {
     Term(Box<App>),
     Settings(Box<SettingsWin>),
@@ -77,24 +85,24 @@ impl View {
 struct Win {
     id: WinId,
     view: View,
-    /// Lo último que dijo el escritorio, y con qué tamaño quedó (sin la sombra).
+    /// The last thing the desktop said, and what size it ended up with (without the shadow).
     conf: Option<Conf>,
     size: (f32, f32),
-    /// El de antes de maximizar.
+    /// The one from before maximizing.
     free: (f32, f32),
     shape: Option<Shape>,
     pointer: Pointer,
-    /// Cambios que todavía no se pudieron mostrar.
+    /// Changes that could not be shown yet.
     owed: Vec<Area>,
-    /// Llegó salida y conviene esperar un poquito: desde cuándo, y la última.
+    /// Output arrived and it is worth waiting a little: since when, and the last one.
     fed: Option<(f64, f64)>,
     maximized: bool,
     fullscreen: bool,
-    /// La desplegable, mientras no se la ve.
+    /// The drop-down, while it is not visible.
     hidden: bool,
 }
 
-/// Algo que se está leyendo del portapapeles.
+/// Something being read from the clipboard.
 struct Incoming {
     win: WinId,
     fd: OwnedFd,
@@ -103,7 +111,8 @@ struct Incoming {
     since: f64,
 }
 
-/// Un aviso que se tocó: de qué panel era y el permiso para ponerse adelante.
+/// A notification that was clicked: which pane it was from and the permission to come to the
+/// front.
 type Clicked = (PaneId, Option<String>);
 
 pub struct Host {
@@ -114,15 +123,31 @@ pub struct Host {
     wins: Vec<Win>,
     ptys: HashMap<PaneId, Pty>,
     done: (Sender<Done>, Receiver<Done>),
-    /// Avisos que se tocaron: de qué panel eran.
+    /// Notifications that were clicked: which pane they were from.
     clicked: (Sender<Clicked>, Receiver<Clicked>),
+    /// What is known about the machine, for the welcome. It is read in another thread.
+    facts: (Sender<Facts>, Receiver<Facts>),
+    known: Option<Arc<Facts>>,
+    /// When it was last requested, and for which shell.
+    facts_at: Option<(f64, String)>,
+    /// What was already used and the programs there are, for suggestions; and the folders that were
+    /// looked at. Everything is read in another thread.
+    shelf: (Sender<Shelf>, Receiver<Shelf>),
+    shelf_known: Option<Arc<Shelf>>,
+    shelf_at: Option<f64>,
+    folders: (Sender<Folder>, Receiver<Folder>),
+    sampler: Sampler,
     pipe: (OwnedFd, Arc<OwnedFd>),
     incoming: Vec<Incoming>,
     watch: Option<out::Watch>,
     pub ipc: Option<std::os::unix::net::UnixListener>,
     next_id: WinId,
     session_at: Option<f64>,
-    /// Cuándo se escondió la desplegable.
+    /// What was chosen in the settings and not saved yet.
+    wanted: Option<Config>,
+    /// From when what is being dragged can be applied again.
+    live_at: f64,
+    /// When the drop-down was hidden.
     hidden_at: f64,
     buf: Vec<u8>,
     pub quit: bool,
@@ -143,9 +168,18 @@ impl Win {
         }
     }
 
-    /// La terminal donde está ese panel.
+    /// The terminal where that pane is.
     fn holding(&mut self, id: PaneId) -> Option<&mut App> {
         self.app_mut().filter(|a| a.panes.contains_key(&id))
+    }
+}
+
+/// Tells the desktop what shape the pointer has, if it changed.
+fn show_pointer(screen: &mut dyn Screen, w: &mut Win) {
+    let p = w.view.face().pointer();
+    if w.pointer != p {
+        w.pointer = p;
+        screen.pointer(w.id, p);
     }
 }
 
@@ -154,7 +188,8 @@ impl Host {
         use rustix::pipe::{PipeFlags, pipe_with};
         let (rd, wr) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK).map_err(|e| e.to_string())?;
         shell::prepare();
-        Ok(Host {
+        shell::style(&cfg);
+        let mut h = Host {
             screen,
             sys: SystemLook::detect(),
             fonts: Fonts::load(),
@@ -163,19 +198,86 @@ impl Host {
             ptys: HashMap::new(),
             done: channel(),
             clicked: channel(),
+            facts: channel(),
+            known: None,
+            facts_at: None,
+            shelf: channel(),
+            shelf_known: None,
+            shelf_at: None,
+            folders: channel(),
+            sampler: Sampler::default(),
             pipe: (rd, Arc::new(wr)),
             incoming: Vec::new(),
             watch: out::Watch::new(),
             ipc: None,
             next_id: 1,
             session_at: None,
+            wanted: None,
+            live_at: 0.0,
             hidden_at: f64::MIN,
             buf: vec![0; 64 << 10],
             quit: false,
-        })
+        };
+        // As early as possible: by the time the desktop sets up the window, it has been read.
+        if h.cfg.welcome.style != Greeting::None {
+            h.read_facts();
+        }
+        Ok(h)
     }
 
-    /// Algo que despierta al lazo desde otro hilo.
+    /// Reads what the machine is like, if it has not been looked at for a while.
+    fn read_facts(&mut self) {
+        let sh = shell::name(&self.cfg);
+        let t = now();
+        if self.facts_at.as_ref().is_some_and(|(at, s)| t - at < FACTS_AGE && *s == sh) {
+            return;
+        }
+        self.facts_at = Some((t, sh.clone()));
+        let (to, wake) = (self.facts.0.clone(), self.waker());
+        std::thread::spawn(move || {
+            let _ = to.send(sysinfo::read(Path::new("/"), &xdg::home(), &sh));
+            wake();
+        });
+    }
+
+    /// For suggestions: what was already read, and if that was a while ago, it is read again.
+    fn read_shelf(&mut self, win: WinId) {
+        if let Some(s) = self.shelf_known.clone() {
+            self.with(win, |w| w.app_mut().into_iter().for_each(|a| a.set_shelf(s.clone())));
+        }
+        let t = now();
+        if self.shelf_at.is_some_and(|at| t - at < SHELF_AGE) {
+            return;
+        }
+        self.shelf_at = Some(t);
+        let (to, wake, sh) = (self.shelf.0.clone(), self.waker(), shell::name(&self.cfg));
+        std::thread::spawn(move || {
+            let home = xdg::home();
+            // These are added by the shell on startup.
+            let own = [".local/bin", ".cargo/bin", "bin"].map(|d| home.join(d).to_string_lossy().into_owned());
+            let path = format!("{}:{}", std::env::var("PATH").unwrap_or_default(), own.join(":"));
+            let _ = to.send(hints::read(&home, &sh, &path));
+            wake();
+        });
+    }
+
+    /// Checks whether those programs are asking for a password.
+    fn look_secrets(&mut self, ids: impl IntoIterator<Item = PaneId>) {
+        for id in ids {
+            let Some(on) = self.ptys.get(&id).map(Pty::secret) else { continue };
+            if let Some(a) = self.wins.iter_mut().find_map(|w| w.holding(id)) {
+                a.set_secret(id, on);
+            }
+        }
+    }
+
+    /// Before something typed reaches a window.
+    fn before_typing(&mut self, id: WinId) {
+        let panes = self.win(id).and_then(|w| w.app()).map(|a| a.panes.keys().copied().collect::<Vec<_>>());
+        self.look_secrets(panes.unwrap_or_default());
+    }
+
+    /// Something that wakes the loop from another thread.
     fn waker(&self) -> Wake {
         let fd = self.pipe.1.clone();
         Arc::new(move || {
@@ -188,6 +290,12 @@ impl Host {
         app.decoders = Some(Decoders { image: out::decode_image, inflate: out::inflate });
         app.dropdown = o.dropdown;
         app.used = out::read_used();
+        if self.cfg.welcome.style != Greeting::None {
+            self.read_facts();
+            if let Some(f) = &self.known {
+                app.set_facts(f.clone());
+            }
+        }
         let saved = if o.first && self.cfg.tabs.restore && o.argv.is_empty() && o.cwd.is_empty() {
             out::read_session()
         } else {
@@ -226,21 +334,23 @@ impl Host {
         });
     }
 
-    /// La ventana de ajustes: una sola; si ya está, viene adelante.
+    /// The settings window: only one; if it is already there, it comes to the front.
     pub fn open_settings(&mut self, token: Option<String>) {
         if let Some(w) = self.wins.iter().find(|w| w.app().is_none()) {
             self.screen.raise(w.id, token);
             return;
         }
+        // So that the previews of the welcome are of this machine.
+        self.read_facts();
         let win = SettingsWin::new(self.cfg.clone(), self.sys.clone(), self.info(), self.fonts.clone());
         let id = self.next_id;
         self.next_id += 1;
-        let title = trf!("Ajustes de {}", "Termkyn");
+        let title = trf!("{} Settings", "Termkyn");
         let spec = Spec { title, kind: Kindw::Window, size: settings_ui::SIZE, min: settings_ui::MIN, token };
         self.add(id, View::Settings(Box::new(win)), &spec);
     }
 
-    /// Lo que hay en el equipo, para la ventana de ajustes.
+    /// What the machine has, for the settings window.
     fn info(&self) -> Info {
         Info {
             fonts: fontdb::monospaced(),
@@ -251,25 +361,50 @@ impl Host {
         }
     }
 
-    /// Lo que se eligió en los ajustes: se guarda y se aplica a todo lo abierto.
-    fn new_config(&mut self, cfg: Config) {
+    /// What was chosen in the settings: it is saved and applied to everything open. While a slider
+    /// is being dragged it shows as you go, and it is saved only on release.
+    fn new_config(&mut self, t: f64) {
+        if self.sliding() {
+            if t >= self.live_at
+                && let Some(c) = self.wanted.as_ref().map(|c| c.while_dragging(&self.cfg))
+                && c != self.cfg
+            {
+                self.apply(c, self.sys.clone());
+            }
+        } else if let Some(cfg) = self.save_wanted() {
+            self.apply(cfg, self.sys.clone());
+        }
+    }
+
+    fn save_wanted(&mut self) -> Option<Config> {
+        let cfg = self.wanted.take()?;
         if let Err(e) = cfg.save_to(&Config::path()) {
             eprintln!("termkyn: {e}");
         }
-        self.apply(cfg, self.sys.clone());
+        Some(cfg)
+    }
+
+    /// A settings slider is being held.
+    fn sliding(&self) -> bool {
+        self.wins.iter().any(|w| matches!(&w.view, View::Settings(s) if s.dragging()))
     }
 
     fn apply(&mut self, cfg: Config, sys: SystemLook) {
         termkyn_core::i18n::set(cfg.general.language);
+        if self.cfg.prompt != cfg.prompt {
+            shell::style(&cfg);
+        }
         let moved = drop_kind(&self.cfg) != drop_kind(&cfg);
         (self.sys, self.cfg) = (sys, cfg);
         for w in &mut self.wins {
             match &mut w.view {
                 View::Term(a) => a.set_config(self.cfg.clone(), self.sys.clone()),
+                // What is being dragged is already there, and more up to date.
+                View::Settings(s) if s.dragging() => {}
                 View::Settings(s) => s.set_config(self.cfg.clone(), self.sys.clone()),
             }
         }
-        // La desplegable toma su lugar nuevo.
+        // The drop-down takes its new place.
         if moved && let Some(i) = self.wins.iter().position(|w| !w.hidden && w.app().is_some_and(|a| a.dropdown)) {
             self.hide(i);
             self.show(i, None);
@@ -281,7 +416,7 @@ impl Host {
         self.wins.iter_mut().find(|w| w.id == id)
     }
 
-    /// Corre hasta que se cierra la última ventana.
+    /// Runs until the last window is closed.
     pub fn run(&mut self) -> Result<(), String> {
         while !(self.wins.is_empty() || self.quit) {
             let busy = self.screen.before_wait()?;
@@ -291,8 +426,8 @@ impl Host {
                 let s = (u - t).max(0.0);
                 Timespec { tv_sec: s as i64, tv_nsec: ((s.fract()) * 1.0e9) as i64 }
             });
-            // El orden: la pantalla, el aviso de otros hilos, los archivos, el pedido de otra
-            // Termkyn, lo que se está pegando y los programas.
+            // The order: the screen, the notice from other threads, the files, the request from another
+            // Termkyn, what is being pasted and the programs.
             let mut ids: Vec<PaneId> = Vec::with_capacity(self.ptys.len());
             let ready: Vec<PollFlags> = {
                 let mut fds = vec![
@@ -338,26 +473,54 @@ impl Host {
             }
             self.read_incoming(&coming, t);
             self.read_programs(&programs);
+            self.look_secrets(programs);
             while let Ok(Done(id, code)) = self.done.1.try_recv() {
                 self.finished(id, code);
             }
             while let Ok((pane, token)) = self.clicked.1.try_recv() {
                 self.bring(pane, token);
             }
+            while let Ok(f) = self.facts.1.try_recv() {
+                let f = Arc::new(f);
+                sysinfo::remember(&f);
+                for w in &mut self.wins {
+                    match &mut w.view {
+                        View::Term(a) => a.set_facts(f.clone()),
+                        View::Settings(s) => s.renew(),
+                    }
+                }
+                self.known = Some(f);
+            }
+            while let Ok(s) = self.shelf.1.try_recv() {
+                let s = Arc::new(s);
+                self.wins.iter_mut().filter_map(Win::app_mut).for_each(|a| a.set_shelf(s.clone()));
+                self.shelf_known = Some(s);
+            }
+            while let Ok(f) = self.folders.1.try_recv() {
+                self.wins.iter_mut().filter_map(Win::app_mut).for_each(|a| a.set_folder(f.clone()));
+            }
             self.look_programs();
             self.obey();
+            self.new_config(t);
             self.draw();
             self.obey();
+            // Changing the font with a lot of history takes its time: while dragging, this leaves room for
+            // the slider to keep following the pointer.
+            let spent = now() - t;
+            if self.wanted.is_some() && spent > 0.02 {
+                self.live_at = now() + spent * 4.0;
+            }
             if self.session_at.is_some_and(|s| now() >= s) {
                 self.session_at = None;
                 self.save_session();
             }
         }
+        self.save_wanted();
         self.save_session();
         Ok(())
     }
 
-    /// Cuándo hay que volver, aunque no pase nada.
+    /// When to come back, even if nothing happens.
     fn next(&self, t: f64) -> Option<f64> {
         let mut at = self.screen.deadline();
         let mut sooner = |x: f64| at = Some(at.map_or(x, |a: f64| a.min(x)));
@@ -382,6 +545,13 @@ impl Host {
         if let Some(s) = self.session_at {
             sooner(s);
         }
+        if let Some(c) = &self.wanted {
+            if !self.sliding() {
+                sooner(t);
+            } else if c.while_dragging(&self.cfg) != self.cfg {
+                sooner(self.live_at);
+            }
+        }
         for i in &self.incoming {
             sooner(i.since + 5.0);
         }
@@ -392,25 +562,32 @@ impl Host {
         match e {
             Ev::Configure(id, c) => self.configure(id, c),
             Ev::Key(id, s, kind) => {
+                self.before_typing(id);
                 if let Some(w) = self.win(id) {
                     w.view.face_mut().key(&s.input(kind), t);
                 }
-                // Lo que se escribe sale ya, sin esperar al resto.
+                // What is typed goes out right away, without waiting for the rest.
                 self.obey();
             }
-            Ev::Commit(id, text) => self.with(id, |w| w.view.face_mut().commit(&text, t)),
+            Ev::Commit(id, text) => {
+                self.before_typing(id);
+                self.with(id, |w| w.view.face_mut().commit(&text, t));
+            }
             Ev::Compose(id, text) => self.with(id, |w| w.view.face_mut().compose(&text)),
             Ev::Motion(id, x, y) => self.with(id, |w| w.view.face_mut().motion(x, y, t)),
             Ev::Leave(id) => self.with(id, |w| w.view.face_mut().leave(t)),
             Ev::Press(id, b, x, y) => {
                 self.with(id, |w| w.view.face_mut().press(b, x, y, t));
-                // Mover y estirar la ventana tienen que salir con este mismo clic.
+                // Moving and resizing the window have to go out with this same click.
                 self.obey();
             }
             Ev::Release(id, b, x, y) => self.with(id, |w| w.view.face_mut().release(b, x, y, t)),
             Ev::Wheel { win, dx, dy, exact } => self.with(win, |w| w.view.face_mut().wheel(dx, dy, exact, t)),
             Ev::Close(id) => self.with(id, |w| w.view.face_mut().close()),
-            Ev::Paste(id, text) => self.with(id, |w| w.view.face_mut().paste(&text)),
+            Ev::Paste(id, text) => {
+                self.before_typing(id);
+                self.with(id, |w| w.view.face_mut().paste(&text));
+            }
             Ev::Pipe { win, fd, files } => {
                 let _ = rustix::io::ioctl_fionbio(&fd, true);
                 self.incoming.push(Incoming { win, fd, data: Vec::new(), files, since: t });
@@ -453,7 +630,7 @@ impl Host {
         let mut size = match c.size {
             Some((a, b)) if c.whole => (a - m, b - m),
             Some(s) => s,
-            // Vuelve a su tamaño de antes, sin pasarse de la pantalla.
+            // It goes back to its previous size, without exceeding the screen.
             None => match c.bounds {
                 Some(b) if first => (w.free.0.min(b.0 - 20.0), w.free.1.min(b.1 - 20.0)),
                 _ => w.free,
@@ -468,7 +645,7 @@ impl Host {
         self.shapes();
     }
 
-    /// Le dice al escritorio qué parte es ventana y qué parte sombra.
+    /// Tells the desktop which part is window and which part is shadow.
     fn shapes(&mut self) {
         let blur = self.cfg.look.blur && self.screen.has_blur();
         for w in &mut self.wins {
@@ -478,10 +655,13 @@ impl Host {
             let c = w.view.face().chrome();
             let m = 2.0 * c.margin();
             let size = (w.size.0 + m, w.size.1 + m);
+            let window = c.window(size.0, size.1);
+            // The drop-down is not resized: around it, clicks belong to whatever is behind.
+            let drop = w.app().is_some_and(|a| a.dropdown);
             let s = Shape {
                 size,
-                window: c.window(size.0, size.1),
-                input: c.input_rect(size.0, size.1),
+                window,
+                input: c.input_rect(size.0, size.1).map(|r| if drop { window } else { r }),
                 radius: c.radius(),
                 blur: blur && w.view.face().see_through(),
             };
@@ -500,7 +680,7 @@ impl Host {
                 p.flush();
             }
         }
-        // De a un poco cada uno, así uno que escupe texto no tapa a los demás.
+        // A little from each one, so one that spews text does not drown out the others.
         while !left.is_empty() && now() - start < READ_BUDGET {
             left.retain(|id| {
                 let Some(p) = self.ptys.get_mut(id) else { return false };
@@ -531,7 +711,7 @@ impl Host {
         }
     }
 
-    /// Terminó un programa: primero se muestra lo último que dijo.
+    /// A program finished: first the last thing it said is shown.
     fn finished(&mut self, id: PaneId, code: i32) {
         let Some(mut p) = self.ptys.remove(&id) else { return };
         let Some(a) = self.wins.iter_mut().find_map(|w| w.holding(id)) else { return };
@@ -544,7 +724,7 @@ impl Host {
         a.ended(id, code);
     }
 
-    /// Qué corre en cada panel: se mira un rato después de que haya movimiento.
+    /// What is running in each pane: it is checked a while after there is activity.
     fn look_programs(&mut self) {
         let t = now();
         for (id, p) in &mut self.ptys {
@@ -552,9 +732,10 @@ impl Host {
                 continue;
             }
             (p.stale, p.looked) = (false, t);
-            let proc = p.look();
+            let (proc, secret) = (p.look(), p.secret());
             if let Some(a) = self.wins.iter_mut().find_map(|w| w.holding(*id)) {
                 a.set_proc(*id, proc);
+                a.set_secret(*id, secret);
             }
         }
     }
@@ -588,11 +769,12 @@ impl Host {
             let x = self.incoming.remove(i);
             let text = String::from_utf8_lossy(&x.data).into_owned();
             let text = if x.files { out::dropped(&text) } else { text };
+            self.before_typing(x.win);
             self.with(x.win, |w| w.view.face_mut().paste(&text));
         }
     }
 
-    /// Hace lo que pidieron las ventanas.
+    /// Does what the windows asked for.
     fn obey(&mut self) {
         for _ in 0..8 {
             let mut all: Vec<(WinId, Cmd)> = Vec::new();
@@ -600,7 +782,7 @@ impl Host {
                 let id = w.id;
                 all.extend(w.view.take().into_iter().map(|c| (id, c)));
             }
-            // Los programas que esperan saber su tamaño no cuentan.
+            // Programs that are waiting to know their size do not count.
             if all.is_empty() {
                 return;
             }
@@ -628,6 +810,8 @@ impl Host {
             }
             Cmd::Write(p, b) => {
                 if let Some(p) = self.ptys.get_mut(&p) {
+                    // When a password ends, the program may say nothing.
+                    p.stale |= p.secret();
                     p.write(&b);
                 }
             }
@@ -636,7 +820,7 @@ impl Host {
                     p.resize(s);
                 }
             }
-            // Al cerrarse su terminal, el sistema le avisa al programa.
+            // When its terminal closes, the system notifies the program.
             Cmd::Kill(p) => drop(self.ptys.remove(&p)),
             Cmd::Copy { text, primary } => self.screen.copy(text, primary),
             Cmd::Ask { primary } => self.screen.ask(win, primary),
@@ -656,7 +840,7 @@ impl Host {
                 let token = self.screen.token(win);
                 self.open_settings(token);
             }
-            Cmd::Config(c) => self.new_config(*c),
+            Cmd::Config(c) => self.wanted = Some(*c),
             Cmd::DropDown => self.toggle(None),
             Cmd::Install => self.installed(win, install::install()),
             Cmd::Uninstall => self.installed(win, install::uninstall()),
@@ -665,6 +849,22 @@ impl Host {
                 let (to, wake) = (self.clicked.0.clone(), self.waker());
                 out::notify(&title, &body, move |token| {
                     let _ = to.send((pane, token));
+                    wake();
+                });
+            }
+            Cmd::Vitals => {
+                let v = self.sampler.sample(Path::new("/"), &xdg::home());
+                self.with(win, |w| {
+                    if let Some(a) = w.app_mut() {
+                        a.set_vitals(v);
+                    }
+                });
+            }
+            Cmd::Shelf => self.read_shelf(win),
+            Cmd::List(path) => {
+                let (to, wake) = (self.folders.0.clone(), self.waker());
+                std::thread::spawn(move || {
+                    let _ = to.send(hints::list(&path));
                     wake();
                 });
             }
@@ -705,7 +905,8 @@ impl Host {
         }
     }
 
-    /// Cambió algo de la instalación: se cuenta cómo salió y los botones se ponen al día.
+    /// Something about the installation changed: how it went is reported and the buttons are
+    /// updated.
     fn installed(&mut self, _win: WinId, r: Result<(), String>) {
         if let Err(e) = r {
             eprintln!("termkyn: {e}");
@@ -730,6 +931,9 @@ impl Host {
     fn draw(&mut self) {
         let t = now();
         for w in &mut self.wins {
+            // Without waiting for the next frame: moving from one side to the other may not change the
+            // drawing.
+            show_pointer(self.screen.as_mut(), w);
             if w.conf.is_none() || self.screen.ready(w.id, t) != Ready::Now {
                 continue;
             }
@@ -744,11 +948,7 @@ impl Host {
             let face = w.view.face_mut();
             face.render(t);
             w.owed.extend(face.damage());
-            let pointer = face.pointer();
-            if w.pointer != pointer {
-                w.pointer = pointer;
-                self.screen.pointer(w.id, pointer);
-            }
+            show_pointer(self.screen.as_mut(), w);
             if w.owed.is_empty() {
                 continue;
             }
@@ -763,21 +963,23 @@ impl Host {
         }
     }
 
-    /// Cambió la configuración (la tocó la ventana de ajustes) o el aspecto del escritorio.
+    /// The configuration changed (the settings window touched it) or the look of the desktop did.
     fn files_changed(&mut self) {
         let Some(w) = &mut self.watch else { return };
         if !w.changed() {
             return;
         }
         let sys = SystemLook::detect();
-        let cfg = Config::read(&Config::path()).unwrap_or_else(|_| self.cfg.clone());
+        // With something being chosen in the settings, the file is behind.
+        let read = if self.wanted.is_none() { Config::read(&Config::path()).ok() } else { None };
+        let cfg = read.unwrap_or_else(|| self.cfg.clone());
         if sys == self.sys && cfg == self.cfg {
             return;
         }
         self.apply(cfg, sys);
     }
 
-    /// Otra Termkyn pide mostrar o esconder la desplegable.
+    /// Another Termkyn asks to show or hide the drop-down.
     fn asked(&mut self) {
         let Some(l) = &self.ipc else { return };
         for token in crate::ipc::requests(l) {
@@ -785,7 +987,7 @@ impl Host {
         }
     }
 
-    /// Trae adelante el panel de un aviso.
+    /// Brings the pane of a notification to the front.
     fn bring(&mut self, pane: PaneId, token: Option<String>) {
         let Some(i) = self.wins.iter_mut().position(|w| w.holding(pane).is_some()) else { return };
         if let Some(a) = self.wins[i].app_mut() {
@@ -800,7 +1002,7 @@ impl Host {
         }
     }
 
-    /// Muestra o esconde la desplegable. Al esconderse sigue todo corriendo.
+    /// Shows or hides the drop-down. When hidden, everything keeps running.
     fn toggle(&mut self, token: Option<String>) {
         if let Some(i) = self.wins.iter().position(|w| w.app().is_some_and(|a| a.dropdown)) {
             if !self.wins[i].hidden {
@@ -808,7 +1010,7 @@ impl Host {
             } else if now() - self.hidden_at > 0.3 {
                 self.show(i, token);
             }
-            // Si se acaba de esconder sola, es porque el mismo clic que la pide la dejó sin foco.
+            // If it just hid by itself, it is because the same click that asks for it took its focus away.
         } else if self.ipc.is_some() {
             self.open_window(Open { dropdown: true, token, ..Open::default() });
         } else if !crate::ipc::toggle()
@@ -827,7 +1029,7 @@ impl Host {
         self.screen.close(w.id);
     }
 
-    /// Vuelve a abrirla, con el tamaño que diga la configuración ahora.
+    /// Opens it again, with whatever size the configuration says now.
     fn show(&mut self, i: usize, token: Option<String>) {
         let id = self.next_id;
         self.next_id += 1;
@@ -856,7 +1058,7 @@ fn drop_kind(cfg: &Config) -> Kindw {
     Kindw::DropDown { edge: d.edge, w: d.width, h: d.height }
 }
 
-/// Cuándo se puede dibujar lo que llegó.
+/// When what arrived can be drawn.
 fn settle((first, last): (f64, f64)) -> f64 {
     (last + SETTLE).min(first + SETTLE_MAX)
 }

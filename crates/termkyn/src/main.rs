@@ -1,4 +1,4 @@
-//! Termkyn: una terminal para Linux.
+//! Termkyn: a terminal for Linux.
 
 mod host;
 mod install;
@@ -14,13 +14,13 @@ mod x11;
 
 use host::{Host, Open};
 use std::process::ExitCode;
-use termkyn_core::config::{Config, Language};
+use termkyn_core::config::{Config, Language, PromptStyle};
 use termkyn_core::i18n::{self, later, tr};
 use termkyn_core::{trf, xdg};
 
-/// Wayland si lo hay; si no, X11. `TERMKYN_PANTALLA=x11` elige.
+/// Wayland if available; otherwise, X11. `TERMKYN_DISPLAY=x11` chooses.
 fn connect() -> Result<Box<dyn screen::Screen>, String> {
-    let want = std::env::var("TERMKYN_PANTALLA").unwrap_or_default();
+    let want = std::env::var("TERMKYN_DISPLAY").unwrap_or_default();
     let mut why = Vec::new();
     if want != "x11" {
         match wl::Wayland::connect() {
@@ -37,28 +37,26 @@ fn connect() -> Result<Box<dyn screen::Screen>, String> {
     }
 }
 
-/// Las opciones: cómo se llaman en castellano, en los demás idiomas, y qué hacen.
-const OPTIONS: &[(&str, &str, &str)] = &[
-    ("-e, --ejecutar …", "-e, --run …", later("Corre ese programa en vez del intérprete. Va al final.")),
-    ("--carpeta=…", "--folder=…", later("Empieza en esa carpeta.")),
-    ("--desplegable", "--dropdown", later("Muestra o esconde la desplegable (para un atajo de teclado).")),
-    ("--ajustes", "--settings", later("Abre los ajustes.")),
-    ("--instalar", "--install", later("La copia a tu carpeta y la suma al menú de aplicaciones.")),
-    ("--desinstalar", "--uninstall", later("Borra lo que se creó al instalar (la configuración queda).")),
-    ("--version", "--version", later("Muestra la versión.")),
+/// The options: what they are called and what they do.
+const OPTIONS: &[(&str, &str)] = &[
+    ("-e, --run …", later("Runs that program instead of the shell. Goes last.")),
+    ("--folder=…", later("Starts in that folder.")),
+    ("--dropdown", later("Shows or hides the drop-down (for a keyboard shortcut).")),
+    ("--settings", later("Opens the settings.")),
+    ("--install", later("Copies it to your folder and adds it to the application menu.")),
+    ("--uninstall", later("Deletes what installing created (the configuration stays).")),
+    ("--version", later("Shows the version.")),
 ];
 
 fn help() -> String {
-    let es = i18n::current() == i18n::Lang::Es;
-    let name = |o: &(&'static str, &'static str, &str)| if es { o.0 } else { o.1 };
-    let w = OPTIONS.iter().map(|o| name(o).chars().count()).max().unwrap_or(0);
+    let w = OPTIONS.iter().map(|(name, _)| name.chars().count()).max().unwrap_or(0);
     let mut out = format!(
         "Termkyn: {}\n\n{}\n\n",
-        tr("una terminal simple y completa"),
-        tr("Uso: termkyn [opciones] [carpeta o programa]")
+        tr("a simple, complete terminal"),
+        tr("Usage: termkyn [options] [folder or program]")
     );
-    for o in OPTIONS {
-        out.push_str(&format!("  {:w$}  {}\n", name(o), tr(o.2)));
+    for (name, does) in OPTIONS {
+        out.push_str(&format!("  {name:w$}  {}\n", tr(does)));
     }
     out
 }
@@ -91,25 +89,25 @@ fn parse(args: &[String]) -> Result<Args, String> {
             _ => (a.as_str(), None),
         };
         match key {
-            "--ajustes" | "--settings" => out.what = Do::Settings,
-            "--desplegable" | "--dropdown" => out.what = Do::DropDown,
-            "--instalar" | "--install" => out.what = Do::Install,
-            "--desinstalar" | "--uninstall" => out.what = Do::Uninstall,
-            "--ayuda" | "--help" | "-h" => out.what = Do::Help,
-            "--version" | "--versión" | "-V" => out.what = Do::Version,
-            "--carpeta" | "--folder" | "--workdir" | "--working-directory" => {
+            "--settings" => out.what = Do::Settings,
+            "--dropdown" => out.what = Do::DropDown,
+            "--install" => out.what = Do::Install,
+            "--uninstall" => out.what = Do::Uninstall,
+            "--help" | "-h" => out.what = Do::Help,
+            "--version" | "-V" => out.what = Do::Version,
+            "--folder" | "--workdir" | "--working-directory" => {
                 let v = value.or_else(|| it.next().cloned());
-                out.cwd = v.ok_or_else(|| trf!("Falta algo después de {}", key))?;
+                out.cwd = v.ok_or_else(|| trf!("Something is missing after {}", key))?;
             }
-            // Lo pasan algunos escritorios; el título lo pone cada pestaña.
+            // Some desktops pass it; the title is set by each tab.
             "--title" | "-T" => {
                 let _ = value.or_else(|| it.next().cloned());
             }
-            "-e" | "-x" | "--ejecutar" | "--run" | "--" => {
+            "-e" | "-x" | "--run" | "--" => {
                 out.argv.extend(value);
                 out.argv.extend(it.by_ref().cloned());
             }
-            k if k.starts_with('-') => return Err(format!("{}\n\n{}", trf!("No existe la opción {}", k), help())),
+            k if k.starts_with('-') => return Err(format!("{}\n\n{}", trf!("There is no option {}", k), help())),
             _ if out.cwd.is_empty() && std::path::Path::new(a).is_dir() => out.cwd = a.clone(),
             _ => {
                 out.argv.push(a.clone());
@@ -117,7 +115,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
         }
     }
-    // Una sola tira con espacios es una orden entera, como la escribiría uno.
+    // A single string with spaces is a whole command, as one would type it.
     if let [one] = out.argv.as_slice()
         && one.contains(char::is_whitespace)
         && !std::path::Path::new(one).is_file()
@@ -127,7 +125,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(out)
 }
 
-/// Dónde está la configuración de Dokyn, para empezar con el mismo aspecto.
+/// Where Dokyn's configuration is, to start with the same look.
 fn dokyn() -> std::path::PathBuf {
     xdg::config_home().join("dokyn").join("config.toml")
 }
@@ -166,20 +164,23 @@ fn main() -> ExitCode {
         Do::Install => {
             return done(
                 install::install(),
-                trf!("Listo: ya está en el menú de aplicaciones ({}).", install::paths().bin.display()),
+                trf!("Done: it is now in the application menu ({}).", install::paths().bin.display()),
             );
         }
         Do::Uninstall => {
-            return done(install::uninstall(), trf!("Listo. La configuración quedó en {}.", Config::dir().display()));
+            return done(
+                install::uninstall(),
+                trf!("Done. The configuration was kept in {}.", Config::dir().display()),
+            );
         }
         Do::DropDown if ipc::toggle() => return ExitCode::SUCCESS,
         _ => {}
     }
     install::update();
-    // Una ruta relativa es desde donde se la llamó.
+    // A relative path is from where it was called.
     if args.cwd.is_empty() {
         args.cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
-        // Desde el menú se arranca en cualquier lado: ahí va la carpeta personal.
+        // From the menu it starts just anywhere: then the home folder is used.
         if args.cwd == "/" {
             args.cwd.clear();
         }
@@ -188,7 +189,10 @@ fn main() -> ExitCode {
     {
         args.cwd = d.display().to_string();
     }
-    let (cfg, trouble, existed) = Config::load_from(&path, &dokyn());
+    let (mut cfg, trouble, existed) = Config::load_from(&path, &dokyn());
+    if !existed && shell::own_prompt(&cfg) {
+        cfg.prompt.style = PromptStyle::Own;
+    }
     i18n::set(cfg.general.language);
     if !existed && let Err(e) = cfg.save_to(&path) {
         eprintln!("termkyn: {e}");
@@ -212,7 +216,7 @@ fn main() -> ExitCode {
             eprintln!("termkyn: {t}");
             h.say_all(&t, "warning");
         } else if !existed && std::env::var_os("APPIMAGE").is_some() && !install::installed() {
-            h.say_all(tr("Para tenerla en el menú de aplicaciones: Ajustes, Acerca de"), "info");
+            h.say_all(tr("To have it in the application menu: Settings, About"), "info");
         }
         let r = h.run();
         if h.ipc.is_some() {
@@ -238,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn opciones() {
+    fn options() {
         assert_eq!(p(&[]), Args::default());
         assert_eq!(p(&["/usr"]).cwd, "/usr");
         assert_eq!(
@@ -247,16 +251,14 @@ mod tests {
         );
         assert_eq!(p(&["--workdir", "/usr"]).cwd, "/usr");
         assert_eq!(p(&["htop", "--version"]).argv, ["htop", "--version"]);
-        assert_eq!(p(&["-e", "echo hola; read"]).argv, ["/bin/sh", "-c", "echo hola; read"]);
-        assert_eq!(p(&["--desplegable"]).what, Do::DropDown);
-        assert!(parse(&["--nada".into()]).is_err() && parse(&["--carpeta".into()]).is_err());
-        // Cada opción de la ayuda existe, en los dos idiomas.
-        for (es, en, _) in OPTIONS {
-            for o in [es, en] {
-                let o = o.split(", ").last().unwrap().trim_end_matches(['…', '=', ' ']);
-                let a = if o.ends_with("carpeta") || o.ends_with("folder") { format!("{o}=/") } else { o.into() };
-                assert!(parse(&[a]).is_ok(), "{o}");
-            }
+        assert_eq!(p(&["-e", "echo hi; read"]).argv, ["/bin/sh", "-c", "echo hi; read"]);
+        assert_eq!(p(&["--dropdown"]).what, Do::DropDown);
+        assert!(parse(&["--nothing".into()]).is_err() && parse(&["--folder".into()]).is_err());
+        // Every option in the help exists.
+        for (o, _) in OPTIONS {
+            let o = o.split(", ").last().unwrap().trim_end_matches(['…', '=', ' ']);
+            let a = if o.ends_with("folder") { format!("{o}=/") } else { o.into() };
+            assert!(parse(&[a]).is_ok(), "{o}");
         }
     }
 }

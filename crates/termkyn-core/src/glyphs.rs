@@ -1,4 +1,4 @@
-//! Íconos propios de la interfaz (trazos SVG de 24×24) con caché por tamaño y color.
+//! The interface's own icons (24×24 SVG strokes) with a cache by size and color.
 
 use crate::color::Rgba;
 use std::collections::HashMap;
@@ -20,11 +20,22 @@ fn body(name: &str) -> Option<&'static str> {
         "trash" => {
             r#"<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>"#
         }
+        "user" => r#"<circle cx="12" cy="7.5" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>"#,
+        "branch" => {
+            r#"<circle cx="6.5" cy="5.5" r="2.5"/><circle cx="6.5" cy="18.5" r="2.5"/><circle cx="17.5" cy="7.5" r="2.5"/><path d="M6.5 8v8M17.5 10c0 4-5 4.5-10.8 6"/>"#
+        }
         "home" => r#"<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>"#,
         "folder" => {
             r#"<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>"#
         }
         "download" => r#"<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>"#,
+        "refresh" => {
+            r#"<path d="M4.5 10a8 8 0 0 1 14-3.2L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M19.5 14a8 8 0 0 1-14 3.2L4 15.5"/><path d="M4 20v-4.5h4.5"/>"#
+        }
+        "upload" => r#"<path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/>"#,
+        "hammer" => {
+            r#"<path d="M13.5 10.5L5.2 18.8a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3"/><path d="M9.5 6.5L12 4h4l5.5 5.5-3.3 3.3-2.7-1L13 9.5z"/>"#
+        }
         "copy" => {
             r#"<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>"#
         }
@@ -127,10 +138,10 @@ fn body(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Logo de Dokyn (a color, sin tinte): la familia de Axiokyn (cuadro oscuro con una sola marca
-/// de color, como Snip y Sonkore). Un estante con tres apps, la del medio agrandada por la lupa
-/// y en ámbar, con su punto de app abierta.
-pub const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="13" fill="#1e2128"/><rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#fff" stroke-opacity=".24"/><path d="M16 21.5l11 10.5-11 10.5" fill="none" stroke="#ffb13b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="33" y="39.5" width="16" height="6" rx="3" fill="#fff" fill-opacity=".88"/></svg>"##;
+/// Termkyn's icon (in color, untinted): the Axiokyn family, a dark square with a single mark in
+/// amber. A window in outline, like Filekyn's folder, with the start of a line and what is
+/// being typed.
+pub const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="13" fill="#1e2128"/><rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#fff" stroke-opacity=".24"/><rect x="12" y="15" width="40" height="34" rx="6.5" fill="none" stroke="#e8eaf0" stroke-width="3.4"/><path d="M20.5 25l7.5 7-7.5 7" fill="none" stroke="#ffb13b" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M33.5 39.5h9.5" fill="none" stroke="#8b90a0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 pub fn render_svg(data: &[u8], w: u32, h: u32) -> Option<Pixmap> {
     let opt = resvg::usvg::Options::default();
@@ -170,7 +181,7 @@ impl GlyphCache {
         if let Some(v) = self.map.get(&key) {
             return v.clone();
         }
-        // Trazo un poco más grueso en tamaños chicos para que no se pierda.
+        // Slightly thicker stroke at small sizes so it doesn't get lost.
         let stroke = if px <= 18 { 2.1 } else { 1.8 };
         let pm = if name == "logo" {
             render_svg(LOGO.as_bytes(), px, px)
@@ -191,25 +202,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn todos_los_glifos_son_svg_validos() {
+    fn all_glyphs_are_valid_svg() {
         let names: Vec<&str> = include_str!("glyphs.rs")
             .lines()
             .take_while(|l| !l.contains("=> return None"))
             .filter_map(|l| l.strip_prefix("        \"")?.split_once("\" =>").map(|(n, _)| n))
             .collect();
         assert!(names.len() > 40);
-        // Los íconos de las acciones existen.
+        // The icons of the actions exist.
         for a in crate::actions::Action::ALL {
             assert!(exists(a.glyph()), "{a:?}");
         }
         let mut c = GlyphCache::default();
         for n in names {
             let pm = c.get(n, 32, Rgba::WHITE);
-            assert!(pm.is_some(), "glifo {n} no se pudo dibujar");
+            assert!(pm.is_some(), "glyph {n} could not be drawn");
             let pm = pm.unwrap();
-            assert!(pm.pixels().iter().any(|p| p.alpha() > 0), "glifo {n} vacío");
+            assert!(pm.pixels().iter().any(|p| p.alpha() > 0), "glyph {n} is empty");
         }
         assert!(c.get("logo", 64, Rgba::WHITE).is_some());
-        assert!(c.get("no-existe", 32, Rgba::WHITE).is_none());
+        assert!(c.get("not-there", 32, Rgba::WHITE).is_none());
     }
 }

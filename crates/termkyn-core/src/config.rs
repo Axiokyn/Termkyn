@@ -1,5 +1,5 @@
-//! Configuración en TOML. Todo tiene un valor por defecto, así que un archivo parcial o viejo
-//! sigue sirviendo.
+//! Configuration in TOML. Everything has a default value, so a partial or old file
+//! still works.
 
 use crate::color::Rgba;
 use crate::trf;
@@ -7,9 +7,10 @@ use crate::xdg;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use termkyn_vt::term::CursorShape;
 
-/// Enum de opciones con nombre estable para el archivo y etiqueta para la interfaz (pasa por
-/// `tr`: va en castellano y `textos.txt` tiene las traducciones).
+/// Enum of options with a stable name for the file and a label for the interface (it goes
+/// through `tr`: written in English, and `texts.txt` has the translations).
 macro_rules! choice_enum {
     ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $var:ident => $label:expr),+ $(,)? }) => {
         $(#[$m])*
@@ -27,10 +28,10 @@ macro_rules! choice_enum {
 }
 
 choice_enum!(
-    /// El idioma de la interfaz. `Auto`: el del sistema. Cada uno con su propio nombre, que es como
-    /// lo busca quien lo habla.
+    /// The interface language. `Auto`: the system's. Each one under its own name, which is how
+    /// whoever speaks it looks for it.
     Language {
-        Auto => "Automático",
+        Auto => "Automatic",
         Es => "Español",
         En => "English",
         Pt => "Português",
@@ -39,9 +40,9 @@ choice_enum!(
         It => "Italiano",
     }
 );
-choice_enum!(ThemeMode { Auto => "Según el sistema", Light => "Claro", Dark => "Oscuro" });
+choice_enum!(ThemeMode { Auto => "Same as the system", Light => "Light", Dark => "Dark" });
 choice_enum!(
-    /// Los botones de la ventana, con los nombres de donde los conoce todo el mundo.
+    /// The window buttons, with the names of where everybody knows them from.
     WindowButtons {
         Block => "Windows",
         Lights => "macOS",
@@ -49,25 +50,133 @@ choice_enum!(
         Chip => "GNOME",
     }
 );
-choice_enum!(BgStyle { Glass => "Cristal", Acrylic => "Acrílico", Solid => "Sólido", Gradient => "Degradado" });
+choice_enum!(BgStyle { Glass => "Glass", Acrylic => "Acrylic", Solid => "Solid", Gradient => "Gradient" });
 choice_enum!(
-    /// Los colores con que escriben los programas.
+    /// The colors programs write with.
     Scheme {
         Own => "Termkyn",
-        Night => "Noche",
+        Night => "Night",
         Pastel => "Pastel",
-        Frost => "Escarcha",
-        Earth => "Tierra",
-        Neon => "Neón",
+        Frost => "Frost",
+        Earth => "Earth",
+        Neon => "Neon",
         Sun => "Solar",
-        Mono => "Sin color",
+        Mono => "No color",
     }
 );
-choice_enum!(CursorStyle { Block => "Bloque", Bar => "Barra", Underline => "Raya" });
-choice_enum!(Bell { None => "Nada", Flash => "Un destello", Mark => "Marcar la pestaña" });
-choice_enum!(OpenWith { Home => "Carpeta personal", Same => "La misma carpeta" });
-choice_enum!(Edge { Top => "Arriba", Bottom => "Abajo" });
-choice_enum!(SideBar { Auto => "Al moverse", Always => "Siempre", Never => "Nunca" });
+choice_enum!(
+    /// The text cursor.
+    CursorStyle {
+        Block => "Block",
+        Rounded => "Rounded",
+        Half => "Half block",
+        Outline => "Outline",
+        Corners => "Corners",
+        Bar => "Bar",
+        Underline => "Line",
+    }
+);
+
+impl CursorStyle {
+    /// Whether it is made of lines, so it has a thickness to choose.
+    pub fn has_width(self) -> bool {
+        matches!(self, Self::Outline | Self::Corners | Self::Bar | Self::Underline)
+    }
+
+    /// The one to draw when the program running asked for `shape`: the chosen one if it is a
+    /// variant of the same thing, the plain one otherwise.
+    pub fn asked(self, shape: Option<CursorShape>) -> CursorStyle {
+        match (shape, self) {
+            (None, own) => own,
+            (Some(CursorShape::Bar), _) => Self::Bar,
+            (Some(CursorShape::Underline), _) => Self::Underline,
+            (Some(CursorShape::Block), Self::Bar | Self::Underline) => Self::Block,
+            (Some(CursorShape::Block), own) => own,
+        }
+    }
+}
+choice_enum!(Bell { None => "Nothing", Flash => "A flash", Mark => "Mark the tab" });
+choice_enum!(OpenWith { Home => "Home", Same => "Same folder" });
+choice_enum!(Edge { Top => "Top", Bottom => "Bottom" });
+choice_enum!(SideBar { Auto => "While moving", Always => "Always", Never => "Never" });
+
+choice_enum!(
+    /// How a new window greets you.
+    Greeting {
+        Cards => "Cards",
+        Classic => "Classic",
+        Dials => "Gauges",
+        Banner => "Banner",
+        Ribbon => "Ribbon",
+        None => "Nothing",
+    }
+);
+choice_enum!(Logo { System => "Your system’s", Tux => "Tux", Own => "Termkyn" });
+choice_enum!(GreetIn { Window => "Each window", Tab => "Each tab" });
+choice_enum!(
+    /// What goes before the place where you type.
+    PromptStyle {
+        Own => "Yours",
+        Ribbon => "Ribbons",
+        Bubbles => "Bubbles",
+        Slant => "Slanted",
+        Flame => "Flames",
+        Pixels => "Pixels",
+        Capsule => "Capsule",
+        Frame => "Frame",
+        Clean => "Clean",
+        Arrow => "Arrow",
+    }
+);
+choice_enum!(PromptColors { Vivid => "Vivid", Cool => "Cool", Warm => "Warm", Gray => "Muted" });
+choice_enum!(
+    /// The animation of an update or a download.
+    Effect {
+        Water => "Water",
+        Rocket => "Rocket",
+        Train => "Train",
+        Blocks => "Blocks",
+        Muncher => "Muncher",
+        Cat => "Cat",
+        Plant => "Plant",
+        Boxes => "Boxes",
+        Snake => "Snake",
+        Comet => "Comet",
+        Equalizer => "Equalizer",
+        Rain => "Letter rain",
+        Ring => "Ring",
+        Plain => "Bar",
+        Surprise => "Surprise",
+    }
+);
+choice_enum!(Finish { Confetti => "Confetti", Check => "Check mark", None => "Nothing" });
+choice_enum!(WorkAt { Text => "In the text", Right => "Top right", Center => "Top center", Low => "Bottom right" });
+choice_enum!(
+    /// What covers a password while it is typed.
+    Mask {
+        None => "Nothing",
+        Dots => "Dots",
+        Tiny => "Small dots",
+        Rings => "Rings",
+        Asterisks => "Asterisks",
+        Squares => "Squares",
+        Diamonds => "Diamonds",
+        Bars => "Bars",
+        Dashes => "Dashes",
+        Stars => "Stars",
+        Hearts => "Hearts",
+        Moons => "Moons",
+        Flowers => "Flowers",
+        Drops => "Drops",
+        Bolts => "Lightning",
+        Paws => "Paw prints",
+        Cats => "Kittens",
+        Symbols => "Symbols",
+        Mixed => "Mix",
+        Pulse => "Pulse",
+    }
+);
+choice_enum!(MaskColor { Text => "Same as the text", Accent => "Accent", Blend => "Gradient", Rainbow => "Rainbow" });
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -97,7 +206,7 @@ impl Default for General {
 #[serde(default)]
 pub struct Look {
     pub background: BgStyle,
-    /// El fondo es el de los colores elegidos; si no, los de abajo.
+    /// The background is the one from the chosen colors; otherwise, the ones below.
     pub bg_from_scheme: bool,
     pub bg_dark: Rgba,
     pub bg_light: Rgba,
@@ -107,9 +216,9 @@ pub struct Look {
     pub border_accent: bool,
     pub shadow: f32,
     pub scheme: Scheme,
-    /// Corre los colores que casi no se distinguen del fondo.
+    /// Shifts the colors that can hardly be told apart from the background.
     pub readable: bool,
-    /// Espacio entre el borde y el texto.
+    /// Space between the edge and the text.
     pub padding: f32,
 }
 
@@ -135,17 +244,19 @@ impl Default for Look {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Text {
-    /// Vacía: la que trae Termkyn.
+    /// Empty: the one that comes with Termkyn.
     pub font: String,
     pub size: f32,
-    /// Alto del renglón (1 = el de la letra).
+    /// Row height (1 = the font's).
     pub line_height: f32,
     pub ligatures: bool,
-    /// La negrita, además, con el color más vivo.
+    /// Bold also gets the brighter color.
     pub bold_bright: bool,
     pub cursor: CursorStyle,
+    /// How thick the cursors made of lines are, in points.
+    pub cursor_width: f32,
     pub blink: bool,
-    /// El cursor se desliza en vez de saltar.
+    /// The cursor slides instead of jumping.
     pub smooth_cursor: bool,
     pub cursor_accent: bool,
 }
@@ -159,6 +270,7 @@ impl Default for Text {
             ligatures: false,
             bold_bright: false,
             cursor: CursorStyle::Block,
+            cursor_width: 2.0,
             blink: false,
             smooth_cursor: false,
             cursor_accent: false,
@@ -169,21 +281,21 @@ impl Default for Text {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Use {
-    /// Cuántas líneas se guardan para atrás.
+    /// How many lines of history are kept.
     pub history: u32,
     pub scrollbar: SideBar,
-    /// Cuántos renglones baja cada tope de la rueda.
+    /// How many rows each wheel notch scrolls.
     pub wheel_lines: f32,
     pub smooth_scroll: bool,
     pub copy_on_select: bool,
-    /// Ctrl+C copia si hay algo seleccionado.
+    /// Ctrl+C copies if something is selected.
     pub smart_copy: bool,
-    /// Avisa antes de pegar varios renglones.
+    /// Warns before pasting several lines.
     pub paste_warning: bool,
     pub bell: Bell,
-    /// Esconde el puntero al escribir.
+    /// Hides the pointer while typing.
     pub hide_mouse: bool,
-    /// Programa con que se abre (vacío: el del usuario).
+    /// Program it opens with (empty: the user's).
     pub shell: String,
 }
 
@@ -207,18 +319,18 @@ impl Default for Use {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Commands {
-    /// Prepara el intérprete para saber dónde empieza y cómo termina cada comando.
+    /// Sets up the shell to know where each command starts and how it ends.
     pub integration: bool,
-    /// Marca de cada comando al costado.
+    /// Mark for each command at the side.
     pub marks: bool,
-    /// Los botones del comando que tiene el puntero encima.
+    /// The buttons of the command under the pointer.
     pub toolbar: bool,
-    /// El comando queda fijo arriba al mirar una salida larga.
+    /// The command stays pinned at the top when viewing a long output.
     pub sticky: bool,
-    /// Aviso cuando termina uno largo y se está en otra cosa.
+    /// Notification when a long one finishes while you are on something else.
     pub notify: bool,
     pub notify_secs: f32,
-    /// La ventana cambia de color como administrador o en otro equipo.
+    /// The window changes color as administrator or on another machine.
     pub remote_color: bool,
 }
 
@@ -240,11 +352,11 @@ impl Default for Commands {
 #[serde(default)]
 pub struct Tabs {
     pub open_in: OpenWith,
-    /// Apaga un poco los paneles sin foco.
+    /// Dims unfocused panes a little.
     pub dim: bool,
-    /// Vuelve a abrir las pestañas de la última vez.
+    /// Reopens the tabs from last time.
     pub restore: bool,
-    /// Pregunta antes de cerrar algo que está trabajando.
+    /// Asks before closing something that is working.
     pub confirm: bool,
 }
 
@@ -258,16 +370,106 @@ impl Default for Tabs {
 #[serde(default)]
 pub struct DropDown {
     pub edge: Edge,
-    /// Fracciones de la pantalla.
+    /// Fractions of the screen.
     pub width: f32,
     pub height: f32,
-    /// Se esconde al hacer clic en otra ventana.
+    /// Hides when another window is clicked.
     pub hide_on_blur: bool,
 }
 
 impl Default for DropDown {
     fn default() -> Self {
         DropDown { edge: Edge::Top, width: 0.7, height: 0.5, hide_on_blur: false }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Welcome {
+    pub style: Greeting,
+    pub logo: Logo,
+    pub on: GreetIn,
+    /// The machine's usage keeps changing while it is in view.
+    pub live: bool,
+}
+
+impl Default for Welcome {
+    fn default() -> Self {
+        Welcome { style: Greeting::None, logo: Logo::System, on: GreetIn::Window, live: false }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prompt {
+    pub style: PromptStyle,
+    pub colors: PromptColors,
+    /// Who and on which machine.
+    pub user: bool,
+    /// The folder's git branch.
+    pub git: bool,
+    pub clock: bool,
+    /// What you type goes on the row below.
+    pub own_line: bool,
+    /// An empty row between one command and the next.
+    pub space: bool,
+}
+
+impl Default for Prompt {
+    fn default() -> Self {
+        Prompt {
+            style: PromptStyle::Own,
+            colors: PromptColors::Vivid,
+            user: true,
+            git: true,
+            clock: false,
+            own_line: false,
+            space: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Work {
+    /// Show what is left of an update or a download, and where.
+    pub card: bool,
+    pub effect: Effect,
+    pub at: WorkAt,
+    pub finish: Finish,
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        Work { card: false, effect: Effect::Water, at: WorkAt::Text, finish: Finish::Confetti }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Typing {
+    /// Show, dimmer, how the command could go on.
+    pub suggest: bool,
+    /// Also with the programs and the files in the folder.
+    pub files: bool,
+    /// How noticeable it is, from 0 to 1.
+    pub strength: f32,
+    pub mask: Mask,
+    pub mask_color: MaskColor,
+    /// A padlock in front.
+    pub lock: bool,
+}
+
+impl Default for Typing {
+    fn default() -> Self {
+        Typing {
+            suggest: false,
+            files: true,
+            strength: 0.45,
+            mask: Mask::None,
+            mask_color: MaskColor::Accent,
+            lock: true,
+        }
     }
 }
 
@@ -281,7 +483,13 @@ pub struct Config {
     pub commands: Commands,
     pub tabs: Tabs,
     pub dropdown: DropDown,
-    /// Solo los atajos que se cambiaron (vacío: sin atajo).
+    pub welcome: Welcome,
+    pub prompt: Prompt,
+    /// Updates and downloads.
+    pub work: Work,
+    /// Suggestions and passwords.
+    pub typing: Typing,
+    /// Only the shortcuts that were changed (empty: no shortcut).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, String>,
 }
@@ -295,13 +503,14 @@ impl Config {
         Self::dir().join("config.toml")
     }
 
-    /// Como viene la primera vez (y al restablecerla). No es lo mismo que `default`, que es lo que
-    /// vale una opción que falta en el archivo: ahí no se prende nada nuevo a nadie.
+    /// How it comes the first time (and when it is reset). Not the same as `default`, which is the
+    /// value of an option missing from the file: there, nothing new gets turned on for anyone.
     pub fn factory() -> Config {
         let mut c = Config::default();
-        c.look.bg_opacity = 0.94;
+        c.general.theme_mode = ThemeMode::Dark;
+        c.look.background = BgStyle::Solid;
+        c.look.scheme = Scheme::Mono;
         c.text.ligatures = true;
-        c.text.smooth_cursor = true;
         c.r#use.smart_copy = true;
         c.r#use.smooth_scroll = true;
         c.r#use.hide_mouse = true;
@@ -309,16 +518,21 @@ impl Config {
         (k.marks, k.toolbar, k.sticky, k.notify, k.remote_color) = (true, true, true, true, true);
         c.tabs.dim = true;
         c.dropdown.hide_on_blur = true;
+        c.welcome.style = Greeting::Classic;
+        c.prompt.style = PromptStyle::Ribbon;
+        (c.prompt.git, c.prompt.clock) = (false, true);
+        (c.work.card, c.work.effect, c.work.finish) = (true, Effect::Blocks, Finish::Check);
+        (c.typing.suggest, c.typing.mask) = (true, Mask::Dots);
         c
     }
 
-    /// La de fábrica, con el aspecto que tenga Dokyn si está: las dos se ven iguales de entrada.
+    /// The factory one, with Dokyn's look if it is present: both look the same from the start.
     pub fn first_time(dokyn: &Path) -> Config {
         let mut c = Config::factory();
         let Some(t) = std::fs::read_to_string(dokyn).ok().and_then(|s| s.parse::<toml::Table>().ok()) else {
             return c;
         };
-        // Cada valor por separado: uno que no se entiende no arruina los demás.
+        // Each value separately: one that is not understood does not ruin the others.
         fn take<T: serde::de::DeserializeOwned>(t: &toml::Table, group: &str, key: &str, to: &mut T) {
             if let Some(v) = t.get(group).and_then(|g| g.get(key)).and_then(|v| v.clone().try_into().ok()) {
                 *to = v;
@@ -339,20 +553,21 @@ impl Config {
         c
     }
 
-    /// Lee la configuración sin tocar el archivo (al cambiar por fuera).
+    /// Reads the configuration without touching the file (when it changes from outside).
     pub fn read(path: &Path) -> Result<Config, String> {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::factory()),
-            Err(e) => return Err(trf!("No se pudo leer {}: {}", path.display(), e)),
+            Err(e) => return Err(trf!("Could not read {}: {}", path.display(), e)),
         };
-        let mut c: Config = toml::from_str(&text).map_err(|e| trf!("Hay un error en {}: {}", path.display(), e))?;
+        let mut c: Config =
+            toml::from_str(&text).map_err(|e| trf!("There is an error in {}: {}", path.display(), e))?;
         c.sanitize();
         Ok(c)
     }
 
-    /// Lee la configuración al arrancar. Si el archivo está roto, lo aparta a `.bad` y usa los
-    /// valores de fábrica. El `bool` dice si ya existía.
+    /// Reads the configuration at startup. If the file is broken, moves it aside to `.bad` and uses
+    /// the factory values. The `bool` tells whether it already existed.
     pub fn load_from(path: &Path, dokyn: &Path) -> (Config, Option<String>, bool) {
         match std::fs::read_to_string(path) {
             Ok(text) => match toml::from_str::<Config>(&text) {
@@ -363,21 +578,41 @@ impl Config {
                 Err(e) => {
                     let bad = path.with_extension("toml.bad");
                     let _ = std::fs::rename(path, &bad);
-                    let msg = trf!("La configuración tenía un error y se apartó a {}: {}", bad.display(), e);
+                    let msg = trf!("The configuration had an error and was set aside as {}: {}", bad.display(), e);
                     (Config::factory(), Some(msg), true)
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::first_time(dokyn), None, false),
-            Err(e) => (Config::factory(), Some(trf!("No se pudo leer {}: {}", path.display(), e)), true),
+            Err(e) => (Config::factory(), Some(trf!("Could not read {}: {}", path.display(), e)), true),
         }
     }
 
     pub fn save_to(&self, path: &Path) -> Result<(), String> {
-        let text = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
-        xdg::write_atomic(path, text.as_bytes())
+        xdg::write_atomic(path, self.to_text()?.as_bytes())
     }
 
-    /// Lleva los números a rangos que el dibujo soporta.
+    /// The file. TOML stores numbers with more precision than they have here and they came out as
+    /// `0.3499999940395355`: they are written the way one would by hand.
+    fn to_text(&self) -> Result<String, String> {
+        let text = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let short = |line: &str| {
+            let (key, v) = line.split_once(" = ").filter(|(_, v)| v.contains('.'))?;
+            Some(format!("{key} = {:?}\n", v.parse::<f64>().ok()? as f32))
+        };
+        Ok(text.lines().map(|l| short(l).unwrap_or_else(|| format!("{l}\n"))).collect())
+    }
+
+    /// What can be shown live while a slider is dragged. What is lost when making it
+    /// smaller (the saved lines) and what forces the window to be removed and put back (the
+    /// size of the drop-down) wait until it is released.
+    pub fn while_dragging(&self, now: &Config) -> Config {
+        let mut c = self.clone();
+        c.r#use.history = now.r#use.history;
+        (c.dropdown.width, c.dropdown.height) = (now.dropdown.width, now.dropdown.height);
+        c
+    }
+
+    /// Brings the numbers into ranges the drawing supports.
     pub fn sanitize(&mut self) {
         fn fit(v: &mut f32, def: f32, min: f32, max: f32) {
             *v = if v.is_finite() { *v } else { def }.clamp(min, max);
@@ -390,10 +625,12 @@ impl Config {
         let t = &mut self.text;
         fit(&mut t.size, 12.0, 6.0, 48.0);
         fit(&mut t.line_height, 1.0, 0.8, 2.0);
+        fit(&mut t.cursor_width, 2.0, 1.0, 8.0);
         let u = &mut self.r#use;
         u.history = u.history.min(1_000_000);
         fit(&mut u.wheel_lines, 3.0, 1.0, 12.0);
         fit(&mut self.commands.notify_secs, 10.0, 3.0, 600.0);
+        fit(&mut self.typing.strength, 0.45, 0.2, 0.9);
         let d = &mut self.dropdown;
         fit(&mut d.width, 0.7, 0.3, 1.0);
         fit(&mut d.height, 0.5, 0.2, 1.0);
@@ -411,29 +648,126 @@ mod tests {
     }
 
     #[test]
-    fn ida_y_vuelta_y_parcial() {
+    fn round_trip_and_partial() {
         let mut c = Config::factory();
         c.text.font = "Hack".into();
         c.keys.insert("tab.new".into(), "ctrl+t".into());
         let back: Config = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
         assert_eq!(back, c);
-        // Lo que falta en un archivo viejo no prende nada.
+        // What is missing from an old file turns nothing on.
         let c: Config = toml::from_str("[text]\nsize = 20.0\n").unwrap();
         assert_eq!((c.text.size, c.text.ligatures, c.commands.sticky), (20.0, false, false));
     }
 
+    /// How it comes the first time: a file like this, whole, is the same as having none.
     #[test]
-    fn la_primera_vez_se_parece_a_dokyn() {
-        let d = dir("primera");
+    fn factory_settings() {
+        let text = r##"
+[general]
+language = "auto"
+theme_mode = "dark"
+accent_from_system = true
+accent = "#3d8bfd"
+window_buttons = "block"
+animations = true
+[look]
+background = "solid"
+bg_from_scheme = true
+bg_dark = "#1a1b21"
+bg_light = "#f6f6fa"
+bg_opacity = 1.0
+blur = true
+border_opacity = 0.35
+border_accent = false
+shadow = 0.6
+scheme = "mono"
+readable = false
+padding = 12.0
+[text]
+font = ""
+size = 12.0
+line_height = 1.0
+ligatures = true
+bold_bright = false
+cursor = "block"
+cursor_width = 2.0
+blink = false
+smooth_cursor = false
+cursor_accent = false
+[use]
+history = 10000
+scrollbar = "auto"
+wheel_lines = 3.0
+smooth_scroll = true
+copy_on_select = false
+smart_copy = true
+paste_warning = true
+bell = "mark"
+hide_mouse = true
+shell = ""
+[commands]
+integration = true
+marks = true
+toolbar = true
+sticky = true
+notify = true
+notify_secs = 10.0
+remote_color = true
+[tabs]
+open_in = "same"
+dim = true
+restore = false
+confirm = true
+[dropdown]
+edge = "top"
+width = 0.7
+height = 0.5
+hide_on_blur = true
+[welcome]
+style = "classic"
+logo = "system"
+on = "window"
+live = false
+[prompt]
+style = "ribbon"
+colors = "vivid"
+user = true
+git = false
+clock = true
+own_line = false
+space = false
+[work]
+card = true
+effect = "blocks"
+at = "text"
+finish = "check"
+[typing]
+suggest = true
+files = true
+strength = 0.45
+mask = "dots"
+mask_color = "accent"
+lock = true
+"##;
+        let c: Config = toml::from_str(text).unwrap();
+        assert_eq!(c, Config::factory());
+        // And no option is missing from the list above.
+        let keys = |t: &str| t.lines().filter(|l| l.contains(" = ")).count();
+        assert_eq!(keys(text), keys(&toml::to_string_pretty(&c).unwrap()));
+    }
+
+    #[test]
+    fn the_first_time_it_looks_like_dokyn() {
+        let d = dir("first");
         let p = d.join("dokyn.toml");
         let t = "[general]\naccent = \"#8e5cf6\"\naccent_from_system = false\nwindow_buttons = \"lights\"\n\
-                 theme_mode = \"cualquiera\"\n[look]\nbackground = \"acrylic\"\nborder_opacity = 0.2\n";
+                 theme_mode = \"whatever\"\n[look]\nbackground = \"acrylic\"\nborder_opacity = 0.2\n";
         std::fs::write(&p, t).unwrap();
         let c = Config::first_time(&p);
         assert_eq!((c.general.accent.to_hex().as_str(), c.general.accent_from_system), ("#8e5cf6", false));
         assert_eq!((c.general.window_buttons, c.look.background), (WindowButtons::Lights, BgStyle::Acrylic));
-        assert_eq!((c.general.theme_mode, c.look.border_opacity), (ThemeMode::Auto, 0.2));
-        // Un fondo que la terminal no tiene queda como viene.
+        assert_eq!((c.general.theme_mode, c.look.border_opacity), (Config::factory().general.theme_mode, 0.2));
+        // A background the terminal does not have stays at its default.
         std::fs::write(&p, "[look]\nbackground = \"shelf3d\"\n").unwrap();
         assert_eq!(Config::first_time(&p), Config::factory());
         assert_eq!(Config::first_time(&d.join("no")), Config::factory());
@@ -441,10 +775,10 @@ mod tests {
     }
 
     #[test]
-    fn archivo_roto_se_aparta_y_al_releer_no() {
-        let d = dir("roto");
+    fn broken_file_is_set_aside_but_not_on_reload() {
+        let d = dir("broken");
         let p = d.join("config.toml");
-        std::fs::write(&p, "esto no es = = toml").unwrap();
+        std::fs::write(&p, "this is not = = toml").unwrap();
         assert!(Config::read(&p).is_err() && p.exists());
         let (c, err, _) = Config::load_from(&p, &d.join("no"));
         assert!(c == Config::factory() && err.is_some() && p.with_extension("toml.bad").exists());
@@ -454,10 +788,48 @@ mod tests {
     }
 
     #[test]
-    fn numeros_absurdos() {
+    fn absurd_numbers() {
         let mut c = Config::default();
         (c.text.size, c.look.padding, c.r#use.history) = (f32::NAN, -5.0, u32::MAX);
         c.sanitize();
         assert_eq!((c.text.size, c.look.padding, c.r#use.history), (12.0, 4.0, 1_000_000));
+    }
+
+    /// A program can ask for another kind of cursor, but not undo the chosen look of its own kind.
+    #[test]
+    fn cursor_asked_by_a_program() {
+        use CursorStyle::*;
+        for &s in CursorStyle::ALL {
+            assert_eq!(s.asked(None), s);
+            assert_eq!(s.asked(Some(CursorShape::Bar)), Bar);
+            assert_eq!(s.asked(Some(CursorShape::Underline)), Underline);
+            let block = if matches!(s, Bar | Underline) { Block } else { s };
+            assert_eq!(s.asked(Some(CursorShape::Block)), block);
+        }
+    }
+
+    /// Numbers are saved the way they are written by hand, and read back the same.
+    #[test]
+    fn short_numbers() {
+        let mut c = Config::factory();
+        (c.look.border_opacity, c.text.size, c.dropdown.width) = (0.35, 12.5, 0.7);
+        (c.text.font, c.r#use.shell) = ("Font 1.5".into(), "a = 1.25".into());
+        let text = c.to_text().unwrap();
+        for l in ["border_opacity = 0.35", "size = 12.5", "width = 0.7", "shell = \"a = 1.25\"", "bg_opacity = 1.0"] {
+            assert!(text.lines().any(|x| x == l), "“{l}” is missing in:\n{text}");
+        }
+        assert_eq!(toml::from_str::<Config>(&text).unwrap(), c);
+    }
+
+    /// While the slider is held no lines are dropped and the drop-down is not removed: that, on
+    /// release.
+    #[test]
+    fn while_dragging() {
+        let now = Config::factory();
+        let mut c = now.clone();
+        (c.r#use.history, c.dropdown.width, c.dropdown.height, c.text.size) = (0, 0.4, 0.9, 20.0);
+        let mut want = now.clone();
+        want.text.size = 20.0;
+        assert_eq!(c.while_dragging(&now), want);
     }
 }

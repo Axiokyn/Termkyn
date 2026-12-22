@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/termkyn-vt", "crates/termkyn-core", "crates/termkyn", "crates/empaquetar"]
+members = ["crates/termkyn-vt", "crates/termkyn-core", "crates/termkyn", "crates/packager"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,18 +11,18 @@ rust-version = "1.95"
 [workspace.dependencies]
 termkyn-vt = { path = "crates/termkyn-vt" }
 termkyn-core = { path = "crates/termkyn-core" }
-# Dibujo, siempre con el procesador: así el ejecutable no necesita ninguna biblioteca del sistema.
+# Drawing, always on the CPU: that way the executable needs no system library.
 ab_glyph = "0.2.33"
 ab_glyph_rasterizer = "0.1"
 resvg = { version = "0.45.1", default-features = false }
 tiny-skia = "0.11.4"
-# Letra de la terminal: contornos con ajuste a la grilla, emojis a color y ligaduras.
+# Terminal font: grid-fitted outlines, color emoji and ligatures.
 skrifa = "0.49"
 harfrust = "0.15"
 unicode-width = "0.2.3"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8.23"
-# Wayland y X11, los dos en Rust puro (sin libwayland ni libxcb).
+# Wayland and X11, both in pure Rust (no libwayland, no libxcb).
 smithay-client-toolkit = { version = "0.20.0", default-features = false }
 wayland-client = "0.31"
 wayland-backend = "0.3"
@@ -30,10 +30,12 @@ wayland-protocols = { version = "0.32", features = ["client", "staging", "unstab
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.14.0", features = ["xkb", "shm", "render", "randr", "xinput", "cursor", "resource_manager", "sync", "shape"] }
-# Teclado: mapas XKB y teclas muertas sin libxkbcommon.
+# Keyboard: XKB maps and dead keys without libxkbcommon.
 kbvm = { version = "0.2", default-features = false, features = ["compose", "x11"] }
+# (Others already bring it in: only to restore signals for the programs inside.)
+libc = "0.2"
 rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "pipe", "process", "pty", "stdio", "termios", "time", "shm", "mm", "system"] }
-# Imágenes adentro de la terminal.
+# Images inside the terminal.
 png = "0.17.16"
 miniz_oxide = { version = "0.8.9", features = ["with-alloc"] }
 zune-jpeg = "0.5.15"
@@ -56,9 +58,13 @@ debug = "line-tables-only"
 opt-level = 3
 debug = false
 
-# El motor de la terminal, optimizado también al probar: hay pruebas con millones de bytes.
+# The terminal engine, optimized in tests too: some feed it millions of bytes.
 [profile.dev.package.termkyn-vt]
 opt-level = 2
+
+# The one that draws, a little: the tests paint whole windows.
+[profile.dev.package.termkyn-core]
+opt-level = 1
 
 [profile.release]
 opt-level = 3
@@ -67,8 +73,8 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Optimizado para probar a mano, sin LTO.
-[profile.diario]
+# Optimized for trying things by hand, without LTO.
+[profile.fast]
 inherits = "release"
 lto = false
 codegen-units = 16

@@ -1,4 +1,5 @@
-//! La ventana de ajustes sin pantalla: se recorre entera y se miran los dibujos.
+//! The settings window without a screen: it is walked through whole and the drawings are
+//! checked.
 
 use super::win::SettingsWin;
 use super::*;
@@ -23,6 +24,7 @@ impl Rig {
         let sys = SystemLook { dark, accent: None };
         let mut s = SettingsWin::new(cfg, sys, info(), Fonts::load());
         s.ui.thumbs.on = thumbs;
+        s.ui.thumbs.still = true;
         s.set_window(WindowState { active: true, ..WindowState::default() });
         s.resize(w, h, 1.0);
         let mut r = Rig { w: s, now: 5.0 };
@@ -38,7 +40,7 @@ impl Rig {
                 return;
             }
         }
-        panic!("no para de dibujar en {:?}", self.w.ui.page);
+        panic!("does not stop drawing in {:?}", self.w.ui.page);
     }
 
     fn click(&mut self, x: f32, y: f32) {
@@ -54,7 +56,7 @@ impl Rig {
         self.settle();
     }
 
-    /// La página entera, aunque no entre en la ventana.
+    /// The whole page, even if it does not fit in the window.
     fn whole(&mut self, page: Page) {
         self.w.ui.show_page(page);
         self.w.resize(self.w.ui.chrome.margin() * 2.0 + 940.0, 900.0, 1.0);
@@ -65,7 +67,7 @@ impl Rig {
     }
 
     fn save(&self, name: &str) {
-        if let (Ok(dir), Some(pm)) = (std::env::var("TERMKYN_CAPTURAS"), self.w.pixmap()) {
+        if let (Ok(dir), Some(pm)) = (std::env::var("TERMKYN_SHOTS"), self.w.pixmap()) {
             pm.save_png(format!("{dir}/{name}.png")).unwrap();
         }
     }
@@ -76,20 +78,23 @@ fn all_on() -> Config {
     c.general.accent_from_system = false;
     c.look.bg_from_scheme = false;
     c.commands.notify = true;
+    (c.text.cursor, c.text.cursor_width) = (crate::config::CursorStyle::Bar, 3.0);
+    // With this in view all the rows are there, and no slider starts at the end of its track.
+    (c.look.bg_opacity, c.welcome.style, c.prompt.git) = (0.94, crate::config::Greeting::Cards, true);
     c
 }
 
-/// Todas las páginas, enteras: no queda texto cortado ni una fila pisando a otra.
+/// All the pages, whole: no text is cut off and no row overlaps another.
 #[test]
-fn paginas_enteras() {
-    for (mode, name) in [(ThemeMode::Dark, "oscuro"), (ThemeMode::Light, "claro")] {
+fn whole_pages() {
+    for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
         let mut c = all_on();
         c.general.theme_mode = mode;
         let mut r = Rig::new(c, 980.0, 900.0, true);
         for &p in Page::ALL {
             r.whole(p);
-            r.save(&format!("ajustes-{name}-{p:?}"));
-            assert!(r.w.ui.content_height() > 200.0, "{p:?} está vacía");
+            r.save(&format!("settings-{name}-{p:?}"));
+            assert!(r.w.ui.content_height() > 200.0, "{p:?} is empty");
         }
     }
 }
@@ -100,9 +105,9 @@ fn differ(a: &Pixmap, b: &Pixmap) -> f32 {
     d as f32 / (a.width() * a.height()) as f32
 }
 
-/// Las tarjetas de una misma opción se distinguen, y cada opción de una página tiene su dibujo.
+/// The cards of one option can be told apart, and each option on a page has its own drawing.
 #[test]
-fn dibujos_distintos() {
+fn drawings_differ() {
     let mut r = Rig::new(all_on(), 980.0, 900.0, true);
     let mut bad = Vec::new();
     for &p in Page::ALL {
@@ -121,20 +126,21 @@ fn dibujos_distintos() {
                     continue;
                 }
                 let d = differ(a, b);
-                // Entre tarjetas alcanza con un detalle (el cursor); entre opciones, más.
+                // Between cards a detail is enough (the cursor); between options, more.
                 let min = if la == lb { 0.004 } else { 0.02 };
                 if d < min {
-                    bad.push(format!("{p:?}: «{la}» {oa} y «{lb}» {ob} ({:.2} %)", d * 100.0));
+                    bad.push(format!("{p:?}: “{la}” {oa} and “{lb}” {ob} ({:.2} %)", d * 100.0));
                 }
             }
         }
     }
-    assert!(bad.is_empty(), "casi iguales:\n{}", bad.join("\n"));
+    assert!(bad.is_empty(), "nearly the same:\n{}", bad.join("\n"));
 }
 
-/// Con el mouse y con el teclado se llega a todo, y lo que cambia sale como pedido.
+/// Everything can be reached with the mouse and with the keyboard, and what changes goes out as
+/// a request.
 #[test]
-fn mouse_y_teclado() {
+fn mouse_and_keyboard() {
     let mut r = Rig::new(Config::factory(), 980.0, 800.0, false);
     for (i, &p) in Page::ALL.iter().enumerate() {
         let m = r.w.ui.chrome.margin();
@@ -148,14 +154,14 @@ fn mouse_y_teclado() {
             r.key(K::Tab, Mods::default(), "");
             if r.w.ui.focused_rect().is_some() {
                 let f = r.w.ui.focused_rect().unwrap();
-                assert!(f.y >= 0.0 && f.bottom() <= 848.0, "{p:?}: el foco quedó fuera de la vista: {f:?}");
+                assert!(f.y >= 0.0 && f.bottom() <= 848.0, "{p:?}: the focus was left out of sight: {f:?}");
             }
         }
         assert!(r.w.ui.rows() > 0, "{p:?}");
         r.w.ui.focus = Focus::None;
     }
     r.w.take();
-    // Una opción con la flecha.
+    // An option with the arrow.
     r.w.ui.show_page(Page::Look);
     r.settle();
     r.key(K::Tab, Mods::default(), "");
@@ -163,14 +169,14 @@ fn mouse_y_teclado() {
     r.key(K::Right, Mods::default(), "");
     assert_eq!(r.w.cfg.general.language, Language::Es);
     assert!(r.w.take().iter().any(|c| matches!(c, Cmd::Config(c) if c.general.language == Language::Es)));
-    // Escape cierra.
+    // Escape closes.
     r.key(K::Escape, Mods::default(), "");
     assert!(r.w.take().contains(&Cmd::Close));
 }
 
-/// Cambiar un atajo, sacárselo a otro, quitarlo y arrepentirse.
+/// Changing a shortcut, taking it from another, removing it and changing your mind.
 #[test]
-fn atajos() {
+fn shortcuts() {
     let mut r = Rig::new(Config::factory(), 980.0, 800.0, false);
     r.w.ui.show_page(Page::Keys);
     r.settle();
@@ -179,22 +185,22 @@ fn atajos() {
         r.w.ui.keys_ui.waiting = Some(a);
         r.settle();
     };
-    // Una letra sola no se puede.
+    // A letter on its own is not allowed.
     wait(&mut r, Action::NewTab);
     r.key(K::Char('x'), Mods::default(), "x");
     assert!(r.w.ui.keys_ui.waiting.is_some() && r.w.ui.keys_ui.note.is_some());
-    // El de otra acción se lo queda la nueva.
+    // The new action takes over the one that belonged to another.
     r.key(K::Char('n'), ctrl, "");
     let m = Keymap::new(&r.w.cfg);
     assert_eq!(m.of(Action::NewTab), Combo::parse("ctrl+shift+n"));
     assert_eq!(m.of(Action::NewWindow), None);
     assert!(r.w.ui.keys_ui.waiting.is_none() && r.w.ui.keys_ui.note.is_some());
-    r.save("ajustes-atajo-cambiado");
-    // Otra vez el de fábrica: no queda escrito.
+    r.save("settings-shortcut-changed");
+    // The factory one again: it is not written down.
     wait(&mut r, Action::NewTab);
     r.key(K::Char('t'), ctrl, "");
     assert!(!r.w.cfg.keys.contains_key("tab.new"));
-    // Quitarlo, y arrepentirse.
+    // Remove it, and change your mind.
     wait(&mut r, Action::Find);
     r.key(K::Backspace, Mods::default(), "");
     assert_eq!(Keymap::new(&r.w.cfg).of(Action::Find), None);
@@ -203,9 +209,9 @@ fn atajos() {
     assert!(Keymap::new(&r.w.cfg).of(Action::Paste).is_some() && r.w.ui.keys_ui.waiting.is_none());
 }
 
-/// En todos los idiomas, ancha y en lo mínimo: nada cortado, pisado ni sin traducir.
+/// In every language, wide and at the minimum: nothing cut off, overlapping or untranslated.
 #[test]
-fn todo_entra_en_todos_los_idiomas() {
+fn everything_fits_in_every_language() {
     crate::i18n::tests::each_language(|c| {
         for w in [980.0, win::MIN.0] {
             let mut r = Rig::new(all_on(), w + 48.0, 3200.0, false);
@@ -216,16 +222,353 @@ fn todo_entra_en_todos_los_idiomas() {
                     c.frame(&format!("{p:?}, {w}"), || r.settle());
                 }
             }
-            // Lo que se dice al cambiar un atajo, y el botón que pregunta.
+            // What is said when changing a shortcut, and the button that asks.
             r.w.ui.show_page(Page::Keys);
             r.w.ui.keys_ui.waiting = Some(Action::NewTab);
             let shift = Mods { ctrl: true, shift: true, ..Mods::default() };
-            c.frame("esperando", || r.settle());
-            c.frame("para escribir", || r.key(K::Char('x'), Mods::default(), "x"));
-            c.frame("era de otra", || r.key(K::Char('f'), shift, ""));
+            c.frame("waiting", || r.settle());
+            c.frame("to type", || r.key(K::Char('x'), Mods::default(), "x"));
+            c.frame("it belonged to another", || r.key(K::Char('f'), shift, ""));
             r.w.ui.show_page(Page::About);
             r.w.ui.sure = true;
-            c.frame("seguro", || r.settle());
+            c.frame("sure", || r.settle());
         }
+    });
+}
+
+/// The bar on the right is grabbed with the mouse: the page follows it in the same frame,
+/// reaches the end even if the pointer drifts to the side, and touches no option along the way.
+#[test]
+fn the_bar_can_be_dragged() {
+    let mut r = Rig::new(Config::factory(), 980.0, 560.0, false);
+    let mut dragged = 0;
+    for &p in Page::ALL {
+        r.w.ui.show_page(p);
+        r.w.ui.again = true;
+        r.settle();
+        let win = r.w.ui.chrome.window(980.0, 560.0);
+        let (x, top, bottom) = (win.right() - 15.0, win.y + chrome::TOP_H + 8.0, win.bottom() - PANEL_GAP - 8.0);
+        let max = r.w.ui.content_height() - (bottom - top) - 16.0;
+        if max < 40.0 {
+            continue;
+        }
+        dragged += 1;
+        let step = |r: &mut Rig, x: f32, y: f32| {
+            r.w.motion(x, y, r.now);
+            r.now += 1.0 / 60.0;
+            r.w.render(r.now);
+            r.w.ui.shown
+        };
+        r.w.motion(x, top + 10.0, r.now);
+        r.w.press(Button::Left, x, top + 10.0, r.now);
+        assert_eq!(step(&mut r, x, top + 10.0), 0.0, "{p:?}: grabbing it does not move it");
+        assert!(step(&mut r, x, top + 60.0) > 5.0, "{p:?}: did not move");
+        let end = step(&mut r, x - 300.0, bottom + 200.0);
+        assert!((end - max).abs() < 1.0, "{p:?}: did not reach the end ({end} of {max})");
+        r.w.release(Button::Left, x - 300.0, bottom + 200.0, r.now);
+        r.settle();
+        assert!((r.w.ui.shown - max).abs() < 1.0, "{p:?}: moved on release");
+        // Once released it no longer moves it, and a click far from the thumb brings it over.
+        assert!((step(&mut r, x, top + 2.0) - max).abs() < 1.0, "{p:?}");
+        r.click(x, top + 2.0);
+        assert_eq!(r.w.ui.shown, 0.0, "{p:?}: did not go back up");
+        // The last stretch and the release can land in the same frame.
+        r.w.motion(x, top + 10.0, r.now);
+        r.w.press(Button::Left, x, top + 10.0, r.now);
+        step(&mut r, x, top + 12.0);
+        r.w.motion(x, bottom + 200.0, r.now);
+        r.w.release(Button::Left, x, bottom + 200.0, r.now);
+        r.w.motion(x, top, r.now);
+        r.settle();
+        assert!((r.w.ui.shown - max).abs() < 1.0, "{p:?}: fell short on release");
+        assert!(r.w.take().is_empty() && r.w.cfg == Config::factory(), "{p:?}: touched something");
+    }
+    assert!(dragged >= 5, "few pages with a bar: {dragged}");
+}
+
+/// The option sliders too: they follow the pointer, even if it leaves the row, and what
+/// remains is what gets saved.
+#[test]
+fn sliders_can_be_dragged() {
+    let mut r = Rig::new(all_on(), 980.0, 2400.0, false);
+    let mut n = 0;
+    for &p in Page::ALL {
+        r.w.ui.show_page(p);
+        r.w.ui.again = true;
+        r.settle();
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let all = ui::take_controls();
+        for c in all.into_iter().filter(|c| c.kind == "slider") {
+            n += 1;
+            let before = r.w.cfg.clone();
+            let y = c.rect.cy();
+            r.w.take();
+            r.w.motion(c.rect.x + 2.0, y, r.now);
+            r.w.press(Button::Left, c.rect.x + 2.0, y, r.now);
+            let mut seen = Vec::new();
+            for i in 1..=6 {
+                r.w.motion(c.rect.x + c.rect.w * i as f32 / 6.0, y + 60.0, r.now);
+                r.now += 1.0 / 60.0;
+                r.w.render(r.now);
+                seen.push(toml::to_string(&r.w.cfg).unwrap());
+            }
+            r.w.release(Button::Left, c.rect.right(), y + 60.0, r.now);
+            r.settle();
+            seen.dedup();
+            assert!(seen.len() >= 4, "{}: followed the pointer {} times", c.name, seen.len());
+            assert_ne!(r.w.cfg, before, "{}", c.name);
+            let last = r.w.take().into_iter().rev().find_map(|c| match c {
+                Cmd::Config(c) => Some(*c),
+                _ => None,
+            });
+            assert_eq!(last.as_ref(), Some(&r.w.cfg), "{}: the last value was not sent to be saved", c.name);
+        }
+    }
+    assert!(n >= 10, "few sliders: {n}");
+}
+
+/// On release, what counts is where it was released. A mouse sends several events per frame:
+/// whatever comes after the release (moving on, leaving the window) neither moves the slider
+/// nor loses the click.
+#[test]
+fn release_counts_where_it_happened() {
+    let sys = SystemLook { dark: true, accent: None };
+    let mut r = Rig::new(all_on(), 980.0, 2400.0, false);
+    let mut n = 0;
+    for &p in Page::ALL {
+        r.w.ui.show_page(p);
+        r.w.ui.again = true;
+        r.settle();
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let all = ui::take_controls();
+        let base = r.w.cfg.clone();
+        for c in all.into_iter().filter(|c| c.kind == "slider" || c.kind == "toggle") {
+            n += 1;
+            let slides = c.kind == "slider";
+            let (y, from) = (c.rect.cy(), c.rect.x + c.rect.w * 0.3);
+            let to = c.rect.x + c.rect.w * if slides { 0.8 } else { 0.5 };
+            let mut got = Vec::new();
+            for after in 0..3 {
+                r.w.set_config(base.clone(), sys.clone());
+                r.settle();
+                r.w.motion(from, y, r.now);
+                r.w.press(Button::Left, from, y, r.now);
+                r.now += 1.0 / 60.0;
+                r.w.render(r.now);
+                // From here on, everything in the same frame.
+                r.w.motion(to, y, r.now);
+                r.w.release(Button::Left, to, y, r.now);
+                match after {
+                    0 => {}
+                    1 => r.w.motion(c.rect.x - 300.0, y + 200.0, r.now),
+                    _ => r.w.leave(r.now),
+                }
+                r.settle();
+                got.push(r.w.cfg.clone());
+            }
+            assert_ne!(got[0], base, "{}: did not change", c.name);
+            assert_eq!(got[1], got[0], "{}: followed the pointer after release", c.name);
+            assert_eq!(got[2], got[0], "{}: was lost on leaving the window", c.name);
+        }
+        r.w.set_config(base, sys.clone());
+    }
+    assert!(n >= 25, "few controls: {n}");
+}
+
+/// Each option and each toggle on each page, with the mouse: it changes a single thing, goes
+/// out to be saved, and when read back from the file it is the same.
+#[test]
+fn every_option_can_be_clicked_and_is_saved() {
+    let base = all_on();
+    let mut r = Rig::new(base.clone(), 980.0, 2600.0, false);
+    let mut got: Vec<Config> = Vec::new();
+    for &p in Page::ALL {
+        r.w.ui.show_page(p);
+        r.w.ui.again = true;
+        r.settle();
+        ui::record_controls();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        let all = ui::take_controls();
+        for c in all.iter().filter(|c| ["option", "toggle"].contains(&c.kind) && !c.current) {
+            r.w.cfg = base.clone();
+            r.w.ui.show_page(p);
+            r.w.ui.again = true;
+            r.settle();
+            r.w.take();
+            r.click(c.rect.cx(), c.rect.cy());
+            let sent = r.w.take().into_iter().rev().find_map(|c| match c {
+                Cmd::Config(c) => Some(*c),
+                _ => None,
+            });
+            let sent = sent.unwrap_or_else(|| panic!("{p:?}: “{}” did nothing", c.name));
+            assert_ne!(sent, base, "{p:?}: “{}”", c.name);
+            let read: Config = toml::from_str(&toml::to_string(&sent).unwrap()).unwrap();
+            assert_eq!(read, sent, "{p:?}: “{}” is not saved the same", c.name);
+            assert!(!got.contains(&sent), "{p:?}: “{}” does the same as another", c.name);
+            got.push(sent);
+        }
+    }
+    // Of the pages with the most to choose from, none is missing.
+    let d = &base;
+    let count = |f: &dyn Fn(&Config) -> bool| got.iter().filter(|c| f(c)).count();
+    assert_eq!(count(&|c| c.text.cursor != d.text.cursor), crate::config::CursorStyle::ALL.len() - 1);
+    assert_eq!(count(&|c| c.welcome.style != d.welcome.style), Greeting::ALL.len() - 1);
+    assert_eq!(count(&|c| c.welcome.logo != d.welcome.logo), Logo::ALL.len() - 1);
+    assert_eq!(count(&|c| c.prompt.style != d.prompt.style), PromptStyle::ALL.len() - 1);
+    assert_eq!(count(&|c| c.prompt.colors != d.prompt.colors), PromptColors::ALL.len() - 1);
+    assert_eq!(count(&|c| c.work.effect != d.work.effect), Effect::ALL.len() - 1);
+    assert_eq!(count(&|c| c.work.at != d.work.at), WorkAt::ALL.len() - 1);
+    assert_eq!(count(&|c| c.work.finish != d.work.finish), Finish::ALL.len() - 1);
+    assert!(got.len() > 100, "few options: {}", got.len());
+}
+
+/// The large preview moves on entering and when something changes, and then stays still.
+#[test]
+fn the_big_preview_moves_and_stops() {
+    let mut r = Rig::new(all_on(), 980.0, 900.0, true);
+    r.w.ui.thumbs.still = false;
+    r.w.ui.show_page(Page::Work);
+    r.w.ui.again = true;
+    let mut frames = Vec::new();
+    // Few frames, but spread over the whole show.
+    for _ in 0..14 {
+        r.now += 0.7;
+        r.w.render(r.now);
+        frames.push(r.w.pixmap().unwrap().clone());
+    }
+    let moved: Vec<bool> = frames.windows(2).map(|f| differ(&f[0], &f[1]) > 0.0).collect();
+    assert!(moved[..9].iter().all(|m| *m), "did not move: {moved:?}");
+    // The small drawings get made in the meantime: once they are there, nothing is left running.
+    r.settle();
+    let was = r.w.pixmap().unwrap().clone();
+    r.now += 1.0;
+    r.w.render(r.now);
+    assert_eq!(differ(&was, r.w.pixmap().unwrap()), 0.0, "did not stop");
+    assert!(r.w.next(r.now).is_none(), "keeps asking for frames");
+    r.w.cfg.work.effect = Effect::Rocket;
+    r.w.ui.again = true;
+    r.now += 0.1;
+    r.w.render(r.now);
+    assert!(r.w.next(r.now).is_some(), "a change sets it going again");
+}
+
+/// Clicking a shortcut shows right away that it is waiting for the keys, without moving the
+/// mouse.
+#[test]
+fn the_shortcut_shows_waiting() {
+    let mut r = Rig::new(Config::factory(), 980.0, 700.0, false);
+    r.w.ui.show_page(Page::Keys);
+    r.w.ui.again = true;
+    r.settle();
+    ui::record_controls();
+    r.w.ui.again = true;
+    r.w.render(r.now);
+    let b = ui::take_controls().into_iter().find(|c| c.kind == "shortcut").unwrap().rect;
+    r.click(b.cx(), b.cy());
+    assert!(r.w.ui.keys_ui.waiting.is_some());
+    let got = r.w.pixmap().unwrap().data().to_vec();
+    r.w.ui.again = true;
+    r.w.render(r.now);
+    assert!(got == r.w.pixmap().unwrap().data(), "it was left drawn as before the click");
+}
+
+/// The settings, poked at random: nothing blows up, drawing always stops, what is still does
+/// not change when redrawn, and whatever ends up chosen can be saved and read back the same.
+#[test]
+fn a_monkey_in_the_settings() {
+    use crate::app::monkey::{Dice, Hands, differ, keep, seeds, told};
+    seeds(0..6, |seed, steps| {
+        let mut d = Dice::new(seed + 1000);
+        let mut cfg = if d.one_in(2) { all_on() } else { Config::factory() };
+        cfg.general.theme_mode = d.of(&[ThemeMode::Light, ThemeMode::Dark]);
+        cfg.general.animations = !d.one_in(3);
+        let mut size = (980.0, 700.0);
+        let mut r = Rig::new(cfg, size.0, size.1, seed % 4 == 0);
+        let mut h = Hands::default();
+        let file = std::env::temp_dir().join(format!("termkyn-monkey-{}-{seed}.toml", std::process::id()));
+        let none = file.with_extension("no");
+        let mut saved = r.w.cfg.clone();
+        for i in 0..steps {
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ui::record_controls();
+                r.w.ui.again = true;
+                r.w.render(r.now);
+                let spots: Vec<_> = ui::take_controls()
+                    .into_iter()
+                    .map(|c| (c.rect.x + c.rect.w * d.unit(), c.rect.y + c.rect.h * d.unit()))
+                    .collect();
+                h.screen.show(&mut r.w);
+                match d.below(16) {
+                    0 => {
+                        size = (640.0 + d.unit() * 500.0, 420.0 + d.unit() * 400.0);
+                        let s = d.of(&[1.0, 1.25, 2.0]);
+                        h.note(format!("size {size:?} at {s}"));
+                        r.w.resize(size.0, size.1, s);
+                    }
+                    1 => {
+                        let p = d.of(Page::ALL);
+                        h.note(format!("section {}", p.label()));
+                        r.w.ui.show_page(p);
+                        r.w.ui.again = true;
+                    }
+                    2..=7 if !spots.is_empty() => {
+                        // Straight to a control: a click, or it gets dragged.
+                        let (x, y) = d.of(&spots);
+                        let far = (x + (d.unit() - 0.5) * 300.0, y + (d.unit() - 0.5) * 60.0);
+                        let to = if d.one_in(2) { (x, y) } else { far };
+                        h.note(format!("click at {:?}, release at {to:?}", (x, y)));
+                        r.w.motion(x, y, r.now);
+                        r.w.press(Button::Left, x, y, r.now);
+                        if d.one_in(2) {
+                            r.w.render(r.now);
+                        }
+                        r.w.motion(to.0, to.1, r.now);
+                        r.w.release(Button::Left, to.0, to.1, r.now);
+                        h.at = to;
+                    }
+                    _ => h.act(&mut r.w, &mut d, size, &spots, r.now),
+                }
+                // Sometimes everything lands in the same frame.
+                if d.one_in(4) {
+                    return;
+                }
+                if d.one_in(3) {
+                    r.now += 0.01;
+                    r.w.render(r.now);
+                    h.screen.show(&mut r.w);
+                } else {
+                    r.settle();
+                    h.screen.show(&mut r.w);
+                    let got = r.w.pixmap().unwrap().data().to_vec();
+                    r.w.ui.again = true;
+                    r.w.render(r.now);
+                    let want = r.w.pixmap().unwrap();
+                    if let Some(e) = differ(&got, want.data(), want.width() as usize) {
+                        keep(want, &got);
+                        panic!("still, it is not the same: {e}");
+                    }
+                    h.screen.show(&mut r.w);
+                }
+                if r.w.cfg != saved {
+                    saved = r.w.cfg.clone();
+                    saved.save_to(&file).unwrap();
+                    let (back, error, _) = Config::load_from(&file, &none);
+                    assert!(
+                        error.is_none() && back == saved,
+                        "does not read back the same: {error:?}\n{back:?}\n{saved:?}"
+                    );
+                }
+            }));
+            if let Err(e) = ok {
+                return Err(told(&*e, i, &h.log));
+            }
+        }
+        std::fs::remove_file(&file).ok();
+        Ok(())
     });
 }

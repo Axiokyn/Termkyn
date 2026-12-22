@@ -1,11 +1,18 @@
-//! Una ventana de la terminal: pestañas, paneles y lo que flota encima. No sabe nada de Wayland ni
-//! de X11: recibe lo que pasa, dibuja en una imagen y pide lo demás con `Cmd`.
+//! A terminal window: tabs, panes and what floats on top. It knows nothing about Wayland or
+//! X11: it receives what happens, draws into an image and asks for the rest with `Cmd`.
 
 pub mod demo;
 mod draw;
+mod ghost;
+mod greet;
 mod input;
+pub(crate) mod live;
+#[cfg(test)]
+pub(crate) mod monkey;
+pub(crate) mod secret;
 #[cfg(test)]
 pub mod tests;
+pub(crate) mod work;
 
 use crate::actions::{Action, Keymap};
 use crate::chrome::{self, ButtonStyle, Chrome, ResizeEdge};
@@ -13,11 +20,13 @@ use crate::config::{Bell, Config, OpenWith};
 use crate::field::Field;
 use crate::geom::Rect;
 use crate::gfx::Res;
+use crate::hints::{Book, Folder, Shelf};
 use crate::i18n::tr;
 use crate::layout::{Dir, Divider, Node, PaneId, neighbor};
 use crate::menu::{Entry, Menu, Pick};
 use crate::palette::{Choice, CommandPalette, Item};
-use crate::pane::{Pane, Proc};
+use crate::pane::{Hello, Pane, Proc};
+use crate::sysinfo::{Facts, Vitals};
 use crate::termfont::{TermFont, Wake};
 use crate::text::Fonts;
 use crate::theme::{self, Palette, SystemLook};
@@ -27,16 +36,17 @@ use crate::view::{Area, Tones};
 use crate::xdg;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use termkyn_vt::Term;
 use termkyn_vt::select::Selection;
 use termkyn_vt::term::{Decoders, Event, Progress};
 use tiny_skia::Pixmap;
 
-/// Lo que la ventana le pide al programa.
+/// What the window asks of the program.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
-    /// Abrir un intérprete (o `argv`) para ese panel.
+    /// Open a shell (or `argv`) for that pane.
     Spawn {
         pane: PaneId,
         cwd: String,
@@ -50,7 +60,7 @@ pub enum Cmd {
         text: String,
         primary: bool,
     },
-    /// Traer lo copiado; llega después con `App::paste`.
+    /// Fetch what was copied; it arrives later through `App::paste`.
     Ask {
         primary: bool,
     },
@@ -70,15 +80,21 @@ pub enum Cmd {
     Close,
     Move,
     Resizing(ResizeEdge),
-    /// La última carpeta y las pestañas abiertas cambiaron (para volver a abrirlas).
+    /// Check how much of the machine is in use; it arrives through `App::set_vitals`.
+    Vitals,
+    /// Read what was already used and which programs exist; it arrives through `App::set_shelf`.
+    Shelf,
+    /// Read what is in that folder; it arrives through `App::set_folder`.
+    List(String),
+    /// The last folder and the open tabs changed (to open them again).
     Session,
-    // De la ventana de ajustes.
+    // From the settings window.
     Config(Box<Config>),
-    /// Mostrar o esconder la desplegable.
+    /// Show or hide the drop-down.
     DropDown,
     Install,
     Uninstall,
-    /// Que sea la terminal que abre el escritorio.
+    /// Make it the terminal the desktop opens.
     MainTerminal,
 }
 
@@ -91,14 +107,14 @@ pub struct Size {
 }
 
 impl Size {
-    /// El de tantas columnas y filas, con celdas de ese tamaño.
+    /// The one for that many columns and rows, with cells of that size.
     pub fn of((cols, rows): (usize, usize), (cw, ch): (usize, usize)) -> Size {
         let n = |v: usize| v.min(65535) as u16;
         Size { cols: n(cols), rows: n(rows), w: n(cols * cw), h: n(rows * ch) }
     }
 }
 
-/// La forma del puntero.
+/// The shape of the pointer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Pointer {
     #[default]
@@ -128,30 +144,30 @@ pub struct Tab {
     pub id: u64,
     pub root: Node,
     pub focus: PaneId,
-    /// El panel con foco ocupa todo.
+    /// The focused pane takes up everything.
     pub zoomed: bool,
-    /// Se escribe en todos a la vez.
+    /// Typing goes to all of them at once.
     pub all: bool,
     pub name: Option<String>,
-    /// Dónde se dibuja (para que se deslice al cambiar de lugar).
+    /// Where it is drawn (so that it slides when it changes place).
     x: f32,
     w: f32,
 }
 
-/// Lo que se abre encima de todo y toma el teclado.
+/// What opens on top of everything and takes the keyboard.
 enum Modal {
     Menu(Menu),
     Palette(Box<CommandPalette>),
     Ask(Dialog),
-    /// Letras sobre cada enlace a la vista.
+    /// Letters over each link in view.
     Links(Vec<(String, termkyn_vt::select::Link)>, String),
 }
 
-/// Una pregunta con dos botones.
+/// A question with two buttons.
 struct Dialog {
     title: String,
     text: Vec<String>,
-    /// Lo que se va a pegar, o dónde escribir un nombre.
+    /// What is going to be pasted, or where to type a name.
     sample: Option<String>,
     field: Option<Field>,
     yes: String,
@@ -171,11 +187,11 @@ enum Then {
     Rename(u64),
 }
 
-/// La búsqueda en el panel.
+/// The search in the pane.
 struct Find {
     pane: PaneId,
     field: Field,
-    /// Cuándo se buscó por última vez y con qué contenido.
+    /// When it was last searched and with what content.
     at: f64,
     stale: bool,
 }
@@ -187,13 +203,13 @@ struct Toast {
 }
 
 impl Toast {
-    /// Cuánto se queda: lo que lleva leerlo.
+    /// How long it stays: as long as it takes to read.
     fn stay(&self) -> f64 {
         (0.9 + 0.055 * self.text.chars().count() as f64).clamp(1.5, 7.0)
     }
 }
 
-/// Qué se está arrastrando.
+/// What is being dragged.
 #[derive(Clone, Debug, PartialEq)]
 enum Drag {
     Select(PaneId),
@@ -204,9 +220,9 @@ enum Drag {
         grab: f32,
         moved: bool,
     },
-    /// El programa recibe el mouse.
+    /// The program receives the mouse.
     App(PaneId),
-    /// La barra de arriba: a la primera que se corre, se mueve la ventana.
+    /// The top bar: as soon as the pointer moves, the window is moved.
     Window,
     Modal,
 }
@@ -216,16 +232,16 @@ pub struct App {
     pub sys: SystemLook,
     pub keys: Keymap,
     pal: Palette,
-    /// Los de los botones de la ventana y los menús.
+    /// The resources for the window buttons and the menus.
     res: Res,
     font: TermFont,
-    /// Cuánto se agrandó la letra en esta ventana.
+    /// How much the font was enlarged in this window.
     pub zoom: f32,
     wake: Option<Wake>,
     pub decoders: Option<Decoders>,
     pub chrome: Chrome,
     pub fullscreen: bool,
-    /// Es el desplegable: sin botones de ventana ni bordes para estirar.
+    /// It is the drop-down: no window buttons and no edges to resize.
     pub dropdown: bool,
     size: (f32, f32),
     pub scale: f32,
@@ -244,41 +260,59 @@ pub struct App {
     clicks: (f64, f32, f32, u32),
     pub pointer: Pointer,
     hidden_pointer: bool,
-    /// El comando bajo el puntero.
+    /// The command under the pointer.
     hover_command: Option<(PaneId, u32)>,
     wheel: f32,
     tab_scroll: f32,
     preedit: String,
     cmds: Vec<Cmd>,
     damage: Vec<Area>,
-    /// Qué hay que volver a hacer.
+    /// What has to be redone.
     dirty: draw::Dirty,
     last: f64,
     now: f64,
     blink_on: bool,
+    /// The color of the line that tells where you are, as it was drawn.
+    warned: Option<crate::color::Rgba>,
     typing: bool,
+    /// Something that floats was drawn halfway through its animation.
+    moving: bool,
     title: String,
+    /// The names of the tabs, as they were drawn.
+    names: Vec<String>,
     home: PathBuf,
-    /// Dónde se dibujó cada cosa que flota.
+    /// Where each floating thing was drawn.
     over: Vec<Rect>,
     buttons: Vec<(Rect, input::Spot)>,
     hover_spot: Option<input::Spot>,
     hover_since: f64,
-    /// Ya se hizo clic: el cartelito con el nombre no vuelve hasta salir del botón.
+    /// Already clicked: the tooltip with the name does not come back until the pointer leaves the
+    /// button.
     tip_done: bool,
-    /// La barra de desplazamiento bajo el puntero.
+    /// The scrollbar under the pointer.
     hover_bar: Option<PaneId>,
     pressed: Option<input::Spot>,
     pressed_link: Option<termkyn_vt::select::Link>,
-    /// El botón del mouse que está apretado, y la última celda que se le dijo al programa.
+    /// The mouse button that is pressed, and the last cell reported to the program.
     held: Option<termkyn_vt::keys::Button>,
     last_cell: Option<(PaneId, (usize, usize))>,
-    /// Donde van las pestañas.
+    /// Where the tabs go.
     strip: Rect,
-    /// ¿Hay lugar para el «+»?
+    /// Is there room for the “+”?
     roomy: bool,
-    /// Los comandos ya usados, del más nuevo al más viejo.
+    /// The commands already used, from newest to oldest.
     pub used: Vec<String>,
+    /// What is known for suggesting, and what is being suggested.
+    book: Book,
+    ghost: Option<ghost::Ghost>,
+    asked: ghost::Asked,
+    /// What is known about the machine, for the welcome.
+    facts: Option<Arc<Facts>>,
+    vitals: Option<Vitals>,
+    /// There was already one in this window.
+    greeted: bool,
+    /// The hour on the clock, if it is not the real one (tests and previews).
+    hour: Option<u32>,
 }
 
 fn next_id() -> u64 {
@@ -328,8 +362,11 @@ impl App {
             last: 0.0,
             now: 0.0,
             blink_on: true,
+            warned: None,
             typing: true,
             title: String::new(),
+            names: Vec::new(),
+            moving: false,
             home: xdg::home(),
             over: Vec::new(),
             buttons: Vec::new(),
@@ -344,6 +381,13 @@ impl App {
             strip: Rect::default(),
             roomy: true,
             used: Vec::new(),
+            book: Book::default(),
+            ghost: None,
+            asked: ghost::Asked::default(),
+            facts: None,
+            vitals: None,
+            greeted: false,
+            hour: None,
             cfg,
             sys,
         };
@@ -351,12 +395,15 @@ impl App {
         a
     }
 
-    /// Lo que se pidió desde la última vez.
+    /// What was asked for since the last time.
     pub fn take(&mut self) -> Vec<Cmd> {
         let v = std::mem::take(&mut self.cmds);
-        // Un programa no arranca hasta saber cuánto mide su panel: si no, dibuja dos veces.
+        // A program does not start until the size of its pane is known: otherwise it draws twice.
         let unplaced = |c: &Cmd| match c {
-            Cmd::Spawn { pane, .. } => self.panes.get(pane).is_some_and(|p| p.told == (0, 0)),
+            // Nor until the welcome was written, which goes first.
+            Cmd::Spawn { pane, .. } => {
+                self.panes.get(pane).is_some_and(|p| p.told == (0, 0) || matches!(p.hello, Hello::Waiting(_)))
+            }
             _ => false,
         };
         let (later, v): (Vec<Cmd>, Vec<Cmd>) = v.into_iter().partition(unplaced);
@@ -364,7 +411,7 @@ impl App {
         v
     }
 
-    /// El tamaño justo para tantas columnas y filas, con el marco.
+    /// The exact size for that many columns and rows, with the frame.
     pub fn natural(&self, cols: usize, rows: usize) -> (f32, f32) {
         let f = TermFont::new(&self.cfg.text, self.cfg.text.size, 1.0, None);
         let (l, t, r, b) = self.paddings();
@@ -372,7 +419,7 @@ impl App {
         ((cols * f.m.w) as f32 + l + r + m, (rows * f.m.h) as f32 + t + b + self.bar_h().max(chrome::TABS_H) + m)
     }
 
-    /// Cambió la configuración o el aspecto del sistema.
+    /// The configuration or the look of the system changed.
     pub fn set_config(&mut self, cfg: Config, sys: SystemLook) {
         let font = cfg.text.font != self.cfg.text.font
             || cfg.text.size != self.cfg.text.size
@@ -397,6 +444,7 @@ impl App {
             }
         }
         self.style_window();
+        self.redraw_greetings();
         self.dirty.everything();
     }
 
@@ -408,11 +456,12 @@ impl App {
     fn remake_font(&mut self) {
         let size = (self.cfg.text.size * self.zoom).clamp(5.0, 72.0);
         self.font = TermFont::new(&self.cfg.text, size, self.scale, self.wake.clone());
+        self.redraw_greetings();
         self.dirty.layout = true;
         self.dirty.everything();
     }
 
-    /// Nuevo tamaño (en puntos lógicos, con el margen de la sombra) y escala.
+    /// New size (in logical points, with the shadow margin) and scale.
     pub fn resize(&mut self, w: f32, h: f32, scale: f32) {
         if self.size == (w, h) && self.scale == scale && self.pm.is_some() {
             return;
@@ -428,7 +477,7 @@ impl App {
         self.dirty.everything();
     }
 
-    /// Cambió algo del marco (foco, maximizada, quién lo dibuja).
+    /// Something about the frame changed (focus, maximized, who draws it).
     pub fn window_changed(&mut self) {
         self.dirty.layout = true;
         self.dirty.everything();
@@ -456,7 +505,7 @@ impl App {
         self.dirty.everything();
     }
 
-    // ------------------------------------------------------------ pestañas y paneles
+    // ------------------------------------------------------------ tabs and panes
 
     pub fn tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
@@ -479,21 +528,25 @@ impl App {
         let mut p = Pane::new(id, t, self.now);
         p.proc.cwd.clone_from(&cwd);
         self.panes.insert(id, p);
-        // Con el tamaño que le toque: se manda al acomodar los paneles.
+        // With whatever size it gets: it is sent when the panes are laid out.
         self.cmds.push(Cmd::Spawn { pane: id, cwd, argv, size: Size::default() });
         self.dirty.layout = true;
         self.dirty.everything();
         id
     }
 
-    /// Abre una pestaña. Con `cwd` vacío, donde diga la configuración.
+    /// Opens a tab. With an empty `cwd`, wherever the configuration says.
     pub fn open_tab(&mut self, cwd: String, argv: Vec<String>) -> PaneId {
         let cwd = if cwd.is_empty() && self.cfg.tabs.open_in == OpenWith::Same {
             self.current().map(Pane::folder).unwrap_or_default()
         } else {
             cwd
         };
+        let alone = argv.is_empty();
         let pane = self.new_pane(cwd, argv);
+        if alone {
+            self.greet(pane);
+        }
         let tab = Tab {
             id: next_id(),
             root: Node::Leaf(pane),
@@ -511,7 +564,7 @@ impl App {
         pane
     }
 
-    /// Las pestañas de la última vez.
+    /// The tabs from last time.
     pub fn open_session(&mut self, tabs: Vec<(String, Option<String>)>) {
         for (cwd, name) in tabs.into_iter().take(50) {
             self.open_tab(cwd, Vec::new());
@@ -579,8 +632,8 @@ impl App {
         }
     }
 
-    /// Saca un panel (terminó, o se cerró). Con el último se va la pestaña, y con la última, la
-    /// ventana.
+    /// Removes a pane (it finished, or was closed). With the last one goes the tab, and with the
+    /// last tab, the window.
     pub fn remove_pane(&mut self, id: PaneId) {
         let Some(i) = self.tabs.iter().position(|t| t.root.leaves().contains(&id)) else { return };
         if self.panes.remove(&id).is_some_and(|p| p.ended.is_none()) {
@@ -633,7 +686,7 @@ impl App {
         busy.map(|p| p.title(&self.home)).collect()
     }
 
-    /// Cierra, o pregunta si hay algo trabajando.
+    /// Closes, or asks if something is working.
     fn close_asking(&mut self, then: Then) {
         let panes: Vec<PaneId> = match &then {
             Then::ClosePane(p) => vec![*p],
@@ -647,16 +700,16 @@ impl App {
             return;
         }
         let text = if busy.len() == 1 {
-            vec![trf!("Todavía está trabajando: {}", busy[0])]
+            vec![trf!("Still running: {}", busy[0])]
         } else {
-            vec![trf!("Hay {} programas trabajando.", busy.len())]
+            vec![trf!("{} programs are running.", busy.len())]
         };
         self.ask(Dialog {
-            title: tr("¿Cerrar igual?").into(),
+            title: tr("Close anyway?").into(),
             text,
             sample: None,
             field: None,
-            yes: tr("Cerrar").into(),
+            yes: tr("Close").into(),
             danger: true,
             then,
             focus_yes: true,
@@ -664,7 +717,7 @@ impl App {
         });
     }
 
-    /// El botón de cerrar la ventana (o cerrarla desde afuera).
+    /// The button that closes the window (or closing it from outside).
     pub fn close_window(&mut self) {
         self.close_asking(Then::CloseWindow);
     }
@@ -674,7 +727,7 @@ impl App {
         self.dirty.over = true;
     }
 
-    /// Se aceptó una pregunta.
+    /// A question was accepted.
     fn finish(&mut self, then: Then, field: Option<String>) {
         match then {
             Then::Paste(panes, text) => self.paste_into(&panes, &text),
@@ -696,15 +749,19 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ lo que llega de los programas
+    // ------------------------------------------------------------ what comes from the programs
 
-    /// Salida de un programa.
+    /// Output from a program.
     pub fn output(&mut self, id: PaneId, data: &[u8]) {
         let shown = self.tab().is_some_and(|t| t.root.leaves().contains(&id));
         let Some(p) = self.panes.get_mut(&id) else { return };
         p.term.feed(data);
+        p.live.fresh = true;
+        if let Some(j) = &mut p.job {
+            j.fresh = true;
+        }
         if p.selection.is_some_and(|s| !s.still_valid(&p.term)) {
-            // Se movió la pantalla, o cambió lo seleccionado.
+            // The screen moved, or what was selected changed.
             let keep = p.selection.filter(|s| s.end.0 < p.term.grid.top()).map(|mut s| {
                 s.refresh(&p.term);
                 s
@@ -731,7 +788,8 @@ impl App {
         let now = self.now;
         let Some(p) = self.panes.get_mut(&id) else { return };
         match e {
-            Event::Title(_) | Event::Progress(_) => {}
+            Event::Title(_) => {}
+            Event::Progress(v) => self.job_told(id, v),
             Event::Cwd(_) => self.cmds.push(Cmd::Session),
             Event::Colors => p.view.forget(),
             Event::Bell => match self.cfg.r#use.bell {
@@ -748,14 +806,23 @@ impl App {
                 }
             }
             Event::CommandStarted(n) => {
-                if let Some(c) = p.term.command(n).map(|c| c.text.trim().to_string()).filter(|c| !c.is_empty()) {
-                    self.used.retain(|u| *u != c);
-                    self.used.insert(0, c);
+                let Some(c) = p.term.command(n).filter(|c| !c.text.is_empty()) else { return };
+                let (text, private, cwd) = (c.text.clone(), c.private, c.cwd.clone());
+                self.job_started(id, n, &text);
+                // A leading space means it should not be recorded: not here either.
+                if !private {
+                    self.book.ran(&text, &cwd);
+                    self.used.retain(|u| *u != text);
+                    self.used.insert(0, text);
                     self.used.truncate(400);
                 }
             }
             Event::CommandDone(n) => {
                 let Some(c) = p.term.command(n) else { return };
+                self.book.stale();
+                if c.exit == Some(127) {
+                    self.book.forget(&c.text);
+                }
                 let took = c.took.unwrap_or_default();
                 let k = &self.cfg.commands;
                 if !seen && took.as_secs_f32() >= k.notify_secs {
@@ -763,24 +830,25 @@ impl App {
                     if k.notify && !self.chrome.active {
                         let time = crate::view::duration(took);
                         let body = match c.exit {
-                            Some(0) | None => trf!("Terminó bien, en {}.", time),
-                            Some(e) => trf!("Terminó con el error {}, en {}.", e, time),
+                            Some(0) | None => trf!("Finished fine in {}.", time),
+                            Some(e) => trf!("Ended with error {} in {}.", e, time),
                         };
                         self.cmds.push(Cmd::Notify { title: c.text.clone(), body, pane: id });
                     }
                 }
+                self.job_done(id, n);
             }
         }
     }
 
-    /// Terminó el programa de un panel.
+    /// The program of a pane finished.
     pub fn ended(&mut self, id: PaneId, code: i32) {
         let now = self.now;
         let Some(p) = self.panes.get_mut(&id) else { return };
         p.ended = Some(code);
-        // Si no llegó a arrancar, que se vea por qué.
+        // If it never got to start, let the reason show.
         if code != 0 && now - p.born < 2.0 {
-            let text = trf!("El programa terminó con el error {}. Con Entrar se cierra.", code);
+            let text = trf!("The program ended with error {}. Press Enter to close.", code);
             p.term.feed(format!("\r\n\x1b[2m{text}\x1b[0m\x1b[?25l").as_bytes());
             self.dirty.text = true;
             return;
@@ -788,7 +856,7 @@ impl App {
         self.remove_pane(id);
     }
 
-    /// Lo que se averiguó del programa que corre.
+    /// What was found out about the running program.
     pub fn set_proc(&mut self, id: PaneId, proc: Proc) {
         if let Some(p) = self.panes.get_mut(&id).filter(|p| p.proc != proc) {
             p.proc = proc;
@@ -796,7 +864,7 @@ impl App {
         }
     }
 
-    /// Muestra ese panel (al tocar un aviso).
+    /// Shows that pane (when a notification is clicked).
     pub fn show_pane(&mut self, id: PaneId) {
         if let Some(i) = self.tabs.iter().position(|t| t.root.leaves().contains(&id)) {
             self.select_tab(i);
@@ -804,9 +872,9 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ copiar y pegar
+    // ------------------------------------------------------------ copy and paste
 
-    /// Los paneles que reciben lo que se escribe.
+    /// The panes that receive what is typed.
     fn targets(&self) -> Vec<PaneId> {
         match self.tab() {
             Some(t) if t.all => t.root.leaves(),
@@ -815,7 +883,7 @@ impl App {
         }
     }
 
-    /// Llegó lo copiado.
+    /// What was copied arrived.
     pub fn paste(&mut self, text: &str) {
         if text.is_empty() {
             return;
@@ -833,17 +901,17 @@ impl App {
         let to = self.targets();
         let body = text.trim_end_matches(['\n', '\r']);
         let lines = body.lines().count();
-        // Un programa que sabe que es un pegado no ejecuta nada; el intérprete con varias líneas, tampoco.
+        // A program that knows it is a paste runs nothing; neither does the shell with several lines.
         let safe = to.iter().all(|p| self.panes.get(p).is_some_and(|p| p.term.modes.paste || p.term.in_alt()));
         if self.cfg.r#use.paste_warning && (lines > 1 || text.len() > body.len()) && !safe {
             let sample: String = body.lines().take(7).map(|l| format!("{l}\n")).collect();
-            let title = if lines == 1 { tr("¿Pegar y ejecutar?").into() } else { trf!("¿Pegar {} líneas?", lines) };
+            let title = if lines == 1 { tr("Paste and run?").into() } else { trf!("Paste {} lines?", lines) };
             self.ask(Dialog {
                 title,
-                text: vec![tr("Cada línea se ejecuta apenas se pega.").into()],
+                text: vec![tr("Each line runs as soon as it is pasted.").into()],
                 sample: Some(sample),
                 field: None,
-                yes: tr("Pegar").into(),
+                yes: tr("Paste").into(),
                 danger: false,
                 then: Then::Paste(to, text.into()),
                 focus_yes: true,
@@ -860,6 +928,7 @@ impl App {
                 let b = termkyn_vt::keys::paste(text, &p.term.modes);
                 p.to_bottom();
                 p.selection = None;
+                p.secret.typed(&b, self.now);
                 self.cmds.push(Cmd::Write(*id, b));
             }
         }
@@ -874,7 +943,7 @@ impl App {
             return false;
         }
         self.cmds.push(Cmd::Copy { text, primary: false });
-        self.say(tr("Copiado"), "copy");
+        self.say(tr("Copied"), "copy");
         self.dirty.text = true;
         true
     }
@@ -882,7 +951,7 @@ impl App {
     fn copy_text(&mut self, text: String) {
         if !text.is_empty() {
             self.cmds.push(Cmd::Copy { text, primary: false });
-            self.say(tr("Copiado"), "copy");
+            self.say(tr("Copied"), "copy");
         }
     }
 
@@ -891,9 +960,9 @@ impl App {
         self.dirty.over = true;
     }
 
-    // ------------------------------------------------------------ acciones
+    // ------------------------------------------------------------ actions
 
-    /// Hace algo. `false`: ahora no se puede (y la tecla es para el programa).
+    /// Does something. `false`: not possible right now (and the key is for the program).
     pub fn act(&mut self, a: Action) -> bool {
         use Action::*;
         let alt = self.current().is_some_and(|p| p.term.in_alt());
@@ -916,7 +985,7 @@ impl App {
             }
             Copy => {
                 if !self.copy() {
-                    self.say(tr("No hay nada seleccionado"), "info");
+                    self.say(tr("Nothing is selected"), "info");
                 }
             }
             Paste => self.cmds.push(Cmd::Ask { primary: false }),
@@ -940,7 +1009,7 @@ impl App {
                 });
                 match out {
                     Some(t) if !t.trim().is_empty() => self.copy_text(t),
-                    _ => self.say(tr("Todavía no hay ninguna salida para copiar"), "info"),
+                    _ => self.say(tr("There is no output to copy yet"), "info"),
                 }
             }
             Links => self.open_links(),
@@ -964,7 +1033,7 @@ impl App {
                 p.term.clear_all();
                 p.selection = None;
                 p.to_bottom();
-                // Sin saber dónde está el aviso, que lo vuelva a mostrar el intérprete.
+                // Without knowing where the prompt is, let the shell show it again.
                 if p.term.shell == termkyn_vt::term::Shell::Unknown {
                     let id = p.id;
                     self.cmds.push(Cmd::Write(id, b"\x0c".to_vec()));
@@ -990,13 +1059,12 @@ impl App {
             }
             Broadcast => {
                 if panes < 2 {
-                    self.say(tr("Hace falta más de un panel"), "info");
+                    self.say(tr("You need more than one pane"), "info");
                     return true;
                 }
                 let Some(t) = self.tabs.get_mut(self.active) else { return false };
                 t.all = !t.all;
-                let text =
-                    if t.all { tr("Se escribe en todos los paneles") } else { tr("Se escribe en un solo panel") };
+                let text = if t.all { tr("Typing in every pane") } else { tr("Typing in one pane") };
                 self.say(text, "broadcast");
                 self.dirty.everything();
             }
@@ -1030,11 +1098,11 @@ impl App {
                 let Some((id, name)) = self.tab().map(|t| (t.id, t.name.clone())) else { return false };
                 let now = name.unwrap_or_else(|| self.tab_title(self.active));
                 self.ask(Dialog {
-                    title: tr("Nombre de la pestaña").into(),
-                    text: vec![tr("Vacío, vuelve a ser el de siempre.").into()],
+                    title: tr("Tab name").into(),
+                    text: vec![tr("Leave it empty for the usual one.").into()],
                     sample: None,
                     field: Some(Field::new(&now)),
-                    yes: tr("Guardar").into(),
+                    yes: tr("Save").into(),
                     danger: false,
                     then: Then::Rename(id),
                     focus_yes: true,
@@ -1139,7 +1207,7 @@ impl App {
             }
             Pick::CopyResult(id) => match self.current().and_then(|p| p.term.command_output(id)) {
                 Some(t) if !t.trim().is_empty() => self.copy_text(t),
-                _ => self.say(tr("Ese comando no mostró nada"), "info"),
+                _ => self.say(tr("That command printed nothing"), "info"),
             },
             Pick::CloseOthers => {
                 if let Some(id) = self.tab().map(|t| t.id) {
@@ -1150,7 +1218,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ lo que se abre encima
+    // ------------------------------------------------------------ what opens on top
 
     fn open_menu(&mut self, entries: Vec<Entry>, at: (f32, f32)) {
         let area = self.chrome.window(self.size.0, self.size.1);
@@ -1159,15 +1227,15 @@ impl App {
         self.dirty.over = true;
     }
 
-    /// El menú del clic derecho en el texto.
+    /// The right-click menu on the text.
     fn pane_menu(&mut self, at: (f32, f32), link: Option<termkyn_vt::select::Link>, command: Option<u32>) {
         let Some(p) = self.current() else { return };
         let k = &self.keys;
         let mut v = Vec::new();
         if let Some(l) = link {
-            let label = if l.url { tr("Abrir el enlace") } else { tr("Abrir el archivo") };
+            let label = if l.url { tr("Open the link") } else { tr("Open the file") };
             v.push(Entry::new(label, "globe", Pick::OpenLink(l.clone())));
-            v.push(Entry::new(tr("Copiar el enlace"), "link", Pick::CopyText(l.target)));
+            v.push(Entry::new(tr("Copy the link"), "link", Pick::CopyText(l.target)));
             v.push(Entry::Separator);
         }
         v.push(Entry::action(Action::Copy, k).only_if(p.selection.is_some_and(|s| !s.is_empty())));
@@ -1175,9 +1243,9 @@ impl App {
         v.push(Entry::action(Action::SelectAll, k));
         if let Some(id) = command.filter(|id| p.term.command(*id).is_some_and(|c| c.took.is_some())) {
             v.push(Entry::Separator);
-            v.push(Entry::new(tr("Copiar la salida"), "copy-out", Pick::CopyResult(id)));
-            v.push(Entry::new(tr("Copiar el comando"), "copy", Pick::CopyCommand(id)));
-            v.push(Entry::new(tr("Repetir el comando"), "repeat", Pick::Again(id)));
+            v.push(Entry::new(tr("Copy the output"), "copy-out", Pick::CopyResult(id)));
+            v.push(Entry::new(tr("Copy the command"), "copy", Pick::CopyCommand(id)));
+            v.push(Entry::new(tr("Run the command again"), "repeat", Pick::Again(id)));
         }
         v.push(Entry::Separator);
         v.push(Entry::action(Action::SplitRight, k));
@@ -1195,7 +1263,7 @@ impl App {
         self.open_menu(v, at);
     }
 
-    /// El de los tres puntos de la barra.
+    /// The one of the three dots in the bar.
     fn window_menu(&mut self, at: (f32, f32)) {
         let k = &self.keys;
         let v = vec![
@@ -1228,7 +1296,7 @@ impl App {
             Entry::action(Action::MoveTabLeft, k).only_if(self.active > 0),
             Entry::action(Action::MoveTabRight, k).only_if(self.active + 1 < self.tabs.len()),
             Entry::Separator,
-            Entry::new(tr("Cerrar las demás"), "layers", Pick::CloseOthers).only_if(many),
+            Entry::new(tr("Close the others"), "layers", Pick::CloseOthers).only_if(many),
             Entry::action(Action::Close, k).red(),
         ];
         self.open_menu(v, at);
@@ -1248,7 +1316,7 @@ impl App {
         if let Some(f) = self.find.take()
             && let Some(p) = self.panes.get_mut(&f.pane)
         {
-            // Lo que se estaba mirando queda seleccionado.
+            // What was being looked at stays selected.
             let m = p.found_now.and_then(|i| p.found.get(i).copied());
             p.selection = m.map(|(a, b)| Selection::range(&p.term, a, b)).or(p.selection);
             p.found.clear();
@@ -1258,12 +1326,12 @@ impl App {
         self.dirty.text = true;
     }
 
-    /// La búsqueda tiene el teclado.
+    /// The search has the keyboard.
     fn find_focused(&self) -> bool {
         self.modal.is_none() && self.find.as_ref().is_some_and(|f| self.tab().is_some_and(|t| t.focus == f.pane))
     }
 
-    /// Busca de nuevo. `jump`: va a lo encontrado más cercano.
+    /// Searches again. `jump`: goes to the nearest match.
     fn search(&mut self, jump: bool) {
         let now = self.now;
         let Some(f) = &mut self.find else { return };
@@ -1271,7 +1339,7 @@ impl App {
         (f.at, f.stale) = (now, false);
         let was = p.found_now.and_then(|i| p.found.get(i).copied());
         p.found = p.term.find(&f.field.text, 20_000);
-        // El mismo de antes o, si no está, el último que se ve o el anterior.
+        // The same one as before or, if it is gone, the last one in view or the previous one.
         let bottom = p.term.view_top() + p.term.rows();
         let same = was.filter(|_| !jump).and_then(|w| p.found.binary_search(&w).ok());
         p.found_now = same
@@ -1305,10 +1373,10 @@ impl App {
         let mut links = p.term.links_in(top, top + p.term.rows());
         links.truncate(26 * 26);
         if links.is_empty() {
-            self.say(tr("No hay enlaces a la vista"), "info");
+            self.say(tr("There are no links in view"), "info");
             return;
         }
-        // Primero las letras más cómodas, y los de más abajo primero.
+        // The most comfortable letters first, and the lowest links first.
         let letters = "asdfghjklqwertyuiopzxcvbnm".chars().collect::<Vec<_>>();
         let two = links.len() > letters.len();
         let name = |i: usize| match two {
@@ -1326,9 +1394,9 @@ impl App {
             items.push(Item {
                 label: self.tab_title(i),
                 glyph: "tab",
-                hint: tr("Pestaña").into(),
+                hint: tr("Tab").into(),
                 what: Choice::Tab(t.id),
-                also: "pestana tab",
+                also: "tab",
             });
         }
         let skip = |a: &Action| matches!(a, Action::Palette) || a.tab().is_some() || *a == Action::LastTab;
@@ -1343,18 +1411,18 @@ impl App {
         }
         for h in ssh_hosts() {
             items.push(Item {
-                label: trf!("Conectarse a {}", h),
+                label: trf!("Connect to {}", h),
                 glyph: "server",
                 hint: "ssh".into(),
                 what: Choice::Run(vec!["ssh".into(), h]),
-                also: "ssh conexion",
+                also: "ssh connection",
             });
         }
         for c in self.used.iter().filter(|c| !c.contains('\n')).take(200) {
             items.push(Item {
                 label: c.clone(),
                 glyph: "history",
-                hint: tr("Ya usado").into(),
+                hint: tr("Used before").into(),
                 what: Choice::Type(c.clone()),
                 also: "",
             });
@@ -1382,7 +1450,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ títulos
+    // ------------------------------------------------------------ titles
 
     pub fn tab_title(&self, i: usize) -> String {
         let Some(t) = self.tabs.get(i) else { return String::new() };
@@ -1391,22 +1459,22 @@ impl App {
     }
 
     fn tab_progress(&self, t: &Tab) -> Option<Progress> {
-        t.root.leaves().iter().filter_map(|p| self.panes.get(p)).find_map(|p| p.term.progress)
+        t.root.leaves().iter().filter_map(|p| self.panes.get(p)).find_map(|p| self.pane_progress(p))
     }
 
-    /// La barra de arriba se puede esconder cuando no hace falta.
+    /// The top bar can be hidden when it is not needed.
     fn bar_h(&self) -> f32 {
         if (self.fullscreen || !self.chrome.csd) && self.tabs.len() < 2 { 0.0 } else { chrome::TABS_H }
     }
 
-    /// Lo que queda para los paneles.
+    /// What is left for the panes.
     fn body(&self) -> Rect {
         let w = self.chrome.window(self.size.0, self.size.1);
         let top = self.bar_h();
         Rect::new(w.x, w.y + top, w.w, (w.h - top).max(0.0))
     }
 
-    /// Espacio alrededor del texto: izquierda, arriba, derecha, abajo.
+    /// Space around the text: left, top, right, bottom.
     fn paddings(&self) -> (f32, f32, f32, f32) {
         let p = self.cfg.look.padding;
         let top = if self.bar_h() > 0.0 { (p * 0.35).max(3.0) } else { p };
@@ -1430,7 +1498,7 @@ impl App {
     }
 }
 
-/// Los equipos anotados en `~/.ssh/config`.
+/// The machines listed in `~/.ssh/config`.
 fn ssh_hosts() -> Vec<String> {
     let text = std::fs::read_to_string(xdg::home().join(".ssh/config")).unwrap_or_default();
     hosts_in(&text)

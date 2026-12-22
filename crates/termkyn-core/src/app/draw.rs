@@ -1,4 +1,4 @@
-//! Pintar la ventana: el fondo una vez, y después solo lo que cambia.
+//! Painting the window: the background once, and after that only what changes.
 
 use super::input::Spot;
 use super::{App, Cmd, Dialog, Drag, Modal, Size, Tab};
@@ -6,32 +6,32 @@ use crate::actions::Action;
 use crate::anim::ease_out_cubic;
 use crate::chrome::{SHADOW_BLUR, SHADOW_DY};
 use crate::color::Rgba;
-use crate::config::{CursorStyle, SideBar};
+use crate::config::SideBar;
 use crate::geom::Rect;
 use crate::gfx::{HAlign, Painter, Res};
 use crate::i18n::tr;
 use crate::layout::{Node, PaneId};
 use crate::menu::panel;
-use crate::pane::Pane;
+use crate::pane::{Hello, Pane};
 use crate::text::{Fonts, Weight};
 use crate::theme;
 use crate::trf;
 use crate::ui::{Key, note_control};
-use crate::view::{Area, Canvas, Extras};
+use crate::view::{Area, Canvas, Caret, Extras};
 use std::time::Duration;
-use termkyn_vt::term::{CursorShape, Progress};
+use termkyn_vt::term::Progress;
 use tiny_skia::Pixmap;
 
-/// Qué hay que volver a hacer.
+/// What has to be redone.
 #[derive(Default)]
 pub struct Dirty {
     pub layout: bool,
     pub all: bool,
     pub bar: bool,
     pub text: bool,
-    /// Las barras de desplazamiento.
+    /// The scrollbars.
     pub bars: bool,
-    /// Lo que flota.
+    /// Whatever floats.
     pub over: bool,
 }
 
@@ -45,8 +45,8 @@ impl Dirty {
     }
 }
 
-/// El fondo de la ventana sin nada encima. En el medio todas las columnas son iguales, así que se
-/// guardan los costados (con las esquinas y la sombra) y un color por fila.
+/// The window background with nothing on top. In the middle all columns are the same, so what
+/// is kept is the sides (with the corners and the shadow) and one color per row.
 #[derive(Default)]
 pub struct Base {
     side: usize,
@@ -71,7 +71,7 @@ impl Base {
         Base { side, w, left, right, rows }
     }
 
-    /// Deja `r` como si no hubiera nada dibujado.
+    /// Leaves `r` as if nothing had been drawn.
     fn restore(&self, pm: &mut Pixmap, r: Area) {
         let (w, s) = (self.w, self.side);
         let r = r.meet(&Area::new(0, 0, w as i32, self.rows.len() as i32));
@@ -98,11 +98,33 @@ impl Base {
     }
 }
 
-/// Cuánto sobresale lo que flota, por la sombra.
+/// How far floating things stick out, because of the shadow.
 pub(super) const HALO: f32 = 24.0;
+
+/// What separates the tabs from the window edges: the same above, below and at the side.
+pub(super) const TAB_GAP: f32 = 6.0;
+/// The air on each side of a tab, and its corners.
+const TAB_SIDE: f32 = 2.0;
+const TAB_RADIUS: f32 = 8.0;
 
 fn clamp01(v: f32) -> f32 {
     v.clamp(0.0, 1.0)
+}
+
+/// The same areas with none overlapping another: translucent things cannot be painted twice.
+fn apart(mut l: Vec<Area>) -> Vec<Area> {
+    let mut i = 0;
+    while i < l.len() {
+        match (i + 1..l.len()).find(|j| l[i].touches(&l[*j])) {
+            Some(j) => {
+                let other = l.swap_remove(j);
+                l[i] = l[i].join(&other);
+                i = 0;
+            }
+            None => i += 1,
+        }
+    }
+    l
 }
 
 impl App {
@@ -112,7 +134,7 @@ impl App {
         Area::new(a as i32, b as i32, (r.right() * s).ceil() as i32, (r.bottom() * s).ceil() as i32)
     }
 
-    /// Acomoda los paneles y les avisa a los programas si cambió su tamaño.
+    /// Lays out the panes and tells the programs if their size changed.
     fn layout(&mut self) {
         self.dirty.layout = false;
         let body = self.body();
@@ -154,7 +176,19 @@ impl App {
                 let cell = (cw as u16, ch as u16);
                 let same = !p.term.set_cell_px(cell);
                 if p.told != (cols, rows) {
+                    // If it gets narrower, the welcome is rearranged before; if it gets wider, after.
+                    let narrower = cols < p.term.cols();
+                    if let Hello::Shown(s) = &mut p.hello
+                        && narrower
+                    {
+                        s.fit(&mut p.term, cols);
+                    }
                     p.term.resize(cols, rows);
+                    if let Hello::Shown(s) = &mut p.hello
+                        && !narrower
+                    {
+                        s.fit(&mut p.term, cols);
+                    }
                     p.told = (cols, rows);
                     p.selection = None;
                     p.found.clear();
@@ -189,7 +223,7 @@ impl App {
         }
     }
 
-    /// Lo que cambió en la imagen desde la última vez, en píxeles.
+    /// What changed in the image since last time, in pixels.
     pub fn damage(&mut self) -> Vec<Area> {
         std::mem::take(&mut self.damage)
     }
@@ -198,7 +232,7 @@ impl App {
         self.pm.as_ref()
     }
 
-    /// Dónde está el cursor, para ubicar la ventanita del método de entrada.
+    /// Where the cursor is, to place the input method's little window.
     pub fn caret(&self) -> Option<Rect> {
         let p = self.current()?;
         let (x, y) = p.term.cursor();
@@ -206,13 +240,16 @@ impl App {
         Some(Rect::new((p.text.x0 as f32 + x as f32 * cw) / s, (p.text.y0 as f32 + y as f32 * ch) / s, cw / s, ch / s))
     }
 
-    /// Cuándo hay que volver a dibujar (`None`: cuando pase algo). Puede ser «ya».
+    /// When to draw again (`None`: when something happens). It can be “now”.
     pub fn next(&self, now: f64) -> Option<f64> {
         if self.dirty.any() || !self.damage.is_empty() {
             return Some(now);
         }
         let mut at: Option<f64> = None;
         let mut sooner = |t: f64| at = Some(at.map_or(t, |a: f64| a.min(t)));
+        if self.moving && !self.over_moving(now) {
+            return Some(now);
+        }
         for id in self.visible() {
             let Some(p) = self.panes.get(&id) else { continue };
             if p.moving() || now - p.flash < 0.25 {
@@ -221,12 +258,24 @@ impl App {
             if p.term.sync.is_some() {
                 sooner(now + 0.03);
             }
-            if self.cfg.r#use.scrollbar == SideBar::Auto && now - p.moved_at < 1.6 {
+            if p.bar_on {
                 sooner((p.moved_at + 1.2).max(now + 0.03));
             }
         }
         if matches!(self.drag, Some(Drag::Select(_))) {
             sooner(now + 0.03);
+        }
+        for t in [
+            self.greetings_next(now),
+            self.jobs_next(now),
+            self.lives_next(now),
+            self.secrets_next(now),
+            self.suggest_next(now),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            sooner(t);
         }
         match &self.modal {
             Some(Modal::Menu(m)) if m.animating(now) => return Some(now),
@@ -249,7 +298,8 @@ impl App {
         if self.tabs.iter().any(|t| self.tab_progress(t) == Some(Progress::Busy)) {
             sooner(now + 0.05);
         }
-        if self.tabs.iter().enumerate().any(|(i, t)| (t.x - self.slot(i).x).abs() > 0.5) {
+        // Until it is exactly in place: the last half pixel is drawn too.
+        if self.tabs.iter().enumerate().any(|(i, t)| t.x != self.slot(i).x) {
             return Some(now);
         }
         if self.hover_spot.is_some_and(|s| self.tip_text(s).is_some()) && !self.tip_done && self.modal.is_none() {
@@ -264,7 +314,7 @@ impl App {
         at
     }
 
-    /// ¿Titila el cursor? Al rato de no escribir se queda quieto.
+    /// Does the cursor blink? After a while without typing it stays still.
     fn blinks(&self) -> Option<f64> {
         let p = self.current().filter(|_| self.chrome.active)?;
         let on = p.term.modes.blink.unwrap_or(self.cfg.text.blink) && p.term.modes.cursor;
@@ -276,7 +326,7 @@ impl App {
         Some(t0 + (((now - t0) / 0.53).floor() + 1.0) * 0.53)
     }
 
-    /// Dibuja lo que haga falta. Lo que cambió queda en `damage`.
+    /// Draws whatever is needed. What changed is left in `damage`.
     pub fn render(&mut self, now: f64) {
         let dt = (now - self.last).clamp(0.0, 0.1) as f32;
         (self.last, self.now) = (now, now);
@@ -285,13 +335,18 @@ impl App {
         }
         if self.dirty.layout {
             self.layout();
-            // La franja de las pestañas depende de cuántas hay.
+            // The tab strip depends on how many there are.
             self.point();
         }
         if self.find.as_ref().is_some_and(|f| f.stale && now - f.at > 0.15) {
             let first = self.find.as_ref().is_some_and(|f| f.at < 0.0);
             self.search(first);
         }
+        self.greetings(dt);
+        self.jobs(dt);
+        self.lives(dt);
+        self.secrets(dt);
+        self.suggest();
         if self.font.poll() {
             self.dirty.text = true;
         }
@@ -300,11 +355,21 @@ impl App {
             self.blink_on = blink;
             self.dirty.text = true;
         }
-        // El cursor se ve lleno solo donde se está escribiendo.
+        // The cursor is shown filled only where you are typing.
         let typing = self.chrome.active && self.modal.is_none() && !self.find_focused();
         if self.typing != typing {
             self.typing = typing;
             self.dirty.text = true;
+        }
+        // The administrator or remote machine line sits between the bar and the text.
+        let warned = self.warning().map(|w| w.0);
+        if self.warned != warned {
+            (self.warned, self.dirty.all) = (warned, true);
+        }
+        // A tab's name changes for many reasons: the title, the command, the folder.
+        let names: Vec<String> = (0..self.tabs.len()).map(|i| self.tab_title(i)).collect();
+        if self.names != names {
+            (self.names, self.dirty.bar) = (names, true);
         }
         self.autoscroll(dt);
         let cell = (self.font.m.w, self.font.m.h);
@@ -314,10 +379,8 @@ impl App {
             if p.tick(dt, cell, smooth, now) {
                 self.dirty.text = true;
             }
-            if now - p.moved_at < 1.6 {
-                self.dirty.bars = true;
-            }
-            let seen = (p.term.view_top() * usize::from(p.term.view > 0), p.frac.round() as i32);
+            self.dirty.bars |= p.bar_on || now - p.moved_at < 1.6;
+            let seen = ((p.term.view > 0).then(|| p.term.view_top()), p.frac.round() as i32);
             if std::mem::replace(&mut p.seen, seen) != seen {
                 (self.dirty.over, self.dirty.text) = (true, true);
             }
@@ -329,7 +392,11 @@ impl App {
         res.trim();
         self.res = res;
         self.pm = Some(pm);
-        // Lo que se eligió en un menú puede haber cambiado algo: queda para el próximo cuadro.
+        // What is under the pointer may have changed without it moving: a new tab, a notice.
+        if !self.damage.is_empty() && self.ui.pos.is_some() {
+            self.point();
+        }
+        // What was picked in a menu may have changed something: left for the next frame.
         let title = self.tab_title(self.active);
         if title != self.title {
             self.title.clone_from(&title);
@@ -353,20 +420,26 @@ impl App {
             (self.dirty.bar, self.dirty.text, self.dirty.bars, self.dirty.over) = (true, true, true, true);
         }
         let mut touched = Vec::new();
-        if std::mem::take(&mut self.dirty.text) {
+        let text = std::mem::take(&mut self.dirty.text);
+        if text {
             self.paint_text(pm, &mut touched);
         }
-        if std::mem::take(&mut self.dirty.bars) || !touched.is_empty() {
+        // When scrolled up, new output does not change the text but does change how much history there
+        // is.
+        if std::mem::take(&mut self.dirty.bars) || text || !touched.is_empty() {
             self.paint_bars(pm, res, &mut touched);
         }
         let sliding = self.slide_tabs(dt);
         if std::mem::take(&mut self.dirty.bar) || sliding {
             self.paint_bar(pm, res, &mut touched);
         }
-        // Lo que flota se vuelve a dibujar si cambió, o si cambió lo que tiene abajo.
-        let old: Vec<Area> = self.over.iter().map(|r| self.area(r)).collect();
+        // Whatever floats is redrawn if it changed, or if what is under it changed.
+        let old = apart(self.over.iter().map(|r| self.area(r)).collect());
         let under = touched.iter().any(|t| old.iter().any(|o| o.touches(t)));
-        if std::mem::take(&mut self.dirty.over) || under || self.over_moving() {
+        let moving = self.over_moving(self.now);
+        // And once more when it stops moving: the last frame may have been left half faded in.
+        if std::mem::take(&mut self.dirty.over) || under || moving || self.moving {
+            self.moving = moving;
             for r in &old {
                 self.base.restore(pm, *r);
                 let ch = self.font.m.h;
@@ -401,7 +474,7 @@ impl App {
         }
     }
 
-    /// La sombra, el fondo con sus esquinas y el borde.
+    /// The shadow, the background with its corners, and the border.
     fn paint_base(&mut self, pm: &mut Pixmap, res: &mut Res, win: Rect) {
         let s = self.scale;
         pm.fill(tiny_skia::Color::TRANSPARENT);
@@ -412,7 +485,7 @@ impl App {
             let a = if self.pal.dark { 0.75 } else { 0.45 } * k * if self.chrome.active { 1.0 } else { 0.6 };
             p.shadow(win, r, SHADOW_BLUR, Rgba::BLACK.with_alpha(a), SHADOW_DY);
         }
-        // El color de cada fila: las capas del estilo elegido, una sobre otra.
+        // The color of each row: the layers of the chosen style, one over another.
         let layers = theme::layers(&self.cfg, &self.pal);
         let (w, h) = (pm.width() as usize, pm.height() as usize);
         let (x0, y0) = ((win.x * s).round(), (win.y * s).round());
@@ -453,11 +526,11 @@ impl App {
         }
         let side = (margin + r + SHADOW_BLUR * 2.5 + 4.0) * s;
         self.base = Base::take(pm, side.ceil() as usize);
-        // La sombra puede variar apenas a lo ancho: que sea exactamente lo que se va a reponer después.
+        // The shadow may vary slightly across the width: make it exactly what will be put back later.
         self.base.restore(pm, Area::new(0, 0, w as i32, h as i32));
     }
 
-    /// Las líneas entre paneles, y la que avisa dónde se está.
+    /// The lines between panes, and the one that tells where you are.
     fn paint_lines(&self, pm: &mut Pixmap, res: &mut Res, only: Option<&[Area]>) {
         let mut p = Painter::new(pm.as_mut(), self.scale, res);
         let clips = only.map_or(vec![None], |o| o.iter().map(|a| Some(self.logical(a))).collect());
@@ -469,7 +542,7 @@ impl App {
                 let r = if all { d.line.inset_xy(-0.5, -0.5) } else { d.line };
                 p.fill_rect(r, if all { self.pal.warn.with_alpha(0.9) } else { self.pal.separator });
                 if let Some(f) = focus.filter(|_| !all) {
-                    // El tramo que toca al panel donde se escribe, con el acento.
+                    // The stretch that touches the pane being typed in, with the accent.
                     let near = f.inset_xy(-1.5, -1.5).intersect(&d.line);
                     if let Some(n) = near.filter(|n| n.w.max(n.h) > 3.0) {
                         p.fill_rect(n, self.pal.accent.with_alpha(0.85));
@@ -489,7 +562,7 @@ impl App {
         Rect::new(a.x0 as f32 / s, a.y0 as f32 / s, (a.x1 - a.x0) as f32 / s, (a.y1 - a.y0) as f32 / s)
     }
 
-    /// El color y el nombre de lo que conviene tener presente: administrador u otro equipo.
+    /// The color and name of what is worth keeping in mind: administrator or another machine.
     fn warning(&self) -> Option<(Rgba, &'static str)> {
         let p = self.current().filter(|_| self.cfg.commands.remote_color)?;
         if p.proc.root {
@@ -508,16 +581,13 @@ impl App {
             let on = focus.is_some_and(|(f, all)| f == id || all);
             let tones = self.tones(on);
             let Some(p) = self.panes.get_mut(&id) else { continue };
-            // A mitad de un dibujo que el programa pidió mostrar entero.
-            if p.term.sync.is_some_and(|t| t.elapsed() < Duration::from_millis(150)) {
+            // Halfway through a drawing the program asked to show whole: the previous one stays, if any.
+            if p.view.intact() && p.term.sync.is_some_and(|t| t.elapsed() < Duration::from_millis(150)) {
                 self.dirty.text = true;
                 continue;
             }
-            let shape = p.term.modes.shape.unwrap_or(match self.cfg.text.cursor {
-                CursorStyle::Block => CursorShape::Block,
-                CursorStyle::Bar => CursorShape::Bar,
-                CursorStyle::Underline => CursorShape::Underline,
-            });
+            let style = self.cfg.text.cursor.asked(p.term.modes.shape);
+            let width = (self.cfg.text.cursor_width * self.scale).round() as i32;
             let typing = on && window && self.modal.is_none() && self.find.as_ref().is_none_or(|f| f.pane != id);
             let shown = p.term.modes.cursor && p.ended.is_none() && (self.blink_on || !typing);
             let ex = Extras {
@@ -525,10 +595,13 @@ impl App {
                 found: &p.found,
                 found_now: p.found_now,
                 hover: p.link.as_ref().map(|l| (l.start, l.end)),
-                cursor: shown.then_some((shape, typing)),
+                cursor: shown.then_some(Caret { style, width, focus: typing }),
                 preedit: if typing { &self.preedit } else { "" },
                 shift: p.frac.round() as i32,
                 cursor_at: p.cursor_at(),
+                live: &p.live.shines,
+                mask: p.secret.shine.as_ref(),
+                ghost: self.ghost.as_ref().filter(|g| g.pane == id && typing).map(|g| (g.shown.as_str(), g.show)),
             };
             p.view.draw(&mut c, &p.term, &mut self.font, &self.base.rows, &tones, &ex, damage);
         }
@@ -550,20 +623,25 @@ impl App {
                 SideBar::Auto if hot || p.term.view > 0 && age < 1.2 => 1.0,
                 SideBar::Auto => clamp01(1.0 - (age - 1.2) / 0.4),
             };
+            let fades = show > 0.0 && !hot && self.cfg.r#use.scrollbar == SideBar::Auto;
             let ticks: Vec<f32> = if show > 0.0 { self.ticks(p) } else { Vec::new() };
             let mut key = 1u64;
             let seen = [
-                (show * 50.0) as u64,
-                hot.into(),
-                (thumb.y * 8.0) as u64,
-                (thumb.h * 8.0) as u64,
+                show.to_bits().into(),
+                u64::from(hot) + u64::from(held),
+                thumb.y.to_bits().into(),
+                thumb.h.to_bits().into(),
                 ticks.len() as u64,
                 p.rect.x as u64,
             ];
             for v in seen.into_iter().chain(ticks.iter().map(|t| (t * 4000.0) as u64)) {
                 key = (key ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(17) | 1;
             }
-            if p.bar_key == key {
+            let same = p.bar_key == key;
+            if let Some(p) = self.panes.get_mut(&id) {
+                (p.bar_key, p.bar_on) = (key, fades);
+            }
+            if same {
                 continue;
             }
             let a = self.area(&strip);
@@ -586,13 +664,10 @@ impl App {
                 });
                 q.fill_rrect(Rect::new(x, thumb.y, w, thumb.h), w * 0.5, ink);
             }
-            if let Some(p) = self.panes.get_mut(&id) {
-                p.bar_key = key;
-            }
         }
     }
 
-    /// Dónde está lo que se encontró, de 0 a 1.
+    /// Where the matches are, from 0 to 1.
     fn ticks(&self, p: &Pane) -> Vec<f32> {
         let (a, b) = p.term.grid.span();
         let n = (b - a).max(1) as f32;
@@ -601,30 +676,32 @@ impl App {
         v
     }
 
-    // ------------------------------------------------------------ la barra de arriba
+    // ------------------------------------------------------------ the top bar
 
-    /// El lugar de la pestaña `i`.
+    /// The place of tab `i`.
     fn slot(&self, i: usize) -> Rect {
         let n = self.tabs.len().max(1) as f32;
         let w = (self.strip.w / n).clamp(84.0, 210.0).min(self.strip.w.max(1.0));
         Rect::new(self.strip.x + i as f32 * w - self.tab_scroll, self.strip.y, w, self.strip.h)
     }
 
-    /// Dónde van las pestañas, entre los botones de la ventana.
+    /// Where the tabs go, between the window buttons.
     fn measure_strip(&mut self) {
         let win = self.chrome.window(self.size.0, self.size.1);
         let h = self.bar_h();
-        let left = win.x + self.chrome.left_width(win).max(0.0) + 8.0;
         let buttons = self.window_buttons(win);
+        // Next to the window buttons, a bit more air than against the edge.
+        let taken = if buttons.is_empty() { 0.0 } else { self.chrome.left_width(win).max(0.0) };
+        let left = win.x + if taken > 0.0 { taken + 8.0 } else { TAB_GAP - TAB_SIDE };
         let right = buttons.iter().map(|(_, r)| r.x).filter(|x| *x >= left - 8.0).fold(win.right() - 6.0, f32::min);
-        // El menú va siempre; el «+», mientras le deje lugar a una pestaña.
+        // The menu is always there; the “+”, as long as it leaves room for a tab.
         let room = right - 34.0 - left;
         self.roomy = room >= 94.0;
         self.strip = Rect::new(left, win.y, (room - if self.roomy { 34.0 } else { 0.0 }).max(20.0), h);
         let total = self.slot(0).w * self.tabs.len() as f32;
         let most = (total - self.strip.w).max(0.0);
         self.tab_scroll = self.tab_scroll.clamp(0.0, most);
-        // La que se está usando se ve entera.
+        // The one in use is shown whole.
         let s = self.slot(self.active);
         if self.drag.is_none() && most > 0.0 {
             if s.x < self.strip.x {
@@ -690,7 +767,7 @@ impl App {
         let mut buttons = Vec::new();
         let fade = if self.chrome.active { 1.0 } else { 0.6 };
         p.set_clip(Some(self.strip));
-        // La que se arrastra, encima de las demás.
+        // The one being dragged, on top of the rest.
         let held = matches!(self.drag, Some(Drag::Tab { moved: true, .. }));
         let order = (0..self.tabs.len()).filter(|i| *i != self.active).chain([self.active]);
         for i in order {
@@ -699,18 +776,18 @@ impl App {
             if !cell.intersects(&self.strip) {
                 continue;
             }
-            let pill = cell.inset_xy(2.0, 5.0);
+            let pill = cell.inset_xy(TAB_SIDE, TAB_GAP);
             let on = i == self.active;
             let hot = matches!(self.hover_spot, Some(Spot::Tab(id) | Spot::TabClose(id)) if id == t.id);
             if on {
                 let k = if pal.dark { 0.11 } else { 0.08 };
                 if held {
-                    p.shadow(pill, 9.0, 6.0, Rgba::BLACK.with_alpha(0.35), 2.0);
-                    p.fill_rrect(pill, 9.0, pal.bg.with_alpha(1.0));
+                    p.shadow(pill, TAB_RADIUS, 6.0, Rgba::BLACK.with_alpha(0.35), 2.0);
+                    p.fill_rrect(pill, TAB_RADIUS, pal.bg.with_alpha(1.0));
                 }
-                p.fill_rrect(pill, 9.0, pal.fg.with_alpha(k * (0.5 + fade * 0.5)));
+                p.fill_rrect(pill, TAB_RADIUS, pal.fg.with_alpha(k * (0.5 + fade * 0.5)));
             } else if hot {
-                p.fill_rrect(pill, 9.0, pal.fg.with_alpha(0.05));
+                p.fill_rrect(pill, TAB_RADIUS, pal.fg.with_alpha(0.05));
             }
             let mark = self.tab_mark(t);
             let mut x = pill.x + 12.0;
@@ -731,7 +808,7 @@ impl App {
                 ink,
                 HAlign::Left,
             );
-            note_control("pestaña", &title, pill, on);
+            note_control("tab", &title, pill, on);
             buttons.push((pill.intersect(&self.strip).unwrap_or(pill), Spot::Tab(t.id)));
             if closing {
                 let r = Rect::centered(pill.right() - 15.0, pill.cy(), 20.0, 20.0);
@@ -753,7 +830,7 @@ impl App {
         self.round_button(&mut p, menu, "menu", Spot::Menu, 0.58, 0.8 * fade);
         buttons.push((menu, Spot::Menu));
         if let Some((c, g)) = warn {
-            // Al lado del menú, qué es.
+            // Next to the menu, what it is.
             let r = Rect::centered(menu.x - 12.0, bar.cy(), 15.0, 15.0);
             if r.x > plus.right() {
                 p.glyph(g, r, c);
@@ -768,7 +845,7 @@ impl App {
             buttons.extend(self.window_buttons(win).into_iter().map(|(b, r)| (r, Spot::Window(b))));
         }
         drop(p);
-        // Abajo de todo en la lista: lo que flota va después, encima.
+        // At the very bottom of the list: whatever floats goes later, on top.
         buttons.append(&mut self.buttons);
         self.buttons = buttons;
         if warn.is_some() {
@@ -777,14 +854,14 @@ impl App {
         }
     }
 
-    fn round_button(&self, p: &mut Painter, r: Rect, glyph: &str, s: Spot, size: f32, ink: f32) {
+    pub(super) fn round_button(&self, p: &mut Painter, r: Rect, glyph: &str, s: Spot, size: f32, ink: f32) {
         let hot = self.hover_spot == Some(s);
         if hot {
             let held = self.pressed == Some(s);
             p.fill_rrect(r, r.h * 0.32, if held { self.pal.pressed } else { self.pal.hover });
         }
         let g = r.h * size;
-        note_control("botón", glyph, r, false);
+        note_control("button", glyph, r, false);
         p.glyph(glyph, Rect::centered(r.cx(), r.cy(), g, g), self.pal.fg.with_alpha(if hot { 1.0 } else { ink }));
     }
 
@@ -828,10 +905,9 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ lo que flota
+    // ------------------------------------------------------------ whatever floats
 
-    fn over_moving(&self) -> bool {
-        let now = self.now;
+    fn over_moving(&self, now: f64) -> bool {
         let tip = self.hover_since + 0.55;
         self.toast.is_some()
             || self.visible().iter().any(|id| self.panes.get(id).is_some_and(|p| now - p.flash < 0.3))
@@ -849,10 +925,12 @@ impl App {
             matches!(s, Spot::Tab(_) | Spot::TabClose(_) | Spot::NewTab | Spot::Menu | Spot::Window(_))
         });
         let mut p = Painter::new(pm.as_mut(), self.scale, res);
-        // Nada sale de la ventana: las esquinas son de la sombra.
+        // Nothing leaves the window: the corners belong to the shadow.
         p.set_clip(Some(win.inset(1.0)));
         for id in self.visible() {
             self.paint_header(&mut p, id);
+            self.paint_job(&mut p, id);
+            self.paint_party(&mut p, id);
             self.paint_flash(&mut p, id);
         }
         self.paint_toolbar(&mut p);
@@ -909,12 +987,12 @@ impl App {
         self.dirty.text |= self.modal.is_none() && self.dirty.over;
     }
 
-    /// El comando de la salida que se está mirando, fijo arriba.
+    /// The command of the output being viewed, pinned at the top.
     fn paint_header(&mut self, p: &mut Painter, id: PaneId) {
         let ch = self.font.m.h as f32 / self.scale;
         let Some(pane) = self.panes.get(&id).filter(|p| p.term.view > 0 && !p.term.in_alt()) else { return };
         let r = pane.rect;
-        // Para volver al final, abajo a la derecha.
+        // To go back to the end, at the bottom right.
         if pane.rect.w > 120.0 && pane.rect.h > 80.0 {
             let b = Rect::new(r.right() - 48.0, r.bottom() - 44.0, 32.0, 32.0);
             panel(p, &self.pal, b, 16.0);
@@ -964,7 +1042,7 @@ impl App {
         }
     }
 
-    /// Los botones del comando que tiene el puntero encima.
+    /// The buttons of the command under the pointer.
     fn paint_toolbar(&mut self, p: &mut Painter) {
         let Some((id, c)) = self.hover_command.filter(|_| self.modal.is_none() && self.drag.is_none()) else { return };
         let Some(pane) = self.panes.get(&id) else { return };
@@ -991,23 +1069,32 @@ impl App {
     fn paint_find(&mut self, p: &mut Painter) {
         let Some(f) = &self.find else { return };
         let Some(pane) = self.panes.get(&f.pane).filter(|p| self.visible().contains(&p.id)) else { return };
-        let w = 340.0_f32.min(pane.rect.w - 16.0);
-        let r = Rect::new(pane.rect.right() - w - 14.0, pane.rect.y + 6.0, w, 42.0);
+        // In a very narrow pane it sticks out at the side: otherwise there is no room to type.
+        let body = self.body();
+        let w = (pane.rect.w - 16.0).clamp(250.0, 340.0).min(body.w - 16.0);
+        let x = (pane.rect.right() - w - 14.0).max(body.x + 8.0).min(body.right() - w - 8.0);
+        let r = Rect::new(x, pane.rect.y + 6.0, w, 42.0);
         panel(p, &self.pal, r, 11.0);
         self.buttons.push((r, Spot::Panel));
         p.glyph("search", Rect::new(r.x + 13.0, r.cy() - 8.0, 16.0, 16.0), self.pal.fg_dim);
         let n = pane.found.len();
         let count = match pane.found_now {
-            Some(i) => trf!("{} de {}", i + 1, n),
+            Some(i) => trf!("{} of {}", i + 1, n),
             None if f.field.text.is_empty() => String::new(),
-            None => tr("Nada##al buscar").into(),
+            None => tr("None##when searching").into(),
         };
-        let cw = p.measure(&count, 12.0, Weight::Regular);
         let bx = r.right() - 3.0 * 28.0 - 6.0;
+        let mut cw = p.measure(&count, 12.0, Weight::Regular);
+        let room = |cw: f32| bx - cw - 18.0 - r.x - 38.0;
+        // What is typed comes before the count.
+        if room(cw) < 90.0 {
+            cw = 0.0;
+        }
+        let count = if cw > 0.0 { count } else { String::new() };
         let color = if n == 0 { self.pal.bad } else { self.pal.fg_dim };
         p.text_in(&count, Rect::new(bx - cw - 8.0, r.y, cw + 1.0, r.h), 12.0, Weight::Regular, color, HAlign::Right);
-        let fr = Rect::new(r.x + 38.0, r.y + 8.0, bx - cw - 18.0 - r.x - 38.0, r.h - 16.0);
-        f.field.draw(p, &self.pal, fr, 13.5, tr("Buscar"), self.modal.is_none() && self.chrome.active);
+        let fr = Rect::new(r.x + 38.0, r.y + 8.0, room(cw), r.h - 16.0);
+        f.field.draw(p, &self.pal, fr, 13.5, tr("Search"), self.modal.is_none() && self.chrome.active);
         let spots = [("chevron-up", Spot::FindPrev), ("chevron-down", Spot::FindNext), ("close", Spot::FindClose)];
         for (i, (g, s)) in spots.into_iter().enumerate() {
             let b = Rect::new(bx + i as f32 * 28.0, r.cy() - 13.0, 26.0, 26.0);
@@ -1044,7 +1131,7 @@ impl App {
         self.over.push(r.inset(-HALO));
     }
 
-    /// Cómo se llama un botón que es solo un dibujo.
+    /// What a button that is only a drawing is called.
     fn tip_text(&self, s: Spot) -> Option<String> {
         let action = |a: Action| {
             let keys = self.keys.of(a).map(|c| format!("  {}", c.label())).unwrap_or_default();
@@ -1052,11 +1139,12 @@ impl App {
         };
         match s {
             Spot::NewTab => action(Action::NewTab),
-            Spot::Menu => Some(tr("Menú##de la ventana").into()),
-            Spot::CopyOutput(..) => Some(tr("Copiar la salida").into()),
-            Spot::Again(..) => Some(tr("Repetir el comando").into()),
+            Spot::Menu => Some(tr("Menu").into()),
+            Spot::CopyOutput(..) => Some(tr("Copy the output").into()),
+            Spot::Again(..) => Some(tr("Run the command again").into()),
             Spot::ToBottom(_) => action(Action::Bottom),
-            Spot::Header(..) => Some(tr("Ir a donde empieza").into()),
+            Spot::HideJob(_) => Some(tr("Hide").into()),
+            Spot::Header(..) => Some(tr("Go to where it starts").into()),
             Spot::Tab(id) => {
                 let i = self.tabs.iter().position(|t| t.id == id)?;
                 let t = self.tab_title(i);
@@ -1066,7 +1154,7 @@ impl App {
         }
     }
 
-    /// Un cálculo a ojo, para no medir con la fuente fuera del dibujo.
+    /// A rough estimate, to avoid measuring with the font outside of drawing.
     fn res_width(&self, t: &str) -> f32 {
         t.chars().count() as f32 * 6.6
     }
@@ -1114,7 +1202,7 @@ impl App {
         self.over.push(rect);
     }
 
-    /// Una pregunta. Devuelve la respuesta.
+    /// A question. Returns the answer.
     fn paint_ask(&mut self, p: &mut Painter, d: &mut Dialog, input: &crate::ui::Input, win: Rect) -> Option<bool> {
         let pal = &self.pal;
         let mut out = None;
@@ -1141,7 +1229,7 @@ impl App {
             if self.cfg.general.animations { ease_out_cubic(clamp01((self.now - d.t0) as f32 / 0.15)) } else { 1.0 };
         p.alpha = t;
         let r = Rect::new((win.cx() - w * 0.5).round(), (win.y + (win.h - h) * 0.38).round().max(win.y + 6.0), w, h);
-        // Lo de atrás se apaga: ahora hay que contestar.
+        // What is behind gets dimmed: now it is time to answer.
         p.fill_rrect(win, self.chrome.radius(), Rgba::BLACK.with_alpha(0.28));
         let r = r.translate(0.0, (1.0 - t) * 8.0);
         panel(p, pal, r, 14.0);
@@ -1168,7 +1256,7 @@ impl App {
             f.draw(p, pal, b.inset_xy(12.0, 4.0), 13.5, "", true);
         }
         let yw = (p.measure(&d.yes, 13.0, Weight::Regular) + 36.0).max(96.0);
-        let no = tr("Cancelar");
+        let no = tr("Cancel");
         let nw = (p.measure(no, 13.0, Weight::Regular) + 36.0).max(96.0);
         let by = r.bottom() - 48.0;
         let yes = Rect::new(r.right() - 20.0 - yw, by, yw, 32.0);
@@ -1185,7 +1273,7 @@ impl App {
                 p.stroke_rrect(b.inset(-2.5), 11.0, 1.5, pal.accent.with_alpha(0.8));
             }
             p.text_in(text, b.inset_xy(6.0, 0.0), 13.0, Weight::Regular, ink, HAlign::Center);
-            note_control("botón", text, b, false);
+            note_control("button", text, b, false);
             if input.clicked(&b) {
                 out = Some(main);
             }
@@ -1195,15 +1283,15 @@ impl App {
         out
     }
 
-    // ------------------------------------------------------------ para el programa
+    // ------------------------------------------------------------ for the program
 
-    /// Las pestañas abiertas, para volver a abrirlas la próxima vez: carpeta y nombre.
+    /// The open tabs, to open them again next time: folder and name.
     pub fn session(&self) -> Vec<(String, Option<String>)> {
         let one = |t: &Tab| self.panes.get(&t.focus).map(|p| (p.folder(), t.name.clone()));
         self.tabs.iter().filter_map(one).collect()
     }
 
-    /// ¿Cuántos paneles tiene la pestaña a la vista?
+    /// How many panes does the visible tab have?
     pub fn shown(&self) -> usize {
         self.tab().map_or(0, |t| match &t.root {
             Node::Leaf(_) => 1,

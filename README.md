@@ -1,93 +1,115 @@
 # Termkyn
 
-Una app de [Axiokyn](https://axiokyn.com). Terminal para Linux, simple y completa, con el mismo
-diseño, los mismos ajustes y los mismos estilos que [Dokyn](https://github.com/Axiokyn/Dokyn).
+An app by [Axiokyn](https://axiokyn.com). A simple, complete terminal for Linux, with the same
+design, settings and styles as [Dokyn](https://github.com/Axiokyn/Dokyn).
 
-Es **un solo archivo** que no usa ninguna biblioteca del sistema: anda igual en cualquier
-distribución, vieja o nueva, con Wayland o con X11, en equipos de 64 bits (x86_64) y ARM (aarch64).
+It is **a single file** that uses no system library: it runs the same on any distribution, old or
+new, on Wayland or X11, on 64-bit PCs (x86_64) and ARM (aarch64).
 
-| Medido en KDE Plasma 6 (Ryzen 5 5600) | |
+| Measured on KDE Plasma 6 (Ryzen 5 5600) | |
 |---|---|
-| Memoria de una ventana | 11 a 18 MB |
-| Procesador en reposo | 0 % |
-| Mostrar 128 MB de texto | 1,6 segundos |
-| Tamaño de la AppImage | 6 MB |
+| Memory of one window | 11 to 18 MB |
+| CPU when idle | 0% |
+| Showing 128 MB of text | 1.6 seconds |
+| Size of the AppImage | 6 MB |
 
-## Instalarla
+## Installing
 
-Bajar la AppImage, darle permiso de ejecución y abrirla. Para que quede en el menú de aplicaciones:
-**Ajustes, Acerca de, Instalar**, o desde otra terminal:
+Download the AppImage, make it executable and open it. To have it in the application menu:
+**Settings, About, Install**, or from another terminal:
 
 ```
 chmod +x Termkyn-*.AppImage
-./Termkyn-*.AppImage --instalar
+./Termkyn-*.AppImage --install
 ```
 
-Se copia a la carpeta del usuario y no toca nada del sistema. `termkyn --desinstalar` borra todo lo
-que creó y deja la configuración. Si ya se usa Dokyn, la primera vez toma su aspecto: idioma, color
-de acento, botones de la ventana y fondo.
+It is copied to your own folder and touches nothing in the system. `termkyn --uninstall` deletes
+what installing created and keeps the configuration. It comes dark, with a solid background. If you
+already use Dokyn, the first time it takes its look: language, accent color, window buttons and
+background.
 
-## Qué trae
+## What it has
 
-- **Comandos que se reconocen** (bash, zsh y fish, sin configurar nada): una marca verde o roja al
-  costado de cada uno, con el error y cuánto tardó. Con el mouse sobre el comando aparecen los
-  botones para copiar lo que respondió o repetirlo, y al subir por una respuesta larga arriba queda
-  a la vista qué comando fue.
-- **Avisos**: cuando un comando largo termina y se está en otra ventana. Al tocarlo, vuelve a él.
-- **Cuidado a la vista**: la barra se pone roja como administrador y naranja en otro equipo.
-- **Pestañas y paneles**: se arrastran, se dividen a la derecha o abajo, se agrandan, y se puede
-  escribir en todos a la vez. Al arrancar puede volver a abrir las de la última vez.
-- **Desplegable**: una terminal que baja desde un borde con una tecla y se esconde sola.
-- **Un buscador de acciones** (Ctrl + Mayús + P): escribir dos letras alcanza para encontrar
-  cualquier cosa, también los comandos que ya se usaron.
-- **Enlaces y archivos**: con Ctrl y un clic, o con el teclado (Ctrl + Mayús + L).
-- **Pegar sin sustos**: si son varias líneas, primero muestra lo que se va a pegar.
-- **Copiar con Ctrl+C**: si hay texto seleccionado, copia; si no, corta el programa como siempre.
-- **Imágenes en el texto** (protocolos de Kitty, iTerm2 y Sixel), íconos de las Nerd Fonts, signos
-  unidos, emojis en color, subrayados de todo tipo y el teclado completo para los editores.
-- **Ajustes que se ven**: cada opción dice en una frase qué hace y lleva su dibujo, que la muestra
-  en acción al pasar el mouse. Los cambios se aplican al instante en todas las ventanas.
-- **En tu idioma**: español, inglés, portugués de Brasil, francés, alemán e italiano. Toma solo el
-  del sistema y se puede elegir otro.
+- **A welcome with your computer's details**: system, processor, graphics, memory and disk, with the
+  logo of your distribution and gauges. Five styles, or none. It is built in, there is no need to
+  install fastfetch, and it scrolls away with the text like any other output.
+- **A good-looking prompt with nothing to configure** (bash, zsh and fish): who you are, the folder
+  and the git branch, in nine styles and four sets of colors. If you already use Starship,
+  Powerlevel10k or something similar, yours stays.
+- **Progress, animated in the text itself**: when updating the system, installing, downloading,
+  copying or compiling, the bar the program draws comes to life right where it is, with fourteen
+  animations to choose from; if it only writes a percentage, the letters fill up. Copying gives the
+  usual text. If you prefer, it can also be a card with the speed and the time left. The progress
+  shows on the tab too.
+- **Suggestions while you type** (bash and zsh; fish already has its own): after the cursor, dimmer,
+  how the command could go on, from your history, programs and files. → accepts it, Ctrl + → takes
+  one word at a time.
+- **Passwords covered your way**: when a program asks for one, each letter is covered with a shape
+  (dots, stars, hearts, kittens and fourteen more, with four ways of coloring them). Or with a line
+  that beats and does not show how many there are. Nothing you type is kept.
+- **The cursor you like**: seven shapes, with the thickness you choose, blinking or not. It comes as
+  the plain block of any terminal.
+- **Commands it recognizes** (bash, zsh and fish, with nothing to configure): a green or red mark
+  beside each one, with the error and how long it took. With the mouse over a command, buttons show
+  up to copy its output or repeat it, and when you scroll up a long output, the command it came from
+  stays in sight at the top.
+- **Notifications**: when a long command ends while you are in another window. Clicking one takes you
+  back to it.
+- **Care in plain sight**: the bar turns red as administrator and orange on another computer.
+- **Tabs and panes**: drag them, split them to the right or below, zoom them, and type in all of them
+  at once. On start it can reopen the ones from last time.
+- **Drop-down**: a terminal that comes down from an edge with one key and hides by itself.
+- **An action finder** (Ctrl + Shift + P): typing two letters is enough to find anything, including
+  the commands you already used.
+- **Links and files**: with Ctrl and a click, or with the keyboard (Ctrl + Shift + L).
+- **Safe pasting**: if it is several lines, it first shows what is about to be pasted.
+- **Copying with Ctrl+C**: with text selected, it copies; otherwise, it stops the program as always.
+- **Images in the text** (Kitty, iTerm2 and Sixel protocols), Nerd Fonts icons, ligatures, color
+  emoji, every kind of underline and the full keyboard for editors.
+- **Settings you can see**: each option says in one sentence what it does and has its own drawing,
+  which shows it working when you hover over it. Changes apply instantly in every window.
+- **In your language**: English, Spanish, Brazilian Portuguese, French, German and Italian. It takes
+  the one of the system, and you can choose another.
 
-## Desde otra terminal
-
-```
-termkyn [opciones] [carpeta o programa]
-
--e, --ejecutar …   Corre ese programa en vez del intérprete. Va al final.
---carpeta=…        Empieza en esa carpeta.
---desplegable      Muestra o esconde la desplegable (para un atajo de teclado).
---ajustes          Abre los ajustes.
---instalar         La copia a tu carpeta y la suma al menú de aplicaciones.
---desinstalar      Borra lo que se creó al instalar (la configuración queda).
-```
-
-Las opciones también valen en inglés (`--run`, `--folder`, `--dropdown`, `--settings`, `--install`,
-`--uninstall`). La configuración está en `~/.config/termkyn/config.toml`.
-
-## Seguridad
-
-- Ningún programa de adentro puede leer lo copiado, ni escribir solo en la línea de comandos.
-- Un enlace no corre programas: si lleva a uno, se abre la carpeta donde está.
-- Lo que se pega no puede traer teclas escondidas.
-- No usa la red.
-
-## Compilarla
-
-Hace falta Rust 1.95 y `curl`, nada más: ni compilador de C ni paquetes `-dev`.
+## From another terminal
 
 ```
-./compilar.sh              # el ejecutable para este tipo de equipo (x86_64)
-./compilar.sh aarch64      # para ARM
-./empaquetar.sh            # las dos AppImage, en dist/
-cargo test --workspace     # las pruebas
+termkyn [options] [folder or program]
+
+-e, --run …     Runs that program instead of the shell. Goes last.
+--folder=…      Starts in that folder.
+--dropdown      Shows or hides the drop-down (for a keyboard shortcut).
+--settings      Opens the settings.
+--install       Copies it to your folder and adds it to the application menu.
+--uninstall     Deletes what installing created (the configuration stays).
+--version       Shows the version.
 ```
 
-Cómo está repartido: `termkyn-vt` entiende lo que mandan los programas y guarda el texto,
-`termkyn-core` dibuja y decide (sin ventanas, por eso se prueba entero sin pantalla), `termkyn` habla
-con Wayland, X11 y el sistema, y `empaquetar` arma la AppImage.
+The configuration is in `~/.config/termkyn/config.toml`.
 
-## Licencia
+## Security
 
-MIT. Las fuentes y bibliotecas que lleva adentro están en [LICENCIAS.md](LICENCIAS.md).
+- No program inside can read what you copied, or type on the command line by itself.
+- A link does not run programs: if it leads to one, the folder it is in opens instead.
+- What you paste cannot carry hidden keys.
+- It does not use the network.
+
+## Building
+
+It takes Rust 1.95 and `curl`, nothing else: no C compiler and no `-dev` packages.
+
+```
+scripts/build.sh              # the executable for a PC (x86_64)
+scripts/build.sh aarch64      # for ARM
+scripts/package.sh            # both AppImages, in dist/
+scripts/licenses.sh           # rebuilds THIRD-PARTY-LICENSES.md
+cargo test --workspace        # the tests
+```
+
+How it is split: `termkyn-vt` understands what programs send and keeps the text, `termkyn-core` draws
+and decides (without windows, which is why it can all be tested without a screen), `termkyn` talks to
+Wayland, X11 and the system, and `packager` builds the AppImage.
+
+## License
+
+MIT. The fonts and libraries it carries are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

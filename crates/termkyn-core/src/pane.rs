@@ -1,21 +1,26 @@
-//! Un panel: su terminal, por dónde se está mirando y lo que hay seleccionado.
+//! A pane: its terminal, where it is being looked at and what is selected.
 
+use crate::app::live::Live;
+use crate::app::secret::Secret;
+use crate::app::work::Job;
 use crate::geom::Rect;
 use crate::layout::PaneId;
+use crate::sysinfo::Vitals;
 use crate::view::{Area, View};
+use crate::welcome::{ENTER, Sheet};
 use std::path::Path;
 use termkyn_vt::Term;
 use termkyn_vt::select::{Link, Match, Selection};
 use termkyn_vt::term::Shell;
 
-/// Lo que la app averigua del programa que corre adentro.
+/// What the app finds out about the program running inside.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Proc {
     pub name: String,
     pub root: bool,
-    /// Conectado a otro equipo, y a cuál.
+    /// Connected to another machine, and to which.
     pub remote: Option<String>,
-    /// Corre algo además del intérprete.
+    /// Something is running besides the shell.
     pub busy: bool,
     pub cwd: String,
 }
@@ -24,7 +29,7 @@ pub struct Pane {
     pub id: PaneId,
     pub term: Term,
     pub view: View,
-    /// Todo su lugar en la ventana, y dónde va el texto (en píxeles).
+    /// Its whole place in the window, and where the text goes (in pixels).
     pub rect: Rect,
     pub text: Area,
     pub selection: Option<Selection>,
@@ -32,27 +37,99 @@ pub struct Pane {
     pub found: Vec<Match>,
     pub found_now: Option<usize>,
     pub proc: Proc,
-    /// Sonó la campana o terminó algo mientras no se miraba.
+    /// The bell rang or something finished while nobody was looking.
     pub alert: bool,
     pub flash: f64,
-    /// Terminó: con qué número.
+    /// It finished: with what number.
     pub ended: Option<i32>,
     pub born: f64,
-    /// Lo que falta bajar (positivo: subir) y lo que sobra de un renglón, en píxeles.
+    /// What is left to scroll down (positive: up) and the leftover of a row, in pixels.
     pending: f32,
     pub frac: f32,
-    /// Cuándo se movió la vista por última vez.
+    /// When the view last moved.
     pub moved_at: f64,
-    /// Por dónde va el cursor, si viaja.
+    /// Where the cursor is on its way, if it travels.
     trip: Option<(f32, f32)>,
     place: Option<(f32, f32)>,
-    /// Cuándo se apretó la última tecla.
+    /// When the last key was pressed.
     pub typed_at: f64,
-    /// Lo último que se le dijo al programa que mide.
+    /// The last size the program was told.
     pub told: (usize, usize),
     pub bar_key: u64,
-    /// Qué se estaba mirando en el último cuadro.
-    pub seen: (usize, i32),
+    /// The bar is visible and will fade out by itself: it still has to be erased.
+    pub bar_on: bool,
+    /// What was being looked at in the last frame.
+    pub seen: (Option<usize>, i32),
+    pub hello: Hello,
+    /// What it is doing, if it is one of the things that take a while.
+    pub job: Option<Box<Job>>,
+    /// The rows that show how much is left.
+    pub live: Live,
+    /// The password being typed.
+    pub secret: Secret,
+}
+
+/// The welcome of the pane.
+#[derive(Default)]
+pub enum Hello {
+    /// It has none, or it is already gone.
+    #[default]
+    No,
+    /// Waiting for the machine's data, until when: the shell starts afterwards.
+    Waiting(Option<f64>),
+    Shown(Box<Shown>),
+}
+
+pub struct Shown {
+    pub sheet: Sheet,
+    /// The drawing that goes under the text.
+    pub key: u64,
+    pub t0: f64,
+    /// When it was drawn, and whether something changed that forces a redo (the font, the colors).
+    pub at: f64,
+    pub stale: bool,
+    /// The terminal became narrower than the drawing: it is not shown until it fits again.
+    pub hidden: bool,
+    /// What the meters show, which gradually approaches the last known values.
+    pub seen: Vitals,
+    pub want: Vitals,
+    /// When it was last asked how much is in use.
+    pub asked: f64,
+}
+
+impl Shown {
+    /// Is any of the drawing visible? It is tied to its first row.
+    pub fn seen_in(&self, term: &Term) -> bool {
+        let top = term.view_top();
+        term.image_line(self.key, (top + 1).saturating_sub(self.sheet.rows)..top + term.rows()).is_some()
+    }
+
+    /// The pane is going to have `cols` columns, or already does: what is written adapts to that
+    /// width, so no row wraps and the drawing stays whole.
+    pub fn fit(&mut self, term: &mut Term, cols: usize) {
+        if let Some(new) = self.sheet.fitted(cols).filter(|n| n.cols != self.sheet.cols)
+            && term.rewrite(self.key, &self.sheet.cells(), &new.cells())
+        {
+            (self.sheet, self.stale) = (new, true);
+        }
+    }
+
+    /// Is it moving?
+    pub fn moving(&self, now: f64) -> bool {
+        now - self.t0 < ENTER || self.stale || self.gap() > 0.002
+    }
+
+    fn gap(&self) -> f32 {
+        (self.want.cpu.unwrap_or(0.0) - self.seen.cpu.unwrap_or(0.0)).abs()
+    }
+
+    /// Brings the meters closer to their value.
+    pub fn step(&mut self, dt: f32, anim: bool) {
+        let to = self.want.cpu.unwrap_or(0.0);
+        let from = self.seen.cpu.unwrap_or(0.0);
+        let k = if anim && self.gap() > 0.006 { 1.0 - (-dt * 7.0).exp() } else { 1.0 };
+        self.seen = Vitals { cpu: Some(from + (to - from) * k), ..self.want };
+    }
 }
 
 impl Pane {
@@ -80,11 +157,16 @@ impl Pane {
             typed_at: now,
             told: (0, 0),
             bar_key: 0,
-            seen: (0, 0),
+            bar_on: false,
+            seen: (None, 0),
+            hello: Hello::No,
+            job: None,
+            live: Live::default(),
+            secret: Secret::default(),
         }
     }
 
-    /// Dónde se ve la pantalla, en píxeles desde el final.
+    /// Where the screen is seen, in pixels from the end.
     fn pos(&self, ch: f32) -> f32 {
         self.term.view as f32 * ch + self.frac
     }
@@ -96,7 +178,7 @@ impl Pane {
         self.frac = px - self.term.view as f32 * ch;
     }
 
-    /// Se mueve `px` para atrás (negativo: hacia el final). `smooth`: deslizándose.
+    /// Moves `px` back (negative: toward the end). `smooth`: sliding.
     pub fn scroll(&mut self, px: f32, ch: usize, smooth: bool, now: f64) {
         let ch = ch as f32;
         self.moved_at = now;
@@ -110,14 +192,14 @@ impl Pane {
         }
     }
 
-    /// Va derecho al final (al escribir).
+    /// Goes straight to the end (when typing).
     pub fn to_bottom(&mut self) -> bool {
         let was = self.term.view != 0 || self.frac != 0.0 || self.pending != 0.0;
         (self.pending, self.frac, self.term.view) = (0.0, 0.0, 0);
         was
     }
 
-    /// Muestra la línea `abs` a un tercio de la pantalla, si no se ve.
+    /// Shows line `abs` a third of the way down the screen, if it is not in view.
     pub fn reveal(&mut self, abs: usize, always: bool, now: f64) {
         let top = self.term.view_top();
         let rows = self.term.rows();
@@ -129,7 +211,7 @@ impl Pane {
         }
     }
 
-    /// Adelanta los movimientos. Devuelve si hay que seguir dibujando.
+    /// Advances the movements. Returns whether drawing has to go on.
     pub fn tick(&mut self, dt: f32, cell: (usize, usize), smooth_cursor: bool, now: f64) -> bool {
         let (cw, ch) = (cell.0 as f32, cell.1 as f32);
         let mut busy = false;
@@ -157,7 +239,7 @@ impl Pane {
         let to = (x as f32 * cw, y as f32 * ch);
         let was = self.place.replace(to);
         busy |= self.trip.is_some();
-        // Solo viaja al escribir: con un programa dibujando sería un mosquito por la pantalla.
+        // It only travels when typing: with a program drawing it would be a mosquito around the screen.
         let human = now - self.typed_at < 0.25;
         if !smooth_cursor || self.term.view != 0 || self.frac != 0.0 {
             self.trip = None;
@@ -174,23 +256,23 @@ impl Pane {
         busy | self.trip.is_some()
     }
 
-    /// Dónde dibujar el cursor, si no está en su celda.
+    /// Where to draw the cursor, if it is not in its cell.
     pub fn cursor_at(&self) -> Option<(f32, f32)> {
-        self.trip
+        self.secret.cursor.filter(|_| self.term.view == 0 && self.frac == 0.0).or(self.trip)
     }
 
     pub fn moving(&self) -> bool {
         self.pending != 0.0 || self.trip.is_some()
     }
 
-    /// La celda bajo (`x`, `y`) en píxeles: línea absoluta y borde entre celdas más cercano.
+    /// The cell under (`x`, `y`) in pixels: absolute line and nearest edge between cells.
     pub fn edge_at(&self, x: f32, y: f32, cell: (usize, usize)) -> (usize, usize) {
         let (l, _) = self.cell_at(x, y, cell);
         let col = ((x - self.text.x0 as f32) / cell.0 as f32).round().clamp(0.0, self.term.cols() as f32);
         (l, col as usize)
     }
 
-    /// La línea absoluta y la columna bajo ese punto.
+    /// The absolute line and the column under that point.
     pub fn cell_at(&self, x: f32, y: f32, cell: (usize, usize)) -> (usize, usize) {
         let col = ((x - self.text.x0 as f32) / cell.0 as f32).floor().clamp(0.0, (self.term.cols() - 1) as f32);
         let row = ((y - self.text.y0 as f32 - self.frac.round()) / cell.1 as f32).floor();
@@ -199,7 +281,7 @@ impl Pane {
         ((l as usize).clamp(min, max - 1), col as usize)
     }
 
-    /// El número que está corriendo, si el intérprete avisa.
+    /// The number that is running, if the shell reports it.
     pub fn running(&self) -> Option<u32> {
         match self.term.shell {
             Shell::Running(id) => Some(id),
@@ -207,7 +289,7 @@ impl Pane {
         }
     }
 
-    /// ¿Se perdería algo al cerrarlo?
+    /// Would anything be lost by closing it?
     pub fn busy(&self) -> bool {
         self.ended.is_none()
             && match self.term.shell {
@@ -217,7 +299,7 @@ impl Pane {
             }
     }
 
-    /// La carpeta donde está, si es de este equipo.
+    /// The folder it is in, if it is on this machine.
     pub fn folder(&self) -> String {
         let c = &self.term.cwd;
         if !c.is_empty() && self.proc.remote.is_none() && Path::new(c).is_dir() {
@@ -226,11 +308,11 @@ impl Pane {
         self.proc.cwd.clone()
     }
 
-    /// Cómo se llama: lo que corre o, si nada, dónde está.
+    /// What it is called: what is running or, if nothing, where it is.
     pub fn title(&self, home: &Path) -> String {
         let t = self.term.title.trim();
         if let Some(c) = self.running().and_then(|id| self.term.command(id)) {
-            // Un programa que se pone título sabe mejor qué está haciendo.
+            // A program that sets its own title knows better what it is doing.
             return if self.term.in_alt() && !t.is_empty() { t.into() } else { c.text.clone() };
         }
         if self.term.shell == Shell::Unknown && !t.is_empty() {
@@ -247,7 +329,7 @@ impl Pane {
     }
 }
 
-/// El último tramo de un camino, con «~» para la carpeta personal.
+/// The last part of a path, with “~” for the home folder.
 pub fn short_path(cwd: &str, home: &Path) -> String {
     let p = Path::new(cwd);
     if p == home {

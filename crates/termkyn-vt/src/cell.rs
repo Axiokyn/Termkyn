@@ -1,8 +1,8 @@
-//! Una celda de la pantalla: el carácter, los colores y los atributos, en 16 bytes.
+//! A screen cell: the character, the colors and the attributes, in 16 bytes.
 
 use std::collections::HashMap;
 
-/// Un color: el de siempre, uno de los 256 de la paleta o uno cualquiera.
+/// A color: the default one, one of the 256 in the palette or any other.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub struct Color(u32);
 
@@ -14,6 +14,11 @@ pub enum ColorKind {
 }
 
 impl Color {
+    /// A different number for each color, to compare them.
+    pub fn bits(self) -> u32 {
+        self.0
+    }
+
     pub const DEFAULT: Color = Color(0);
 
     pub const fn index(i: u8) -> Color {
@@ -34,7 +39,7 @@ impl Color {
     }
 }
 
-/// Atributos de una celda (bits).
+/// Attributes of a cell (bits).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub struct Attr(pub u16);
 
@@ -47,15 +52,15 @@ impl Attr {
     pub const HIDDEN: u16 = 1 << 5;
     pub const STRIKE: u16 = 1 << 6;
     pub const OVERLINE: u16 = 1 << 7;
-    /// El carácter ocupa esta celda y la que sigue.
+    /// The character takes this cell and the next one.
     pub const WIDE: u16 = 1 << 8;
-    /// La segunda mitad de un carácter ancho.
+    /// The second half of a wide character.
     pub const SPACER: u16 = 1 << 9;
-    /// La última columna, que quedó vacía porque el ancho no entraba.
+    /// The last column, left empty because the wide one did not fit.
     pub const SKIP: u16 = 1 << 10;
     const UNDER_SHIFT: u16 = 11;
     const UNDER: u16 = 7 << Self::UNDER_SHIFT;
-    /// Lo que es de la celda y no del estilo con que se escribe.
+    /// What belongs to the cell and not to the style it is written with.
     pub const CELL: u16 = Self::WIDE | Self::SPACER | Self::SKIP;
 
     pub fn has(self, bit: u16) -> bool {
@@ -92,17 +97,17 @@ pub enum Underline {
     Dashed = 5,
 }
 
-/// Marca de los caracteres compuestos: el resto del número es su lugar en la tabla.
+/// Mark of composed characters: the rest of the number is their place in the table.
 const CLUSTER: u32 = 1 << 31;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Cell {
-    /// El carácter (0: vacía) o, con `CLUSTER`, uno compuesto de la tabla.
+    /// The character (0: empty) or, with `CLUSTER`, a composed one from the table.
     pub(crate) ch: u32,
     pub fg: Color,
     pub bg: Color,
     pub attr: Attr,
-    /// Enlace y color del subrayado (0: nada), en la tabla de `Extras`.
+    /// Link and underline color (0: nothing), in the `Extras` table.
     pub extra: u16,
 }
 
@@ -119,28 +124,28 @@ impl Cell {
         self.ch & CLUSTER != 0
     }
 
-    /// El carácter, si es uno solo (espacio si está vacía).
+    /// The character, if it is a single one (a space if empty).
     pub fn char(&self) -> Option<char> {
         if self.ch == 0 { Some(' ') } else { char::from_u32(self.ch) }
     }
 
-    /// Lo que identifica al dibujo de la celda.
+    /// What identifies the drawing of the cell.
     pub fn raw(&self) -> u32 {
         self.ch
     }
 }
 
-/// Los caracteres compuestos (una letra con sus tildes sueltas, un emoji con su variante…). Cada
-/// uno se guarda una vez.
+/// Composed characters (a letter with its separate accents, an emoji with its variant…). Each
+/// one is stored once.
 #[derive(Default)]
 pub struct Clusters {
     list: Vec<Box<str>>,
     index: HashMap<Box<str>, u32>,
 }
 
-/// Tope de compuestos distintos: más que eso es un archivo binario, no texto.
+/// Limit of distinct composed characters: more than that is a binary file, not text.
 const MAX_CLUSTERS: usize = 1 << 18;
-/// Cuántos bytes puede ocupar uno.
+/// How many bytes one can take.
 const MAX_CLUSTER_LEN: usize = 64;
 
 impl Clusters {
@@ -148,7 +153,7 @@ impl Clusters {
         self.list.get((cell.ch & !CLUSTER) as usize).map_or(" ", |s| s)
     }
 
-    /// Suma `c` al carácter de la celda.
+    /// Adds `c` to the character of the cell.
     pub fn append(&mut self, cell: &mut Cell, c: char) {
         let mut s = String::new();
         self.push_to(cell, &mut s);
@@ -170,7 +175,7 @@ impl Clusters {
         cell.ch = CLUSTER | id;
     }
 
-    /// Agrega el texto de la celda a `out` (un espacio si está vacía).
+    /// Appends the text of the cell to `out` (a space if empty).
     pub fn push_to(&self, cell: &Cell, out: &mut String) {
         if cell.is_cluster() {
             out.push_str(self.get(cell));
@@ -180,11 +185,11 @@ impl Clusters {
     }
 }
 
-/// Lo que muy pocas celdas tienen: un enlace, o un subrayado de otro color.
+/// What very few cells have: a link, or an underline of another color.
 #[derive(Clone, PartialEq, Eq, Hash, Default, Debug)]
 pub struct Extra {
     pub underline: Color,
-    /// La dirección, y la marca con que el programa agrupa las partes de un mismo enlace.
+    /// The address, and the mark the program uses to group the parts of one link.
     pub link: Option<(std::rc::Rc<str>, std::rc::Rc<str>)>,
 }
 
@@ -200,7 +205,7 @@ impl Extras {
         self.list.get(usize::from(id).checked_sub(1)?)?.as_ref()
     }
 
-    /// El número de `e`; `None` si no hay más lugar (hay que llamar a `keep_only`).
+    /// The number of `e`; `None` if there is no more room (`keep_only` has to be called).
     pub fn intern(&mut self, e: &Extra) -> Option<u16> {
         if *e == Extra::default() {
             return Some(0);
@@ -221,7 +226,7 @@ impl Extras {
         Some(id)
     }
 
-    /// Suelta los que no están en uso.
+    /// Drops the ones not in use.
     pub fn keep_only(&mut self, used: impl Iterator<Item = u16>) {
         let mut mark = vec![false; self.list.len() + 1];
         for id in used {
@@ -245,7 +250,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tamaño_y_colores() {
+    fn size_and_colors() {
         assert_eq!(size_of::<Cell>(), 16);
         assert_eq!(Color::index(200).kind(), ColorKind::Index(200));
         assert_eq!(Color::rgb(1, 2, 3).kind(), ColorKind::Rgb(1, 2, 3));
@@ -258,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn extras_se_reciclan() {
+    fn extras_are_recycled() {
         let mut x = Extras::default();
         let mk = |i: u8| Extra { underline: Color::index(i), link: None };
         let ids: Vec<u16> = (0..5).filter_map(|i| x.intern(&mk(i))).collect();

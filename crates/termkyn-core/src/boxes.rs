@@ -1,9 +1,9 @@
-//! Los caracteres que tienen que encajar justo con los de al lado (líneas, bloques, puntos braille
-//! y las puntas de los avisos), dibujados a mano al tamaño exacto de la celda.
+//! The characters that have to fit exactly with their neighbors (lines, blocks, braille dots
+//! and the tips of prompts), drawn by hand at the exact size of the cell.
 
 use crate::raster::Shape;
 
-/// La cobertura de `c` en una celda de `w`×`h`, con líneas de `t` píxeles.
+/// The coverage of `c` in a cell of `w`×`h`, with lines `t` pixels thick.
 pub fn draw(c: char, w: usize, h: usize, t: f32) -> Option<Vec<u8>> {
     let u = c as u32;
     let mut k = Grid { w, h, cov: vec![0; w * h] };
@@ -18,12 +18,12 @@ pub fn draw(c: char, w: usize, h: usize, t: f32) -> Option<Vec<u8>> {
         0x2594 => k.rect(0.0, 0.0, fw, (fh / 8.0).round().max(1.0), 255),
         0x2595 => k.rect((fw * 7.0 / 8.0).round(), 0.0, fw, fh, 255),
         0x2596..=0x259f => {
-            // Arriba a la izquierda, arriba a la derecha, abajo a la izquierda, abajo a la derecha.
+            // Top left, top right, bottom left, bottom right.
             let m = [4, 8, 1, 13, 9, 7, 11, 2, 6, 14][(u - 0x2596) as usize];
             k.mosaic(m, 2);
         }
         0x1fb00..=0x1fb3b => {
-            // Los seis pedazos, salteando los que ya existen como bloques.
+            // The six pieces, skipping the ones that already exist as blocks.
             let mut m = u - 0x1fb00 + 1;
             m += u32::from(m >= 21) + u32::from(m + 1 >= 42);
             k.mosaic(m, 3);
@@ -35,7 +35,7 @@ pub fn draw(c: char, w: usize, h: usize, t: f32) -> Option<Vec<u8>> {
     Some(k.cov)
 }
 
-/// ¿Lo dibuja este módulo?
+/// Is it drawn by this module?
 pub fn covers(c: char) -> bool {
     matches!(c as u32, 0x2500..=0x259f | 0x2800..=0x28ff | 0x1fb00..=0x1fb3b | 0xe0b0..=0xe0bf)
 }
@@ -47,7 +47,7 @@ struct Grid {
 }
 
 impl Grid {
-    /// Un rectángulo en píxeles enteros.
+    /// A rectangle in whole pixels.
     fn rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, a: u8) {
         let fit = |v: f32, max: usize| (v.round().max(0.0) as usize).min(max);
         let (x0, x1) = (fit(x0, self.w), fit(x1, self.w));
@@ -58,7 +58,7 @@ impl Grid {
         }
     }
 
-    /// Pedazos de 2 columnas por `rows` filas: un bit cada uno, de a pares desde arriba.
+    /// Pieces of 2 columns by `rows` rows: one bit each, in pairs from the top.
     fn mosaic(&mut self, bits: u32, rows: u32) {
         let (mx, fw) = ((self.w as f32 / 2.0).round(), self.w as f32);
         let h = self.h as f32;
@@ -78,7 +78,7 @@ impl Grid {
     }
 }
 
-/// Grosor de cada brazo (izquierda, derecha, arriba, abajo): 1 fino, 2 grueso, 3 doble.
+/// Thickness of each arm (left, right, up, down): 1 thin, 2 thick, 3 double.
 fn arms(u: u32) -> Option<[u8; 4]> {
     let i = (u - 0x2500) as usize;
     let t = |s: &[u8]| Some([s[0] - b'0', s[1] - b'0', s[2] - b'0', s[3] - b'0']);
@@ -108,7 +108,7 @@ fn lines(k: &mut Grid, u: u32, t: f32) -> Option<()> {
     let thin = t.round().max(1.0);
     let thick = (thin * 2.0).max(thin + 1.0);
     let (cx, cy) = ((w / 2.0).floor(), (h / 2.0).floor());
-    // El borde de una línea de grosor `g` centrada en `c`.
+    // The edge of a line of thickness `g` centered on `c`.
     let span = |c: f32, g: f32| {
         let a = (c - (g / 2.0).floor()).max(0.0);
         (a, a + g)
@@ -138,13 +138,13 @@ fn lines(k: &mut Grid, u: u32, t: f32) -> Option<()> {
         return Some(());
     }
     match u {
-        // Esquinas redondeadas.
+        // Rounded corners.
         0x256d..=0x2570 => {
             let (right, down) = (matches!(u, 0x256d | 0x2570), matches!(u, 0x256d | 0x256e));
             let (x0, x1) = span(cx, thin);
             let (y0, y1) = span(cy, thin);
             let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-            // Termina en un píxel entero, uno antes del borde: ahí ya es una línea recta.
+            // It ends on a whole pixel, one before the edge: by then it is already a straight line.
             let r = (if right { w - 1.0 - mx } else { mx - 1.0 }).min((h / 2.0).floor() - 1.0).max(1.0);
             let (sx, sy) = (if right { 1.0 } else { -1.0 }, if down { 1.0 } else { -1.0 });
             let mut s = Shape::default();
@@ -179,15 +179,15 @@ fn lines(k: &mut Grid, u: u32, t: f32) -> Option<()> {
     }
     let [l, r, up, dn] = arms(u)?;
     let g = |a: u8| if a == 2 { thick } else { thin };
-    // Separación de las dos líneas de una doble.
+    // Gap between the two lines of a double one.
     let d = thin.max((w / 8.0).round()).max(thin + 1.0);
-    // Por cada brazo: hacia dónde va, los de los costados y el de enfrente.
+    // For each arm: which way it goes, the ones at its sides and the opposite one.
     let mut arm = |a: u8, back: bool, flat: bool, side0: u8, side1: u8, front: u8| {
         if a == 0 {
             return;
         }
         let (c, len, across) = if flat { (cx, w, cy) } else { (cy, h, cx) };
-        // Hasta qué distancia del centro llega (positivo: pasa de largo).
+        // How far from the center it reaches (positive: it goes past).
         let reach = |near: u8, far: u8| -> f32 {
             if near == 3 {
                 -d
@@ -281,9 +281,9 @@ fn powerline(k: &mut Grid, u: u32, t: f32) {
 mod tests {
     use super::*;
 
-    /// Los que llegan a un borde lo tocan en el mismo lugar que el de al lado.
+    /// The ones that reach an edge touch it in the same place as their neighbor.
     #[test]
-    fn las_lineas_encajan() {
+    fn the_lines_fit_together() {
         for (w, h, t) in [(9usize, 19usize, 1.0f32), (10, 20, 1.4), (15, 31, 2.0), (22, 47, 3.0)] {
             let cell = |c| draw(c, w, h, t).unwrap();
             let col = |v: &[u8], x: usize| (0..h).map(|y| v[y * w + x]).collect::<Vec<_>>();
@@ -306,16 +306,16 @@ mod tests {
     }
 
     #[test]
-    fn todos_dibujan_algo_y_ninguno_igual_a_otro() {
+    fn all_draw_something_and_none_repeats() {
         let mut seen: Vec<(char, Vec<u8>)> = Vec::new();
         let all = (0x2500..0x25a0).chain(0x2801..0x2900).chain(0x1fb00..0x1fb3c).chain(0xe0b0..0xe0c0);
         for c in all.filter_map(char::from_u32) {
             assert!(covers(c));
-            let v = draw(c, 16, 33, 1.5).unwrap_or_else(|| panic!("falta {c} {:x}", c as u32));
-            assert!(v.iter().any(|a| *a > 60), "{c} {:x} vacío", c as u32);
+            let v = draw(c, 16, 33, 1.5).unwrap_or_else(|| panic!("missing {c} {:x}", c as u32));
+            assert!(v.iter().any(|a| *a > 60), "{c} {:x} empty", c as u32);
             if let Some((o, _)) = seen.iter().find(|(_, x)| *x == v) {
-                // Las dos diagonales de las puntas son las mismas.
-                assert!((c as u32) >= 0xe0bb, "{c} {:x} y {o} {:x} iguales", c as u32, *o as u32);
+                // The two diagonals of the tips are the same.
+                assert!((c as u32) >= 0xe0bb, "{c} {:x} and {o} {:x} the same", c as u32, *o as u32);
             }
             seen.push((c, v));
         }

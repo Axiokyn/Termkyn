@@ -1,6 +1,6 @@
 [package]
 name = "termkyn"
-description = "Terminal para Linux, simple y completa, en un solo ejecutable"
+description = "A simple, complete terminal for Linux, in a single executable"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,6 +23,7 @@ wayland-protocols-plasma.workspace = true
 x11rb.workspace = true
 kbvm.workspace = true
 rustix.workspace = true
+libc.workspace = true
 png.workspace = true
 miniz_oxide.workspace = true
 zune-jpeg.workspace = true

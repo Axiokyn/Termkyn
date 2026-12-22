@@ -1,4 +1,4 @@
-//! Órdenes CSI: mover el cursor, borrar, colores, modos y preguntas.
+//! CSI orders: moving the cursor, erasing, colors, modes and queries.
 
 use super::*;
 use crate::cell::Underline;
@@ -182,7 +182,7 @@ impl Core {
                 (self.modes.shape, self.modes.blink) = (shape, blink);
             }
             (0, b"!", b'p') => {
-                // Reinicio suave: modos y estilo, sin tocar lo escrito.
+                // Soft reset: modes and style, without touching what is written.
                 let keep = self.modes;
                 self.modes =
                     Modes { paste: keep.paste, mouse: keep.mouse, encoding: keep.encoding, ..Modes::default() };
@@ -230,7 +230,7 @@ impl Core {
         self.pending = false;
         match what {
             0 => {
-                // Desde el principio es borrar todo: lo que había queda en el historial.
+                // From the start means erasing everything: what was there stays in the history.
                 if (x, y) == (0, 0) {
                     return self.erase_display(2);
                 }
@@ -401,7 +401,7 @@ impl Core {
         }
     }
 
-    /// Cómo está un modo: 0 no existe, 1 prendido, 2 apagado.
+    /// How a mode is: 0 does not exist, 1 on, 2 off.
     fn mode(&self, m: u16) -> u8 {
         let md = &self.modes;
         let on = match m {
@@ -434,7 +434,7 @@ impl Core {
         2 - u8::from(on)
     }
 
-    /// Qué terminal es y qué sabe hacer: colores, Sixel y portapapeles.
+    /// Which terminal it is and what it can do: colors, Sixel and clipboard.
     pub(super) fn device(&mut self) {
         self.say("\x1b[?62;4;22;52c");
     }
@@ -461,7 +461,7 @@ impl Core {
         }
     }
 
-    /// DECRQSS: cómo está puesto algo.
+    /// DECRQSS: how something is set.
     pub(super) fn status_string(&mut self, what: &[u8]) {
         let v = match what {
             b"m" => {
@@ -508,7 +508,7 @@ impl Core {
         self.say(&format!("\x1bP1$r{v}\x1b\\"));
     }
 
-    /// XTGETTCAP: qué valor tiene una capacidad de terminfo.
+    /// XTGETTCAP: what value a terminfo capability has.
     pub(super) fn capabilities(&mut self, names: &[u8]) {
         for hex in names.split(|b| *b == b';') {
             let name: Option<Vec<u8>> = hex
@@ -539,7 +539,7 @@ impl Core {
     }
 }
 
-/// El color de `38:5:n`, `38:2:r:g:b` y `38:2::r:g:b`.
+/// The color of `38:5:n`, `38:2:r:g:b` and `38:2::r:g:b`.
 fn color_of(g: &[u16]) -> Option<Color> {
     let b = |v: u16| v.min(255) as u8;
     match *g {
@@ -550,7 +550,7 @@ fn color_of(g: &[u16]) -> Option<Color> {
     }
 }
 
-/// El color de `38;5;n` y `38;2;r;g;b`: cada número viene por separado.
+/// The color of `38;5;n` and `38;2;r;g;b`: each number comes separately.
 fn next_color<'a>(it: &mut impl Iterator<Item = &'a [u16]>) -> Option<Color> {
     let mut one = || it.next().map(|g| g[0].min(255) as u8);
     match one()? {

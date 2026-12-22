@@ -1,8 +1,8 @@
-# Licencias de lo que va adentro de Termkyn
+# Licenses of what goes inside Termkyn
 
-Termkyn es software libre con licencia MIT (ver `LICENSE`). Adentro lleva estas fuentes y bibliotecas, cada una con la suya.
+Termkyn is free software under the MIT license (see `LICENSE`). It carries these fonts and libraries, each under its own.
 
-## Fuentes
+## Fonts
 
 ### JetBrains Mono
 
@@ -128,9 +128,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Bibliotecas de Rust
+## Rust libraries
 
-| Biblioteca | Versión | Licencia |
+| Library | Version | License |
 | --- | --- | --- |
 | ab_glyph | 0.2.33 | Apache-2.0 |
 | ab_glyph_rasterizer | 0.1.10 | Apache-2.0 |
@@ -226,7 +226,7 @@ SOFTWARE.
 | zune-core | 0.5.5 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib |
 
-## Textos
+## Texts
 
 ### ab_glyph, ab_glyph_rasterizer, owned_ttf_parser
 

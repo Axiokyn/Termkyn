@@ -1,10 +1,11 @@
-//! Las letras de la terminal: elige la fuente de cada carácter, la ajusta a la celda y guarda el
-//! dibujo ya hecho.
+//! The letters of the terminal: picks the font for each character, fits it to the cell and
+//! keeps the finished drawing.
 
 use crate::boxes;
 use crate::config;
 use crate::emoji::{self, ShapePen};
 use crate::fontdb::{self, Found, Style};
+use crate::geom::Rect;
 use crate::raster::Shape;
 use harfrust::{Buffer, ShapeOptions, ShaperFont};
 use skrifa::instance::{Location, LocationRef, Size};
@@ -15,25 +16,25 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-/// Las que vienen con la app: JetBrains Mono y los íconos de Nerd Fonts.
-pub static ROMAN: &[u8] = include_bytes!("../fuentes/JetBrainsMono.ttf");
-static ITALIC: &[u8] = include_bytes!("../fuentes/JetBrainsMono-Italic.ttf");
-static SYMBOLS: &[u8] = include_bytes!("../fuentes/SymbolsNerdFontMono.ttf");
+/// The ones that come with the app: JetBrains Mono and the Nerd Fonts icons.
+pub static ROMAN: &[u8] = include_bytes!("../fonts/JetBrainsMono.ttf");
+static ITALIC: &[u8] = include_bytes!("../fonts/JetBrainsMono-Italic.ttf");
+static SYMBOLS: &[u8] = include_bytes!("../fonts/SymbolsNerdFontMono.ttf");
 
-/// El nombre de la que trae la app.
+/// The name of the one the app comes with.
 pub const OWN: &str = "JetBrains Mono";
 
-/// Avisa, desde otro hilo, que hay algo nuevo para dibujar.
+/// Tells, from another thread, that there is something new to draw.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub enum Ink {
-    /// Cobertura: toma el color del texto.
+    /// Coverage: takes the color of the text.
     Mask(Vec<u8>),
-    /// Con sus propios colores (RGBA con la opacidad aplicada).
+    /// With its own colors (RGBA with the opacity applied).
     Color(Vec<u8>),
 }
 
-/// Un dibujo, ubicado desde la esquina de arriba a la izquierda de la celda.
+/// A drawing, placed from the top left corner of the cell.
 pub struct Glyph {
     pub left: i32,
     pub top: i32,
@@ -44,13 +45,13 @@ pub struct Glyph {
 
 pub type Drawn = Rc<[Glyph]>;
 
-/// Medidas de la celda, en píxeles.
+/// Measurements of the cell, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub w: usize,
     pub h: usize,
     pub baseline: i32,
-    /// Grosor de las líneas.
+    /// Thickness of the lines.
     pub line: f32,
     pub under: i32,
     pub strike: i32,
@@ -58,7 +59,7 @@ pub struct Metrics {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// La elegida (o la de la app).
+    /// The chosen one (or the app's).
     Text,
     Icons,
     Emoji,
@@ -73,7 +74,7 @@ struct Face {
     upem: f32,
     px: f32,
     kind: Kind,
-    /// Lo que no trae la fuente y hay que imitar.
+    /// What the font does not include and has to be imitated.
     bolder: f32,
     slanted: bool,
 }
@@ -119,7 +120,7 @@ impl Face {
         m.advance_width(g).unwrap_or(0.0) * self.px / self.upem
     }
 
-    /// El contorno a `k` de su tamaño.
+    /// The outline at `k` of its size.
     fn shape(&self, g: GlyphId, k: f32) -> Option<Shape> {
         let o = self.font.outline_glyphs().get(g)?;
         let mut pen = ShapePen::default();
@@ -134,7 +135,39 @@ impl Face {
     }
 }
 
-/// Un contorno hecho cobertura, corrido (`dx`, `dy`) desde la esquina de la celda.
+/// The outline of an icon from the symbol font, as large as fits in `r`, centered.
+pub fn symbol(c: char, r: Rect) -> Option<tiny_skia::Path> {
+    struct Pen(tiny_skia::PathBuilder);
+    impl skrifa::outline::OutlinePen for Pen {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.move_to(x, -y);
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.line_to(x, -y);
+        }
+        fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
+            self.0.quad_to(a, -b, x, -y);
+        }
+        fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
+            self.0.cubic_to(a, -b, c, -d, x, -y);
+        }
+        fn close(&mut self) {
+            self.0.close();
+        }
+    }
+    let font = FontRef::from_index(SYMBOLS, 0).ok()?;
+    let g = font.charmap().map(c).filter(|g| g.to_u32() != 0)?;
+    let mut pen = Pen(tiny_skia::PathBuilder::new());
+    let at = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+    font.outline_glyphs().get(g)?.draw(at, &mut pen).ok()?;
+    let p = pen.0.finish()?;
+    let b = p.compute_tight_bounds()?;
+    let k = (r.w / b.width().max(1.0)).min(r.h / b.height().max(1.0));
+    let (dx, dy) = (r.cx() - (b.left() + b.right()) * 0.5 * k, r.cy() - (b.top() + b.bottom()) * 0.5 * k);
+    p.transform(tiny_skia::Transform::from_row(k, 0.0, 0.0, k, dx, dy))
+}
+
+/// An outline turned into coverage, shifted (`dx`, `dy`) from the corner of the cell.
 fn ink(s: &Shape, dx: f32, dy: f32, bolder: f32, slanted: bool) -> Option<Glyph> {
     let s = if slanted { s.map(|x, y| (x - y * 0.2 + dx, y + dy)) } else { s.map(|x, y| (x + dx, y + dy)) };
     let b = s.bounds()?;
@@ -155,13 +188,14 @@ type Answer = (char, bool, Option<Found>);
 
 pub struct TermFont {
     pub m: Metrics,
-    /// Cambia cuando hay letras nuevas (o es otra fuente): lo dibujado antes ya no vale.
+    /// Changes when there are new letters (or it is another font): what was drawn before is no
+    /// longer valid.
     pub generation: u64,
     px: f32,
     family: String,
     ligatures: bool,
     faces: Vec<Face>,
-    /// La de cada variante (normal, negrita, cursiva, las dos).
+    /// The one for each variant (regular, bold, italic, both).
     styles: [Option<usize>; 4],
     icons: usize,
     ascii: Vec<Option<Drawn>>,
@@ -182,8 +216,8 @@ fn next_generation() -> u64 {
 }
 
 impl TermFont {
-    /// `scale`: píxeles por punto lógico. Sin `wake`, lo que no está en las fuentes ya abiertas no se
-    /// busca (pruebas y miniaturas).
+    /// `scale`: pixels per logical point. Without `wake`, what is not in the fonts already open is
+    /// not searched for (tests and thumbnails).
     pub fn new(cfg: &config::Text, size: f32, scale: f32, wake: Option<Wake>) -> TermFont {
         let px = (size * 96.0 / 72.0 * scale).clamp(4.0, 400.0);
         let plain = Style::default();
@@ -217,7 +251,7 @@ impl TermFont {
         f
     }
 
-    /// La cara de esa variante, abriéndola la primera vez.
+    /// The face of that variant, opening it the first time.
     fn style(&mut self, s: Style) -> usize {
         if let Some(i) = self.styles[s.index()] {
             return i;
@@ -238,7 +272,7 @@ impl TermFont {
         i
     }
 
-    /// Las respuestas del buscador. Devuelve si hay algo nuevo para dibujar.
+    /// The answers from the finder. Returns whether there is something new to draw.
     pub fn poll(&mut self) -> bool {
         let Some((_, rx)) = &self.finder else { return false };
         let mut any = false;
@@ -266,7 +300,7 @@ impl TermFont {
         let (tx, _) = self.finder.get_or_insert_with(|| {
             let (tx, requests) = channel::<(char, bool)>();
             let (answers, rx) = channel::<Answer>();
-            let _ = std::thread::Builder::new().name("fuentes".into()).spawn(move || {
+            let _ = std::thread::Builder::new().name("fonts".into()).spawn(move || {
                 for (c, color) in requests {
                     if answers.send((c, color, fontdb::covering(c, color))).is_err() {
                         break;
@@ -294,7 +328,7 @@ impl TermFont {
         i
     }
 
-    /// En qué cara está `c`. `None`: en ninguna todavía.
+    /// Which face `c` is in. `None`: in none yet.
     fn resolve(&mut self, c: char, s: Style, color: bool) -> Option<(usize, GlyphId)> {
         let hit = |f: &TermFont, i: usize| f.faces.get(i)?.id(c).map(|g| (i, g));
         if !color {
@@ -311,11 +345,11 @@ impl TermFont {
             }
         }
         self.ask(c, color);
-        // Sin emoji de colores, el que haya.
+        // With no color emoji, whichever there is.
         if color { self.resolve(c, s, false) } else { None }
     }
 
-    /// `c` en `cells` celdas. `room`: la celda de al lado está libre (un ícono puede ocuparla).
+    /// `c` in `cells` cells. `room`: the neighboring cell is free (an icon can take it).
     pub fn char(&mut self, c: char, s: Style, cells: usize, room: bool) -> Drawn {
         let fast = (c.is_ascii() && cells == 1).then(|| s.index() * 128 + c as usize);
         if let Some(d) = fast.and_then(|i| self.ascii[i].clone()) {
@@ -349,7 +383,8 @@ impl TermFont {
         }
         match self.resolve(c, s, emoji_by_default(c, cells)) {
             Some((i, g)) => self.place(i, g, cells, room, 0.0, 0.0),
-            // Se está buscando: todavía nada. Si ya se buscó y no hay, un cuadro vacío.
+            // It is being searched for: nothing yet. If it was already searched and there is none, an empty
+            // box.
             None if self.wake.is_some() && self.pending(c) => None,
             None => {
                 let mut b = Shape::default();
@@ -367,7 +402,7 @@ impl TermFont {
         self.found.is_empty() && self.asked.iter().any(|(a, _)| *a == c)
     }
 
-    /// El glifo `g` de la cara `i`, acomodado en la celda.
+    /// The glyph `g` of face `i`, arranged in the cell.
     fn place(&self, i: usize, g: GlyphId, cells: usize, room: bool, ox: f32, oy: f32) -> Option<Glyph> {
         let face = self.faces.get(i)?;
         let (w, h) = ((self.m.w * cells) as f32, self.m.h as f32);
@@ -382,8 +417,9 @@ impl TermFont {
                 self.outline(face, g, w, ox, oy)
             }
             Kind::Icons => {
-                // El cuadro de la letra entera, centrado a lo alto; con lugar al lado, más grande.
-                let side = if room { (w * 1.75).min(h * 0.86) } else { w.min(h * 0.86) };
+                // The box of the whole letter, centered vertically; with room beside it, larger, without
+                // touching the text that follows.
+                let side = if room { (w * 1.62).min(h * 0.86) } else { w.min(h * 0.86) };
                 let k = side / face.px;
                 let m = face.font.metrics(Size::new(side), LocationRef::default());
                 let top = (h - (m.ascent - m.descent)) / 2.0 + m.ascent;
@@ -395,13 +431,13 @@ impl TermFont {
 
     fn outline(&self, face: &Face, g: GlyphId, w: f32, ox: f32, oy: f32) -> Option<Glyph> {
         let adv = face.advance(g);
-        // Las de otras fuentes pueden ser más anchas que su lugar.
+        // The ones from other fonts may be wider than their place.
         let k = if face.kind != Kind::Text && adv > w + 0.5 { w / adv } else { 1.0 };
         let dx = if adv > 0.0 { (w - adv * k) / 2.0 } else { 0.0 };
         ink(&face.shape(g, k)?, dx + ox, self.m.baseline as f32 + oy, face.bolder, face.slanted)
     }
 
-    /// Una letra hecha de varias partes (acentos sueltos, emoji compuestos).
+    /// A letter made of several parts (loose accents, compound emoji).
     pub fn cluster(&mut self, text: &str, s: Style, cells: usize) -> Drawn {
         let key = (text.into(), s, cells as u8);
         if let Some(d) = self.texts.get(&key) {
@@ -441,9 +477,9 @@ impl TermFont {
             .collect()
     }
 
-    /// Los signos que la fuente une en uno solo («=>», «!=»). `None`: no une nada.
+    /// The signs the font joins into a single one (“=>”, “!=”). `None`: it joins nothing.
     pub fn joined(&mut self, text: &str, s: Style) -> Option<Drawn> {
-        // «]#» es como termina la línea de root en muchos sistemas: unido parece un error.
+        // “]#” is how the root prompt ends on many systems: joined, it looks like an error.
         if !self.ligatures || text.contains("]#") {
             return None;
         }
@@ -471,7 +507,7 @@ impl TermFont {
         let k = face.px / face.upem;
         let mut out = Vec::new();
         for g in &glyphs {
-            // Al lugar de la celda, que mide píxeles enteros.
+            // To the place of the cell, which measures whole pixels.
             let cell = (g.pen * k / adv).round();
             let Some(shape) = face.shape(g.id, 1.0) else { continue };
             let x = cell * self.m.w as f32 + (self.m.w as f32 - adv) / 2.0 + g.x * k;
@@ -483,7 +519,7 @@ impl TermFont {
 
 struct Shaped {
     id: GlyphId,
-    /// Dónde empieza y cuánto se corre, en unidades de la fuente.
+    /// Where it starts and how much it is shifted, in font units.
     pen: f32,
     x: f32,
     y: f32,
@@ -531,17 +567,17 @@ fn measure(face: &Face, line_height: f32) -> Metrics {
     }
 }
 
-/// Los íconos de los avisos modernos (zonas de uso privado).
+/// The icons of modern prompts (private use areas).
 fn is_icon(c: char) -> bool {
     matches!(c as u32, 0xe000..=0xe0af | 0xe0c0..=0xf8ff | 0xf0000..=0x10ffff)
 }
 
-/// ¿Va a colores sin que el texto lo pida?
+/// Is it shown in color without the text asking for it?
 fn emoji_by_default(c: char, cells: usize) -> bool {
     cells == 2 && matches!(c as u32, 0x2300..=0x2bff | 0x1f000..=0x1faff)
 }
 
-/// ¿Puede ser parte de una unión de signos?
+/// Can it be part of a ligature of signs?
 pub fn joins(c: char) -> bool {
     matches!(
         c,
@@ -584,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn medidas_y_letras() {
+    fn sizes_and_letters() {
         let mut f = font(12.0);
         assert_eq!((f.m.w, f.m.h), (10, 21));
         assert!(f.m.under < f.m.h as i32 && f.m.strike > 4);
@@ -598,22 +634,22 @@ mod tests {
             Ink::Mask(m) => m.iter().map(|v| u32::from(*v)).sum::<u32>(),
             Ink::Color(_) => 0,
         };
-        assert!(sum(&b) > sum(&a) * 11 / 10, "la negrita se nota");
+        assert!(sum(&b) > sum(&a) * 11 / 10, "bold shows");
         assert!(f.char(' ', Style::default(), 1, false).is_empty());
     }
 
     #[test]
-    fn uniones_y_acentos() {
+    fn ligatures_and_accents() {
         let mut f = font(12.0);
         let s = Style::default();
         assert!(f.joined("=>", s).is_some() && f.joined("!=", s).is_some() && f.joined("()", s).is_none());
-        assert!(f.joined("~]#", s).is_none(), "la línea de root");
+        assert!(f.joined("~]#", s).is_none(), "the line of root");
         let e = f.cluster("e\u{301}", s, 1);
         assert!(!e.is_empty() && e.iter().all(|g| g.left >= -1 && g.left + g.w as i32 <= 12));
     }
 
     #[test]
-    fn iconos_mas_grandes_con_lugar() {
+    fn bigger_icons_when_there_is_room() {
         let mut f = font(12.0);
         let (a, b) = (f.char('\u{f07c}', Style::default(), 1, false), f.char('\u{f07c}', Style::default(), 1, true));
         assert!(b[0].w > a[0].w, "{} {}", b[0].w, a[0].w);

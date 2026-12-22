@@ -1,9 +1,11 @@
-//! Un programa corriendo adentro de un panel: su terminal de verdad (pty), lo que falta mandarle y
-//! qué está haciendo.
+//! A program running inside a pane: its real terminal (pty), what is still to be sent to it and
+//! what it is doing.
 
 use crate::shell::{self, Launch};
 use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, unlockpt};
-use rustix::termios::{InputModes, OptionalActions, Pid, Winsize, tcgetattr, tcgetpgrp, tcsetattr, tcsetwinsize};
+use rustix::termios::{
+    InputModes, LocalModes, OptionalActions, Pid, Winsize, tcgetattr, tcgetpgrp, tcsetattr, tcsetwinsize,
+};
 use std::collections::VecDeque;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
@@ -14,7 +16,7 @@ use termkyn_core::app::Size;
 use termkyn_core::layout::PaneId;
 use termkyn_core::pane::Proc;
 
-/// Lo más que se guarda para un programa que no lee.
+/// The most that is kept for a program that doesn't read.
 const MAX_QUEUE: usize = 64 << 20;
 
 pub struct Pty {
@@ -22,14 +24,14 @@ pub struct Pty {
     pid: Pid,
     shell: bool,
     queue: VecDeque<u8>,
-    /// Ya no contesta.
+    /// It no longer answers.
     pub over: bool,
-    /// Cuándo se miró por última vez qué corre, y si hace falta mirar de nuevo.
+    /// When we last looked at what is running, and whether we need to look again.
     pub looked: f64,
     pub stale: bool,
 }
 
-/// Terminó el programa de un panel.
+/// A pane's program ended.
 pub struct Done(pub PaneId, pub i32);
 
 fn winsize(s: Size) -> Winsize {
@@ -37,7 +39,7 @@ fn winsize(s: Size) -> Winsize {
 }
 
 impl Pty {
-    /// Arranca el programa. Cuando termine, avisa por `done` y con `wake`.
+    /// Starts the program. When it ends, it reports through `done` and with `wake`.
     pub fn spawn(
         id: PaneId,
         l: &Launch,
@@ -50,7 +52,7 @@ impl Pty {
         unlockpt(&fd)?;
         let side = ioctl_tiocgptpeer(&fd, flags)?;
         if let Ok(mut t) = tcgetattr(&side) {
-            // Que borrar una letra con acento la borre entera.
+            // So that deleting an accented letter deletes all of it.
             t.input_modes |= InputModes::IUTF8;
             let _ = tcsetattr(&side, OptionalActions::Now, &t);
         }
@@ -69,7 +71,7 @@ impl Pty {
         new_session(&mut c);
         let mut child = c.spawn()?;
         let pid = Pid::from_child(&child);
-        std::thread::Builder::new().name("termkyn-espera".into()).stack_size(64 << 10).spawn(move || {
+        std::thread::Builder::new().name("termkyn-wait".into()).stack_size(64 << 10).spawn(move || {
             let code = child.wait().map_or(0, |s| s.code().unwrap_or_else(|| 128 + s.signal().unwrap_or(0)));
             let _ = done.send(Done(id, code));
             wake();
@@ -82,7 +84,7 @@ impl Pty {
         let _ = tcsetwinsize(&self.fd, winsize(s));
     }
 
-    /// Le manda algo. Lo que no entra queda para después.
+    /// Sends it something. What doesn't fit is left for later.
     pub fn write(&mut self, data: &[u8]) {
         if self.queue.len() + data.len() <= MAX_QUEUE {
             self.queue.extend(data);
@@ -107,7 +109,7 @@ impl Pty {
         }
     }
 
-    /// Lee lo que haya. `None`: no queda nada por ahora.
+    /// Reads whatever there is. `None`: nothing left for now.
     pub fn read(&mut self, buf: &mut [u8]) -> Option<usize> {
         loop {
             match rustix::io::read(&self.fd, &mut *buf) {
@@ -122,7 +124,14 @@ impl Pty {
         None
     }
 
-    /// Qué programa está adelante, dónde y con qué permisos.
+    /// Is it asking for a password? The program turned off the echo of what is typed, but keeps
+    /// reading it line by line. (Editors and shells turn off both.)
+    pub fn secret(&self) -> bool {
+        tcgetattr(&self.fd)
+            .is_ok_and(|t| t.local_modes.contains(LocalModes::ICANON) && !t.local_modes.contains(LocalModes::ECHO))
+    }
+
+    /// Which program is in the foreground, where and with which permissions.
     pub fn look(&self) -> Proc {
         let front = tcgetpgrp(self.fd.as_fd()).unwrap_or(self.pid);
         let me = front.as_raw_nonzero().get();
@@ -136,15 +145,20 @@ impl Pty {
     }
 }
 
-/// Una sesión nueva, con esta terminal como la suya.
+/// A new session, with this terminal as its own.
 #[allow(unsafe_code)]
 fn new_session(c: &mut Command) {
-    // SAFETY: entre el fork y el exec solo se hacen llamadas directas al sistema: nada de memoria
-    // ni de trabas.
+    // SAFETY: between the fork and the exec only direct system calls are made: no memory
+    // allocation and no locks.
     unsafe {
         c.pre_exec(|| {
             rustix::process::setsid()?;
             rustix::process::ioctl_tiocsctty(rustix::stdio::stdin())?;
+            // Every signal, back to its default. Opened from a script in the background, this process
+            // ignores Ctrl+C, and without this everything inside ignored it too.
+            for s in 1..32 {
+                libc::signal(s, libc::SIG_DFL);
+            }
             Ok(())
         });
     }
@@ -158,7 +172,7 @@ fn read_proc(pid: i32) -> Option<Proc> {
         line.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
     let first = args.first().map(|a| shell::base_name(a).to_string()).filter(|a| !a.is_empty());
     let comm = comm.trim().to_string();
-    // `comm` se corta en 15 letras; el primer argumento puede ser cualquier cosa.
+    // `comm` is cut at 15 characters; the first argument can be anything.
     let name = match first {
         Some(f) if f.starts_with(&comm) => f,
         _ => comm,
@@ -171,12 +185,12 @@ fn read_proc(pid: i32) -> Option<Proc> {
     Some(Proc { name, root, remote, busy: false, cwd })
 }
 
-/// A qué equipo va un `ssh`.
+/// Which host an `ssh` goes to.
 fn ssh_host(args: &[String]) -> Option<String> {
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
         if let Some(o) = a.strip_prefix('-') {
-            // Las opciones que llevan algo después.
+            // The options that take something after them.
             if o.len() == 1 && "BbcDEeFIiJLlmOopQRSWw".contains(o) {
                 it.next();
             }
@@ -194,6 +208,10 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn until(p: &mut Pty, what: &str) -> String {
+        read_until(p, |s| s.contains(what))
+    }
+
+    fn read_until(p: &mut Pty, done: impl Fn(&str) -> bool) -> String {
         let (mut out, mut buf) = (Vec::new(), [0u8; 4096]);
         let t = Instant::now();
         while t.elapsed() < Duration::from_secs(5) {
@@ -201,25 +219,50 @@ mod tests {
                 Some(n) => out.extend_from_slice(&buf[..n]),
                 None => std::thread::sleep(Duration::from_millis(3)),
             }
-            if String::from_utf8_lossy(&out).contains(what) {
+            if done(&String::from_utf8_lossy(&out)) {
                 break;
             }
         }
         String::from_utf8_lossy(&out).into_owned()
     }
 
+    /// Opened from a script in the background (`termkyn &`) it inherits ignoring Ctrl+C: what runs
+    /// inside must not inherit it.
     #[test]
-    fn un_interprete_de_verdad() {
+    #[allow(unsafe_code)]
+    fn ctrl_c_works_even_when_opened_from_a_script() {
+        let l = Launch {
+            argv: vec!["/bin/sh".into(), "-c".into(), "grep SigIgn /proc/self/status".into()],
+            env: Vec::new(),
+            cwd: "/".into(),
+            shell: false,
+        };
+        let size = Size { cols: 80, rows: 24, w: 800, h: 480 };
+        // SAFETY: it only changes what this process does with two signals, and then restores it.
+        let old = unsafe { [libc::SIGINT, libc::SIGQUIT].map(|s| (s, libc::signal(s, libc::SIG_IGN))) };
+        let mut p = Pty::spawn(8, &l, size, std::sync::mpsc::channel().0, || {}).unwrap();
+        let out = read_until(&mut p, |s| s.contains('\n'));
+        for (s, h) in old {
+            // SAFETY: same here.
+            unsafe { libc::signal(s, h) };
+        }
+        let mask = out.split_whitespace().nth(1).and_then(|m| u64::from_str_radix(m, 16).ok());
+        // (From 32 on they are internal to the system.)
+        assert_eq!(mask.map(|m| m & 0x7fff_ffff), Some(0), "{out:?}");
+    }
+
+    #[test]
+    fn a_real_shell() {
         let l = Launch {
             argv: vec!["/bin/sh".into()],
-            env: vec![("PS1".into(), "listo ".into())],
+            env: vec![("PS1".into(), "ready ".into())],
             cwd: "/usr".into(),
             shell: true,
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let size = Size { cols: 91, rows: 33, w: 910, h: 660 };
         let mut p = Pty::spawn(7, &l, size, tx, || {}).unwrap();
-        assert!(until(&mut p, "listo ").contains("listo "));
+        assert!(until(&mut p, "ready ").contains("ready "));
         assert!(!p.look().busy && p.look().cwd == "/usr" && !p.look().root);
         p.write(b"stty size; cd /etc; tty\n");
         let out = until(&mut p, "/dev/pts");
@@ -230,22 +273,41 @@ mod tests {
         assert_eq!(p.look().cwd, "/etc");
         p.write(b"sleep 60\n");
         let t = Instant::now();
-        while !p.look().busy && t.elapsed() < Duration::from_secs(3) {
+        // (For an instant it is still a copy of the shell.)
+        while p.look().name != "sleep" && t.elapsed() < Duration::from_secs(3) {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!((p.look().busy, p.look().name.as_str()), (true, "sleep"));
-        // Ctrl+C llega como señal: la sesión es propia.
+        // Ctrl+C arrives as a signal: the session is its own.
         p.write(b"\x03");
+        // What is typed before the notice comes back may be lost along with the signal.
+        let back = |s: &str| s.split_once("^C").is_some_and(|(_, s)| s.contains("ready "));
+        let out = read_until(&mut p, back);
+        assert!(back(&out), "{out:?}");
+        // It asks for a password, and once finished it no longer does.
+        assert!(!p.secret());
+        let ask = |p: &mut Pty, on: bool| {
+            let t = Instant::now();
+            while p.secret() != on && t.elapsed() < Duration::from_secs(3) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            p.secret()
+        };
+        p.write(b"stty -echo; read x; stty echo; echo b$x\n");
+        assert!(ask(&mut p, true));
+        p.write(b"token\n");
+        let out = until(&mut p, "btoken");
+        assert!(out.contains("btoken") && !ask(&mut p, false), "{out:?}");
         p.write(b"exit 3\n");
         let d = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!((d.0, d.1), (7, 3));
     }
 
     #[test]
-    fn equipos_de_ssh() {
+    fn ssh_hosts() {
         let h = |s: &str| ssh_host(&s.split(' ').map(String::from).collect::<Vec<_>>());
-        assert_eq!(h("ssh ana@casa").as_deref(), Some("casa"));
-        assert_eq!(h("ssh -p 22 -v -i clave casa ls").as_deref(), Some("casa"));
+        assert_eq!(h("ssh ana@home").as_deref(), Some("home"));
+        assert_eq!(h("ssh -p 22 -v -i key home ls").as_deref(), Some("home"));
         assert_eq!(h("ssh -V"), None);
     }
 }

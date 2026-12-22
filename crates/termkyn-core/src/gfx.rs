@@ -1,5 +1,5 @@
-//! Dibujo en coordenadas lógicas con escala `s` a píxeles físicos, con el procesador, sobre un
-//! `PixmapMut` de tiny-skia. Es el de Dokyn, sin la parte de OpenGL.
+//! Drawing in logical coordinates with scale `s` to physical pixels, on the CPU, over a
+//! tiny-skia `PixmapMut`. It is Dokyn's, without the OpenGL part.
 
 use crate::color::Rgba;
 use crate::geom::Rect;
@@ -12,20 +12,20 @@ use tiny_skia::{
     PixmapMut, PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
-/// Color premultiplicado.
+/// Premultiplied color.
 type Premul = [f32; 4];
-/// Rectángulo `[x, y, ancho, alto]` en píxeles físicos.
+/// Rectangle `[x, y, width, height]` in physical pixels.
 type Quad = [f32; 4];
 
-/// Las sombras de hasta tantos píxeles se guardan armadas (256 KiB cada una como mucho).
+/// Shadows of up to this many pixels are kept prebuilt (256 KiB each at most).
 const SHADOW_IMG_MAX: f32 = 65_536.0;
 
-/// Recursos compartidos por todas las ventanas.
+/// Resources shared by all windows.
 pub struct Res {
     pub fonts: Fonts,
     pub glyphs: GlyphCache,
     shadows: HashMap<(u32, u32), Rc<Pixmap>>,
-    /// Sombras chicas ya armadas enteras, por (radio, desenfoque, ancho, alto) físicos.
+    /// Small shadows already built whole, by physical (radius, blur, width, height).
     shadow_imgs: HashMap<(u32, u32, u32, u32), Rc<Pixmap>>,
 }
 
@@ -34,15 +34,15 @@ impl Res {
         Res { fonts, glyphs: GlyphCache::default(), shadows: HashMap::new(), shadow_imgs: HashMap::new() }
     }
 
-    /// Suelta lo que se puede volver a armar (sombras y trazados), para liberar memoria cuando
-    /// se cierra un menú grande.
+    /// Drops what can be built again (shadows and paths), to free memory when a large menu is
+    /// closed.
     pub fn trim(&mut self) {
         self.shadows.clear();
         self.shadow_imgs.clear();
     }
 
-    /// Sombra entera de `w`×`h` píxeles armada con la base de `(rad, blur)`, guardada para
-    /// copiarla tal cual: todas las celdas de una grilla tienen la misma.
+    /// Whole shadow of `w`×`h` pixels built from the `(rad, blur)` base, kept so it can be copied
+    /// as is: all the cells of a grid have the same one.
     fn shadow_img(&mut self, rad: u32, blur: u32, w: u32, h: u32) -> Option<Rc<Pixmap>> {
         let key = (rad, blur, w, h);
         if let Some(p) = self.shadow_imgs.get(&key) {
@@ -67,7 +67,7 @@ impl Res {
         Some(rc)
     }
 
-    /// Sombra base (9 partes) para un radio y desenfoque en píxeles físicos.
+    /// Base shadow (9 parts) for a radius and blur in physical pixels.
     fn shadow_tile(&mut self, rad: u32, blur: u32) -> Option<Rc<Pixmap>> {
         let key = (rad, blur);
         if let Some(p) = self.shadows.get(&key) {
@@ -76,7 +76,7 @@ impl Res {
         let edge = rad + 2 * blur;
         let size = 2 * edge + 4;
         let mut alpha = vec![0u8; (size * size) as usize];
-        // Rectángulo redondeado opaco dentro del margen de desenfoque.
+        // Opaque rounded rectangle inside the blur margin.
         let mut pm = Pixmap::new(size, size)?;
         let r = Rect::new(2.0 * blur as f32, 2.0 * blur as f32, (size - 4 * blur) as f32, (size - 4 * blur) as f32);
         if let Some(path) = rrect_path(r, rad as f32) {
@@ -102,8 +102,8 @@ impl Res {
     }
 }
 
-/// Pasa píxeles RGBA (como los guarda tiny-skia) a BGRA (ARGB8888 de Wayland), en el lugar.
-/// Por palabras de 32 bits, que el compilador puede hacer de a varios píxeles juntos.
+/// Converts RGBA pixels (as tiny-skia stores them) to BGRA (Wayland's ARGB8888), in place.
+/// By 32-bit words, which the compiler can process several pixels at a time.
 pub fn rgba_to_bgra(bytes: &mut [u8]) {
     let (px, _) = bytes.as_chunks_mut::<4>();
     for p in px {
@@ -112,7 +112,7 @@ pub fn rgba_to_bgra(bytes: &mut [u8]) {
     }
 }
 
-/// Desenfoque de caja en 3 pasadas (aproxima un gaussiano), solo canal alfa.
+/// Box blur in 3 passes (approximates a Gaussian), alpha channel only.
 pub fn box_blur(a: &mut [u8], w: usize, h: usize, r: usize) {
     if r == 0 || w == 0 || h == 0 {
         return;
@@ -147,7 +147,7 @@ fn blur_pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, horizonta
     }
 }
 
-/// Rectángulo redondeado (radio limitado a la mitad del lado menor).
+/// Rounded rectangle (radius limited to half of the shorter side).
 pub fn rrect_path(r: Rect, rad: f32) -> Option<Path> {
     if r.w <= 0.0 || r.h <= 0.0 {
         return None;
@@ -157,7 +157,7 @@ pub fn rrect_path(r: Rect, rad: f32) -> Option<Path> {
         return Some(PathBuilder::from_rect(tiny_skia::Rect::from_xywh(r.x, r.y, r.w, r.h)?));
     }
     let rad = rad.max(0.01);
-    // Constante de Bézier para un cuarto de círculo.
+    // Bézier constant for a quarter circle.
     let k = rad * 0.552_284_8;
     let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
     let mut pb = PathBuilder::new();
@@ -174,7 +174,7 @@ pub fn rrect_path(r: Rect, rad: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// "Squircle" (superelipse) como las placas de los íconos.
+/// "Squircle" (superellipse) like the icon plates.
 pub fn squircle_path(r: Rect) -> Option<Path> {
     let mut pb = PathBuilder::new();
     let (cx, cy, a, b) = (r.cx(), r.cy(), r.w * 0.5, r.h * 0.5);
@@ -191,14 +191,13 @@ pub fn squircle_path(r: Rect) -> Option<Path> {
     pb.finish()
 }
 
-/// Arco de circunferencia en curvas de Bézier (de a 90° como mucho). Ángulos en radianes,
-/// 0 = arriba, sentido de las agujas del reloj.
+/// Circular arc as Bézier curves (90° each at most). Angles in radians, 0 = up, clockwise.
 pub fn arc_path(cx: f32, cy: f32, r: f32, start: f32, sweep: f32) -> Option<Path> {
     let sweep = sweep.clamp(-std::f32::consts::TAU, std::f32::consts::TAU);
     let n = (sweep.abs() / std::f32::consts::FRAC_PI_2).ceil().max(1.0) as usize;
     let step = sweep / n as f32;
     let k = 4.0 / 3.0 * (step / 4.0).tan();
-    // Punto del círculo para un ángulo medido desde arriba en sentido horario.
+    // Point on the circle for an angle measured from the top, clockwise.
     let pt = |a: f32| (cx + r * a.sin(), cy - r * a.cos());
     let tan = |a: f32| (a.cos(), a.sin());
     let mut pb = PathBuilder::new();
@@ -221,7 +220,7 @@ pub enum HAlign {
     Right,
 }
 
-/// Degradado lineal en coordenadas lógicas (los colores ya llevan la opacidad global).
+/// Linear gradient in logical coordinates (the colors already include the global opacity).
 #[derive(Clone, Debug)]
 pub struct Gradient {
     p0: (f32, f32),
@@ -241,7 +240,7 @@ impl Gradient {
         )
     }
 
-    /// Color premultiplicado en `t` (0 = primer color, 1 = último).
+    /// Premultiplied color at `t` (0 = first color, 1 = last).
     fn at(&self, t: f32) -> Premul {
         let t = t.clamp(0.0, 1.0);
         let i = self.stops.iter().position(|(p, _)| *p >= t).unwrap_or(self.stops.len().saturating_sub(1));
@@ -256,23 +255,23 @@ impl Gradient {
 
 pub struct Painter<'a> {
     pm: PixmapMut<'a>,
-    /// Tamaño físico del destino.
+    /// Physical size of the target.
     pw: u32,
     ph: u32,
-    /// Escala de lógico a físico.
+    /// Scale from logical to physical.
     pub s: f32,
-    /// Opacidad global (para fundidos).
+    /// Global opacity (for fades).
     pub alpha: f32,
     pub res: &'a mut Res,
-    /// Recorte (lógico) para texto e imágenes; se cambia con `set_clip`.
+    /// Clip (logical) for text and images; changed with `set_clip`.
     clip: Option<Rect>,
-    /// Máscara del recorte, para lo que dibuja tiny-skia. Es del tamaño de la superficie y hace
-    /// todo más lento: se arma recién cuando algo queda cortado por el borde (`clip_to`).
+    /// Clip mask, for what tiny-skia draws. It is the size of the surface and makes everything
+    /// slower: it is only built when something gets cut by the edge (`clip_to`).
     clip_mask: Option<Mask>,
-    /// Lo que se está por dibujar necesita la máscara.
+    /// What is about to be drawn needs the mask.
     masked: bool,
-    /// `clear()` en la CPU espera al primer dibujo: si es un rectángulo que tapa todo, se
-    /// pinta directo en vez de borrar y después mezclar.
+    /// `clear()` on the CPU waits for the first drawing: if it is a rectangle that covers
+    /// everything, it is painted directly instead of clearing and then blending.
     pending_clear: bool,
 }
 
@@ -283,13 +282,13 @@ impl Drop for Painter<'_> {
 }
 
 impl<'a> Painter<'a> {
-    /// Pinta con la CPU sobre `pm`.
+    /// Paints with the CPU on `pm`.
     pub fn new(pm: PixmapMut<'a>, s: f32, res: &'a mut Res) -> Painter<'a> {
         let (pw, ph) = (pm.width(), pm.height());
         Painter { pm, pw, ph, s, alpha: 1.0, res, clip: None, clip_mask: None, masked: false, pending_clear: false }
     }
 
-    /// Hace el borrado pendiente antes de pintar con la CPU.
+    /// Does the pending clear before painting with the CPU.
     fn flush_clear(&mut self) {
         if self.pending_clear {
             self.pending_clear = false;
@@ -298,7 +297,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Limita lo que se dibuja a `c` (lógico).
+    /// Limits what is drawn to `c` (logical).
     pub fn set_clip(&mut self, c: Option<Rect>) {
         if self.clip == c {
             return;
@@ -307,12 +306,12 @@ impl<'a> Painter<'a> {
         self.clip_mask = None;
     }
 
-    /// Antes de dibujar algo que ocupa `b` (lógico) con tiny-skia: ¿se ve algo? Prende la máscara
-    /// solo si el recorte lo corta.
+    /// Before drawing something that takes up `b` (logical) with tiny-skia: is any of it visible?
+    /// Turns the mask on only if the clip cuts it.
     fn clip_to(&mut self, b: Rect) -> bool {
         self.masked = false;
         let Some(c) = self.clip else { return true };
-        // Un píxel de más por el suavizado.
+        // One extra pixel for the antialiasing.
         let b = self.phys(b).inset(-1.0);
         let c = self.phys(c);
         if !c.intersects(&b) {
@@ -328,7 +327,7 @@ impl<'a> Painter<'a> {
         true
     }
 
-    /// Lo que se puede tocar, en píxeles físicos: la superficie menos el recorte.
+    /// What may be touched, in physical pixels: the surface limited to the clip.
     fn bounds_phys(&self) -> (i32, i32, i32, i32) {
         let (w, h) = (self.pw as i32, self.ph as i32);
         match self.clip_phys() {
@@ -337,7 +336,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Rectángulo redondeado con la CPU (`q` en píxeles físicos), sin pasar por tiny-skia.
+    /// Rounded rectangle on the CPU (`q` in physical pixels), without going through tiny-skia.
     fn rrect_cpu(&mut self, q: Quad, rad: f32, stroke: f32, color: impl Fn(f32) -> Premul) {
         self.flush_clear();
         let bounds = self.bounds_phys();
@@ -382,7 +381,7 @@ impl<'a> Painter<'a> {
         self.ph as f32 / self.s
     }
 
-    /// Borra todo a transparente.
+    /// Clears everything to transparent.
     pub fn clear(&mut self) {
         self.pending_clear = true;
     }
@@ -399,20 +398,20 @@ impl<'a> Painter<'a> {
         }
         let s = self.s;
         let (pw, ph) = (r.w * s, r.h * s);
-        // Líneas finas: alinearlas a píxeles enteros y sin suavizado (más nítidas, y
-        // tiny-skia tiene casos borde con rectángulos de menos de 2 px).
+        // Thin lines: align them to whole pixels and without antialiasing (sharper, and
+        // tiny-skia has edge cases with rectangles under 2 px).
         let thin = pw < 2.0 || ph < 2.0;
         let q = if thin {
             [(r.x * s).round(), (r.y * s).round(), pw.round().max(1.0), ph.round().max(1.0)]
         } else {
             [r.x * s, r.y * s, pw, ph]
         };
-        // Con medio píxel de margen: con escala fraccionaria, el ancho lógico por la escala da
-        // 2560,9998 en vez de 2561 (y mezclar la pantalla entera cuesta 40 veces más).
+        // With half a pixel of margin: with a fractional scale, the logical width times the scale gives
+        // 2560.9998 instead of 2561 (and blending the whole screen costs 40 times more).
         let (fw, fh) = (self.pw as f32 - 0.5, self.ph as f32 - 0.5);
         let covers = q[0] <= 0.5 && q[1] <= 0.5 && q[0] + q[2] >= fw && q[1] + q[3] >= fh;
         if self.pending_clear && covers {
-            // Sobre un buffer vacío, pintar un color que tapa todo es copiarlo, sin mezclar.
+            // On an empty buffer, painting a color that covers everything is copying it, without blending.
             self.pending_clear = false;
             let col = c.fade(self.alpha).to_skia();
             let pm = &mut self.pm;
@@ -465,7 +464,7 @@ impl<'a> Painter<'a> {
         self.stroke_path_cap(path, width, c, false);
     }
 
-    /// Trazo con puntas redondeadas (agujas del reloj, anillos de los medidores).
+    /// Stroke with rounded ends (clock hands, gauge rings).
     pub fn stroke_path_round(&mut self, path: &Path, width: f32, c: Rgba) {
         self.stroke_path_cap(path, width, c, true);
     }
@@ -493,7 +492,7 @@ impl<'a> Painter<'a> {
         Some(Gradient { p0, p1, stops: stops.iter().map(|(p, c)| (*p, c.fade(self.alpha))).collect() })
     }
 
-    /// Degradado vertical (en coordenadas lógicas).
+    /// Vertical gradient (in logical coordinates).
     pub fn vgrad(&self, y0: f32, y1: f32, stops: &[(f32, Rgba)]) -> Option<Gradient> {
         self.grad((0.0, y0), (0.0, y1), stops)
     }
@@ -502,14 +501,19 @@ impl<'a> Painter<'a> {
         self.grad((x0, 0.0), (x1, 0.0), stops)
     }
 
+    /// Gradient from one point to another.
+    pub fn lgrad(&self, p0: (f32, f32), p1: (f32, f32), stops: &[(f32, Rgba)]) -> Option<Gradient> {
+        self.grad(p0, p1, stops)
+    }
+
     pub fn fill_rrect_vgrad(&mut self, r: Rect, rad: f32, top: Rgba, bottom: Rgba) {
         self.fill_rrect_stops(r, rad, &[(0.0, top), (1.0, bottom)]);
     }
 
-    /// Rectángulo redondeado con un degradado vertical de varios colores (de arriba a abajo).
+    /// Rounded rectangle with a vertical gradient of several colors (top to bottom).
     pub fn fill_rrect_stops(&mut self, r: Rect, rad: f32, stops: &[(f32, Rgba)]) {
         let Some(g) = self.vgrad(r.y, r.bottom(), stops) else { return };
-        // Cada fila es de un solo color.
+        // Each row is a single color.
         let (y0, h) = (r.y * self.s, (r.h * self.s).max(0.001));
         self.rrect_cpu(self.quad(r), rad * self.s, 0.0, |y| g.at((y - y0) / h));
     }
@@ -530,12 +534,16 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Resplandor radial (centro opaco que se desvanece).
+    /// Radial glow (opaque center that fades out).
     pub fn glow(&mut self, cx: f32, cy: f32, rad: f32, c: Rgba) {
-        if rad <= 0.5 || c.a <= 0.0 {
-            return;
+        if let Some(path) = PathBuilder::from_circle(cx, cy, rad.max(0.1)) {
+            self.glow_in(&path, (cx, cy), rad, c);
         }
-        if !self.clip_to(Rect::new(cx - rad, cy - rad, 2.0 * rad, 2.0 * rad)) {
+    }
+
+    /// The same glow, without leaving `path`: a shine on a shape.
+    pub fn glow_in(&mut self, path: &Path, (cx, cy): (f32, f32), rad: f32, c: Rgba) {
+        if rad <= 0.5 || c.a <= 0.0 || !self.clip_to(path_rect(path)) {
             return;
         }
         self.flush_clear();
@@ -543,21 +551,18 @@ impl<'a> Painter<'a> {
             GradientStop::new(0.0, c.fade(self.alpha).to_skia()),
             GradientStop::new(1.0, c.with_alpha(0.0).to_skia()),
         ];
-        if let (Some(shader), Some(path)) = (
-            RadialGradient::new(
-                Point::from_xy(cx, cy),
-                Point::from_xy(cx, cy),
-                rad,
-                stops,
-                SpreadMode::Pad,
-                Transform::identity(),
-            ),
-            PathBuilder::from_circle(cx, cy, rad),
+        if let Some(shader) = RadialGradient::new(
+            Point::from_xy(cx, cy),
+            Point::from_xy(cx, cy),
+            rad,
+            stops,
+            SpreadMode::Pad,
+            Transform::identity(),
         ) {
             let p = Paint { shader, anti_alias: true, ..Paint::default() };
             let t = self.t();
             let pm = &mut self.pm;
-            pm.fill_path(&path, &p, FillRule::Winding, t, self.clip_mask.as_ref().filter(|_| self.masked));
+            pm.fill_path(path, &p, FillRule::Winding, t, self.clip_mask.as_ref().filter(|_| self.masked));
         }
     }
 
@@ -570,7 +575,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Línea con puntas redondeadas.
+    /// Line with rounded ends.
     pub fn line_round(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, c: Rgba) {
         let mut pb = PathBuilder::new();
         pb.move_to(x0, y0);
@@ -580,8 +585,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Arco de circunferencia con puntas redondeadas. Ángulos en radianes, 0 = arriba y en el
-    /// sentido de las agujas del reloj (como un medidor).
+    /// Circular arc with rounded ends. Angles in radians, 0 = up and clockwise (like a gauge).
     pub fn arc(&mut self, cx: f32, cy: f32, r: f32, start: f32, sweep: f32, width: f32, c: Rgba) {
         if sweep.abs() < 1e-3 || r <= 0.0 {
             return;
@@ -591,13 +595,13 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Sombra suave de un rectángulo redondeado (9 partes, barato aunque cambie el tamaño).
+    /// Soft shadow of a rounded rectangle (9 parts, cheap even if the size changes).
     pub fn shadow(&mut self, r: Rect, rad: f32, blur: f32, c: Rgba, dy: f32) {
         self.shadow_with(r, rad, blur, c, dy, true);
     }
 
-    /// Sombra de algo opaco, que la va a tapar: sin el medio (en una ventana grande, pintarlo
-    /// cuesta más que todo lo demás).
+    /// Shadow of something opaque that is going to cover it: without the middle (in a large window,
+    /// painting it costs more than everything else).
     pub fn shadow_under(&mut self, r: Rect, rad: f32, blur: f32, c: Rgba, dy: f32) {
         self.shadow_with(r, rad, blur, c, dy, false);
     }
@@ -614,7 +618,7 @@ impl<'a> Painter<'a> {
         let blurp = (blur * s).round().clamp(1.0, 96.0) as u32;
         let Some(tile) = self.res.shadow_tile(radp, blurp) else { return };
         let edge = (radp + 2 * blurp) as f32;
-        // Rectángulo físico de la sombra (el original + 2*blur alrededor).
+        // Physical rectangle of the shadow (the original + 2*blur around).
         let x0 = (r.x * s) - 2.0 * blurp as f32;
         let y0 = ((r.y + dy) * s) - 2.0 * blurp as f32;
         let x1 = (r.right() * s) + 2.0 * blurp as f32;
@@ -624,9 +628,9 @@ impl<'a> Painter<'a> {
             return;
         }
         self.flush_clear();
-        // Las sombras chicas (la de cada ícono de una grilla) se arman una vez por tamaño y
-        // después se copian a píxel entero: armarlas en cada cuadro era casi la mitad del
-        // trabajo de pasar de página en la constelación.
+        // Small shadows (that of each icon in a grid) are built once per size and then copied at
+        // whole pixels: building them on every frame was almost half the work of changing pages
+        // in the constellation.
         let (w, h) = ((x1 - x0).round(), (y1 - y0).round());
         if w >= 1.0
             && h >= 1.0
@@ -641,8 +645,11 @@ impl<'a> Painter<'a> {
         let bounds = self.bounds_phys();
         let mask = self.clip_mask.as_ref().filter(|_| self.masked);
         let pm = &mut self.pm;
-        // Con desenfoque grande, correr la sombra menos de medio píxel no se nota.
-        if e >= edge && blurp >= 12 {
+        // On whole pixels it is the same, and otherwise, with some blur, shifting it by less than half
+        // a pixel is not noticeable. (The window's went through the slow path: it was almost the whole
+        // frame.)
+        let whole = [x0, y0, x1, y1].iter().all(|v| (v - v.round()).abs() < 0.01);
+        if e >= edge && (whole || blurp >= 6) {
             shadow_fast(pm, &tile, a, (x0, y0, x1, y1), edge, bounds, center);
         } else {
             shadow_nine(pm, &tile, a, (x0, y0, x1, y1), e, mask);
@@ -650,7 +657,7 @@ impl<'a> Painter<'a> {
     }
 }
 
-/// Sombra en 9 partes con filtrado bilineal (sirve para cualquier tamaño).
+/// Shadow in 9 parts with bilinear filtering (works for any size).
 fn shadow_nine(
     pm: &mut PixmapMut,
     tile: &Pixmap,
@@ -661,7 +668,7 @@ fn shadow_nine(
 ) {
     {
         let ts = tile.width() as f32;
-        // Columnas y filas: [x0, x0+e] [x0+e, x1-e] [x1-e, x1] en destino; en la fuente
+        // Columns and rows: [x0, x0+e] [x0+e, x1-e] [x1-e, x1] in the target; in the source
         // [0, e] [e, ts-e] [ts-e, ts].
         let dx = [x0, x0 + e, x1 - e, x1];
         let dyv = [y0, y0 + e, y1 - e, y1];
@@ -686,9 +693,9 @@ fn shadow_nine(
     }
 }
 
-/// Sombra cuando entra entera la base (el caso común): esquinas copiadas 1:1, bordes
-/// estirando una sola fila o columna de la base y el centro como color liso (o nada, si lo va a
-/// tapar algo opaco: `center`). Sin salir de `bounds`.
+/// Shadow when the base fits whole (the common case): corners copied 1:1, edges stretching a
+/// single row or column of the base and the center as a flat color (or nothing, if something
+/// opaque is going to cover it: `center`). Without leaving `bounds`.
 fn shadow_fast(
     pm: &mut PixmapMut,
     tile: &Pixmap,
@@ -715,7 +722,7 @@ fn shadow_fast(
             ts - (y1 - py)
         };
         let row = &mut data[py as usize * stride..(py as usize + 1) * stride];
-        // De la columna `sx` de la base a `px0..px1` del destino.
+        // From column `sx` of the base to `px0..px1` of the target.
         let mut copy = |px0: i32, px1: i32, sx: i32| {
             let (a, b) = (px0.max(bounds.0), px1.min(bounds.2));
             if a < b {
@@ -743,7 +750,7 @@ impl Painter<'_> {
         })
     }
 
-    /// Dónde va una imagen en píxeles físicos y si cae 1:1 (sin escalar).
+    /// Where an image goes in physical pixels and whether it lands 1:1 (unscaled).
     fn image_dest(&self, pix: &Pixmap, dest: Rect) -> (f32, f32, f32, f32, bool) {
         let s = self.s;
         let (pw, ph) = (pix.width() as f32, pix.height() as f32);
@@ -754,7 +761,7 @@ impl Painter<'_> {
         (tx, ty, kx, ky, exact)
     }
 
-    /// Imagen estirada a `dest` (lógico).
+    /// Image stretched to `dest` (logical).
     pub fn image(&mut self, pix: &Pixmap, dest: Rect, opacity: f32) {
         let a = (opacity * self.alpha).clamp(0.0, 1.0);
         if a <= 0.0 || dest.is_empty() {
@@ -768,8 +775,8 @@ impl Painter<'_> {
         let (tx, ty, kx, ky, exact) = self.image_dest(pix, dest);
         self.flush_clear();
         if exact {
-            // Sin escalar: mezclarla directo, sin el camino general de tiny-skia (que filtra
-            // cada píxel aunque no haga falta y era lo más caro de pasar de página).
+            // Unscaled: blend it directly, without tiny-skia's general path (which filters every pixel
+            // even when not needed and was the most expensive part of changing pages).
             let bounds = self.bounds_phys();
             let pm = &mut self.pm;
             blit_clipped(pm, pix, tx as i32, ty as i32, a, bounds);
@@ -792,14 +799,14 @@ impl Painter<'_> {
         Some(m)
     }
 
-    /// Imagen recortada con una forma (p. ej. el avatar en un círculo).
+    /// Image clipped to a shape (e.g. the avatar in a circle).
     pub fn image_clipped(&mut self, pix: &Rc<Pixmap>, dest: Rect, clip: &Path, opacity: f32) {
         let (pw, ph) = (pix.width() as f32, pix.height() as f32);
         if !self.clip_to(path_rect(clip)) {
             return;
         }
         self.flush_clear();
-        // En coordenadas lógicas: `fill_path` le aplica la escala al trazado y también al relleno.
+        // In logical coordinates: `fill_path` applies the scale to the path and also to the fill.
         let t = Transform::from_row(dest.w / pw, 0.0, 0.0, dest.h / ph, dest.x, dest.y);
         let shader =
             Pattern::new(pix.as_ref().as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, opacity * self.alpha, t);
@@ -809,18 +816,18 @@ impl Painter<'_> {
         pm.fill_path(clip, &p, FillRule::Winding, tt, self.clip_mask.as_ref().filter(|_| self.masked));
     }
 
-    /// Glifo propio de la interfaz, centrado en `dest`.
+    /// The interface's own glyph, centered in `dest`.
     pub fn glyph(&mut self, name: &str, dest: Rect, c: Rgba) {
         if c.a <= 0.0 {
             return;
         }
         let px = (dest.w.min(dest.h) * self.s).round().max(4.0) as u32;
-        // La transparencia va como opacidad de la imagen: así un fundido no dibuja el SVG de
-        // nuevo en cada cuadro (la caché es por color opaco).
+        // Transparency goes as the image's opacity: that way a fade doesn't draw the SVG again on
+        // every frame (the cache is by opaque color).
         if let Some(pix) = self.res.glyphs.get(name, px, c.with_alpha(1.0)) {
             let size = px as f32 / self.s;
             let d = Rect::centered(dest.cx(), dest.cy(), size, size);
-            // Alinear a píxel físico para que los trazos se vean nítidos.
+            // Align to a physical pixel so the strokes look sharp.
             let d = Rect::new((d.x * self.s).round() / self.s, (d.y * self.s).round() / self.s, d.w, d.h);
             self.image(&pix, d, c.a);
         }
@@ -842,16 +849,16 @@ impl Painter<'_> {
         out
     }
 
-    /// Alto de línea aproximado.
+    /// Approximate line height.
     pub fn line_h(&self, size: f32) -> f32 {
         size * 1.3
     }
 
-    /// Texto con su borde superior en `y`. Devuelve el ancho lógico.
+    /// Text with its top edge at `y`. Returns the logical width.
     pub fn text(&mut self, text: &str, x: f32, y: f32, size: f32, w: Weight, c: Rgba) -> f32 {
         let sp = size * self.s;
         let (asc, desc) = self.res.fonts.metrics(sp, w);
-        // Centrar la caja asc-desc dentro de un alto de línea de 1.3 × size.
+        // Center the asc-desc box within a line height of 1.3 × size.
         let box_h = asc - desc;
         let baseline = y * self.s + (self.line_h(size) * self.s - box_h) * 0.5 + asc;
         let col = c.fade(self.alpha);
@@ -864,7 +871,7 @@ impl Painter<'_> {
         self.res.fonts.draw(pm, text, x, baseline, sp, w, col, clip) / self.s
     }
 
-    /// Texto centrado verticalmente en `r`, alineado y recortado con "…".
+    /// Text centered vertically in `r`, aligned and trimmed with "…".
     pub fn text_in(&mut self, text: &str, r: Rect, size: f32, w: Weight, c: Rgba, align: HAlign) -> f32 {
         let t = self.ellipsize(text, size, w, r.w);
         if t != text {
@@ -883,19 +890,19 @@ impl Painter<'_> {
 }
 
 thread_local! {
-    /// Textos acortados con «…» (solo si se pidió con `watch_truncated`, para revisar la
-    /// interfaz sin mirar capturas).
+    /// Texts shortened with “…” (only if requested with `watch_truncated`, to review the interface
+    /// without looking at screenshots).
     static TRUNCATED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Todos los textos que se dibujan y dónde quedan, para las pruebas.
+/// All the texts drawn and where they end up, for the tests.
 #[cfg(test)]
 pub mod drawn {
     use super::{Painter, Rect};
     use std::cell::RefCell;
 
-    /// Un texto, dónde y en qué capa: lo que tiene sombra (un menú encima del panel) tapa lo de
-    /// abajo, así que no se pisan.
+    /// A text, where it is and on which layer: what has a shadow (a menu over the pane) covers what
+    /// is below, so they don't overlap.
     pub type Text = (String, Rect, usize);
 
     thread_local! {
@@ -914,7 +921,7 @@ pub mod drawn {
         DRAWN.with_borrow_mut(|v| v.iter_mut().for_each(|(_, layer)| *layer += 1));
     }
 
-    /// Solo lo que se ve: ni lo transparente ni lo que queda afuera del recorte.
+    /// Only what is visible: neither what is transparent nor what falls outside the clip.
     pub fn note(p: &Painter, text: &str, r: Rect) {
         let r = p.clip.map_or(r, |c| {
             let (x0, y0) = (r.x.max(c.x), r.y.max(c.y));
@@ -926,7 +933,7 @@ pub mod drawn {
     }
 }
 
-/// Anota un texto que no entró donde iba (si alguien está mirando).
+/// Records a text that didn't fit where it goes (if someone is watching).
 pub fn note_truncated(text: &str) {
     TRUNCATED.with(|v| {
         if let Some(v) = v.borrow_mut().as_mut() {
@@ -935,12 +942,12 @@ pub fn note_truncated(text: &str) {
     });
 }
 
-/// Empieza a anotar los textos que no entran en su lugar.
+/// Starts recording the texts that don't fit in their place.
 pub fn watch_truncated() {
     TRUNCATED.with(|v| *v.borrow_mut() = Some(Vec::new()));
 }
 
-/// Corre `f` sin anotar los textos que corte.
+/// Runs `f` without recording the texts it cuts.
 pub fn without_truncated<T>(f: impl FnOnce() -> T) -> T {
     let kept = TRUNCATED.with(|v| v.borrow_mut().take());
     let out = f();
@@ -948,22 +955,22 @@ pub fn without_truncated<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Los textos acortados desde la última llamada.
+/// The texts shortened since the last call.
 pub fn take_truncated() -> Vec<String> {
     TRUNCATED.with(|v| v.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default())
 }
 
-/// `fill_rect` recortado antes al buffer: sin suavizado, tiny-skia pinta una columna de más
-/// a la derecha cuando el rectángulo empieza a la izquierda del buffer (se veía como una
-/// línea oscura en las sombras que salen por el borde).
-/// Mezcla `src` (RGBA premultiplicado) encima de `dst` con su esquina en (`x`, `y`) y la
-/// opacidad dada. Lo que queda afuera de `dst` se recorta.
+/// `fill_rect` clipped to the buffer first: without antialiasing, tiny-skia paints an extra
+/// column on the right when the rectangle starts to the left of the buffer (it showed as a dark
+/// line in shadows that go past the edge).
+/// Blends `src` (premultiplied RGBA) over `dst` with its corner at (`x`, `y`) and the given
+/// opacity. What falls outside `dst` is clipped.
 pub fn blit_over(dst: &mut PixmapMut, src: &Pixmap, x: i32, y: i32, opacity: f32) {
     let all = (0, 0, dst.width() as i32, dst.height() as i32);
     blit_clipped(dst, src, x, y, opacity, all);
 }
 
-/// `blit_over` sin salir de `bounds` (izquierda, arriba, derecha, abajo; adentro de `dst`).
+/// `blit_over` without leaving `bounds` (left, top, right, bottom; inside `dst`).
 fn blit_clipped(dst: &mut PixmapMut, src: &Pixmap, x: i32, y: i32, opacity: f32, bounds: (i32, i32, i32, i32)) {
     let k = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
     let dw = dst.width() as i32;
@@ -984,7 +991,7 @@ fn blit_clipped(dst: &mut PixmapMut, src: &Pixmap, x: i32, y: i32, opacity: f32,
     }
 }
 
-/// Una fila de `blit_over`: fuente encima con opacidad `k` (0..=255).
+/// One row of `blit_over`: source over with opacity `k` (0..=255).
 fn blend_row(d: &mut [u8], s: &[u8], k: u32) {
     let (dp, _) = d.as_chunks_mut::<4>();
     let (sp, _) = s.as_chunks::<4>();
@@ -1005,13 +1012,13 @@ fn blend_row(d: &mut [u8], s: &[u8], k: u32) {
     }
 }
 
-/// Lo que ocupa un trazado.
+/// The space a path takes up.
 fn path_rect(p: &Path) -> Rect {
     let b = p.bounds();
     Rect::new(b.left(), b.top(), b.width(), b.height())
 }
 
-/// Mezcla un color premultiplicado sobre una fila entera de píxeles.
+/// Blends a premultiplied color over a whole row of pixels.
 fn blend_span(row: &mut [u8], c: [u8; 4]) {
     if c[3] == 255 {
         row.as_chunks_mut::<4>().0.fill(c);
@@ -1021,8 +1028,8 @@ fn blend_span(row: &mut [u8], c: [u8; 4]) {
         return;
     }
     let inv = u16::from(255 - c[3]);
-    // En 16 bits entra justo (255 × 255 + 128 + 254). De a 4 píxeles, para que el compilador use
-    // las instrucciones vectoriales.
+    // It just fits in 16 bits (255 × 255 + 128 + 254). 4 pixels at a time, so the compiler uses the
+    // vector instructions.
     let mix = |d: u8, c: u8| {
         let v = u16::from(d) * inv + 128;
         c.saturating_add(((v + (v >> 8)) >> 8) as u8)
@@ -1039,10 +1046,10 @@ fn blend_span(row: &mut [u8], c: [u8; 4]) {
     }
 }
 
-/// Rectángulo redondeado relleno (`stroke` = 0) o solo su borde hacia adentro, en píxeles físicos
-/// y sin salir de `bounds`. `color` da el color premultiplicado de cada fila (según la altura de
-/// su centro). El suavizado sale de la distancia al borde, como en el shader de OpenGL: solo se
-/// calcula en las esquinas y los bordes, el resto se pinta de corrido.
+/// Filled rounded rectangle (`stroke` = 0) or just its border inward, in physical pixels and
+/// without leaving `bounds`. `color` gives the premultiplied color of each row (by the height
+/// of its center). The antialiasing comes from the distance to the edge, as in the OpenGL
+/// shader: it is only computed at the corners and edges, the rest is painted in one go.
 fn raster_rrect(
     pm: &mut PixmapMut,
     q: Quad,
@@ -1061,7 +1068,7 @@ fn raster_rrect(
     let inner = (stroke > 0.0).then(|| (hw - stroke, hh - stroke, (rad - stroke).max(0.0)));
     let cover = |dx: f32, dy: f32, (hw, hh, r): (f32, f32, f32)| {
         if r < 0.25 {
-            // En punta: lo que cada píxel tiene tapado de ancho por lo que tiene de alto.
+            // Square corner: how much of each pixel is covered across times how much is covered down.
             return (hw + 0.5 - dx).clamp(0.0, 1.0) * (hh + 0.5 - dy).clamp(0.0, 1.0);
         }
         let (ex, ey) = (dx - (hw - r), dy - (hh - r));
@@ -1081,8 +1088,8 @@ fn raster_rrect(
     if x0 >= x1 || y0 >= y1 {
         return;
     }
-    // Desde `zone` px del costado para adentro, toda la fila tiene la misma cobertura. A la altura
-    // de las esquinas la franja es del radio; en el resto alcanza con el borde.
+    // From `zone` px of the side inward, the whole row has the same coverage. At the height of the
+    // corners the strip is as wide as the radius; elsewhere the border is enough.
     let middle = |zone: f32| {
         let a = ((x + zone).ceil() as i32).clamp(x0, x1);
         let b = ((x + w - zone).floor() as i32).clamp(x0, x1);
@@ -1118,7 +1125,7 @@ fn raster_rrect(
     }
 }
 
-/// `v / 255` redondeado, sin dividir (para `v` hasta 255 × 255).
+/// `v / 255` rounded, without dividing (for `v` up to 255 × 255).
 fn div255(v: u32) -> u32 {
     let v = v + 128;
     (v + (v >> 8)) >> 8
@@ -1141,11 +1148,11 @@ mod tests {
         Res::new(Fonts::empty())
     }
 
-    /// Imagen premultiplicada con alfas de 0 a 255 y colores variados.
-    fn muestra(w: u32, h: u32, semilla: u32) -> Pixmap {
+    /// Premultiplied image with alphas from 0 to 255 and varied colors.
+    fn sample(w: u32, h: u32, seed: u32) -> Pixmap {
         let mut pm = Pixmap::new(w, h).expect("pixmap");
         for (i, px) in pm.data_mut().chunks_exact_mut(4).enumerate() {
-            let v = (i as u32).wrapping_mul(2_654_435_761).wrapping_add(semilla);
+            let v = (i as u32).wrapping_mul(2_654_435_761).wrapping_add(seed);
             let a = (v >> 24) as u8;
             let c = |k: u32| ((v >> k) & 0xff) as u16 * u16::from(a) / 255;
             px.copy_from_slice(&[c(0) as u8, c(8) as u8, c(16) as u8, a]);
@@ -1154,27 +1161,27 @@ mod tests {
     }
 
     #[test]
-    fn copia_rapida_igual_que_tiny_skia() {
-        let src = muestra(37, 23, 7);
+    fn fast_copy_equals_tiny_skia() {
+        let src = sample(37, 23, 7);
         for (x, y, op) in [(5, 3, 1.0), (-9, -4, 1.0), (40, 30, 0.5), (12, 8, 0.33), (-20, 15, 0.8)] {
-            let mut a = muestra(64, 48, 99);
+            let mut a = sample(64, 48, 99);
             let mut b = a.clone();
             blit_over(&mut a.as_mut(), &src, x, y, op);
             let paint = PixmapPaint { opacity: op, quality: FilterQuality::Nearest, ..PixmapPaint::default() };
-            // Como lo dibujaba la app: en (0, 0) con una traslación.
+            // The way the app used to draw it: at (0, 0) with a translation.
             let t = Transform::from_translate(x as f32, y as f32);
             b.draw_pixmap(0, 0, src.as_ref(), &paint, t, None);
-            let peor = a.data().iter().zip(b.data()).map(|(p, q)| p.abs_diff(*q)).max().unwrap_or(0);
-            assert!(peor <= 2, "en ({x}, {y}) con opacidad {op}: diferencia {peor}");
+            let worst = a.data().iter().zip(b.data()).map(|(p, q)| p.abs_diff(*q)).max().unwrap_or(0);
+            assert!(worst <= 2, "at ({x}, {y}) with opacity {op}: difference {worst}");
         }
     }
 
-    /// Una sombra chica se arma una vez y se copia: igual que dibujarla en el lugar.
+    /// A small shadow is built once and copied: same as drawing it in place.
     #[test]
-    fn sombra_guardada_igual_que_la_dibujada() {
+    fn cached_shadow_equals_the_drawn_one() {
         let mut r = res();
-        let mut guardada = Pixmap::new(200, 160).unwrap();
-        Painter::new(guardada.as_mut(), 1.0, &mut r).shadow(
+        let mut cached = Pixmap::new(200, 160).unwrap();
+        Painter::new(cached.as_mut(), 1.0, &mut r).shadow(
             Rect::new(40.0, 30.0, 90.0, 80.0),
             18.0,
             6.0,
@@ -1182,19 +1189,19 @@ mod tests {
             3.0,
         );
         let tile = r.shadow_tile(18, 6).unwrap();
-        let mut directa = Pixmap::new(200, 160).unwrap();
-        // El mismo rectángulo físico que arma `shadow`: el original más 2 × desenfoque.
+        let mut direct = Pixmap::new(200, 160).unwrap();
+        // The same physical rectangle that `shadow` builds: the original plus 2 × blur.
         let rect = (40.0 - 12.0, 33.0 - 12.0, 130.0 + 12.0, 113.0 + 12.0);
-        shadow_nine(&mut directa.as_mut(), &tile, 0.5, rect, 18.0 + 12.0, None);
-        let (d, at) = max_diff(&guardada, &directa);
-        assert!(d <= 2, "diferencia {d} en {at:?}");
-        assert!(!r.shadow_imgs.is_empty(), "no se guardó");
+        shadow_nine(&mut direct.as_mut(), &tile, 0.5, rect, 18.0 + 12.0, None);
+        let (d, at) = max_diff(&cached, &direct);
+        assert!(d <= 2, "difference {d} at {at:?}");
+        assert!(!r.shadow_imgs.is_empty(), "it was not saved");
     }
 
-    /// El rectángulo hecho a mano contra el de tiny-skia: con medios píxeles, radios grandes y
-    /// chicos, bordes, transparencia y saliéndose por los costados.
+    /// The handmade rectangle against tiny-skia's: with half pixels, large and small radii,
+    /// borders, transparency and going past the sides.
     #[test]
-    fn rectangulos_a_mano_igual_que_tiny_skia() {
+    fn hand_made_rectangles_equal_tiny_skia() {
         let col = Rgba::new(0.9, 0.4, 0.2, 1.0);
         for (i, (r, rad, stroke)) in [
             (Rect::new(10.0, 8.0, 60.0, 40.0), 12.0, 0.0),
@@ -1211,7 +1218,7 @@ mod tests {
         {
             for a in [1.0, 0.35] {
                 let c = col.with_alpha(a);
-                let mut mine = muestra(100, 80, 5);
+                let mut mine = sample(100, 80, 5);
                 let mut skia = mine.clone();
                 let mut rs = res();
                 {
@@ -1232,17 +1239,17 @@ mod tests {
                 let diffs: Vec<u8> = mine.data().iter().zip(skia.data()).map(|(a, b)| a.abs_diff(*b)).collect();
                 let worst = diffs.iter().max().copied().unwrap_or(0);
                 let big = diffs.iter().filter(|d| **d > 12).count();
-                // Solo el suavizado de las esquinas puede variar un poco.
-                assert!(worst <= 64 && big <= 160, "caso {i}, opacidad {a}: peor {worst}, {big} distintos");
+                // Only the antialiasing of the corners may vary a little.
+                assert!(worst <= 64 && big <= 160, "case {i}, opacity {a}: worst {worst}, {big} different");
             }
         }
     }
 
-    /// Recortada o entera, la imagen cae en el mismo lugar con cualquier escala (con 1,5 la
-    /// recortada salía ampliada: miniaturas cortadas y carátulas a rayas).
+    /// Clipped or whole, the image lands in the same place at any scale (at 1.5 the clipped one
+    /// came out enlarged: cut thumbnails and striped cover art).
     #[test]
-    fn imagen_recortada_igual_que_entera_con_escala() {
-        // Suave, para que el filtrado no pese: rojo a lo ancho, verde a lo alto.
+    fn clipped_image_equals_the_whole_when_scaled() {
+        // Smooth, so the filtering doesn't matter: red across, green down.
         let mut img = Pixmap::new(64, 64).unwrap();
         for (i, px) in img.pixels_mut().iter_mut().enumerate() {
             let (x, y) = ((i % 64) as u8, (i / 64) as u8);
@@ -1258,15 +1265,15 @@ mod tests {
             let path = rrect_path(dest, 0.0).unwrap();
             Painter::new(cut.as_mut(), s, &mut rs).image_clipped(&img, dest, &path, 1.0);
             let worst = whole.data().iter().zip(cut.data()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-            assert!(worst <= 8, "escala {s}: difieren en {worst}");
+            assert!(worst <= 8, "scale {s}: they differ by {worst}");
         }
     }
 
-    /// El recorte corta rectángulos, formas e imágenes por igual, y lo de afuera no se toca.
+    /// The clip cuts rectangles, shapes and images alike, and what is outside is not touched.
     #[test]
-    fn el_recorte_corta_todo() {
+    fn the_clip_cuts_everything() {
         let clip = Rect::new(20.0, 16.0, 40.0, 30.0);
-        let img = Rc::new(muestra(50, 50, 3));
+        let img = Rc::new(sample(50, 50, 3));
         let mut rs = res();
         let mut pm = Pixmap::new(90, 70).unwrap();
         {
@@ -1288,48 +1295,48 @@ mod tests {
                 if (20..60).contains(&x) && (16..46).contains(&y) {
                     inside += u32::from(a > 0);
                 } else {
-                    assert_eq!(a, 0, "se pintó afuera, en ({x}, {y})");
+                    assert_eq!(a, 0, "painted outside, at ({x}, {y})");
                 }
             }
         }
-        assert_eq!(inside, 40 * 30, "quedó algo sin pintar adentro");
+        assert_eq!(inside, 40 * 30, "something was left unpainted inside");
     }
 
     #[test]
-    fn rgba_a_bgra() {
+    fn rgba_to_bgra_order() {
         let mut v = [1, 2, 3, 4, 10, 20, 30, 40];
         rgba_to_bgra(&mut v);
         assert_eq!(v, [3, 2, 1, 4, 30, 20, 10, 40]);
     }
 
     #[test]
-    fn sombra_y_rrect_no_salen_del_buffer() {
+    fn shadow_and_rrect_stay_in_the_buffer() {
         let mut r = res();
         let mut pm = Pixmap::new(200, 100).unwrap();
         {
             let mut p = Painter::new(pm.as_mut(), 1.5, &mut r);
             p.shadow(Rect::new(10.0, 10.0, 100.0, 40.0), 12.0, 10.0, Rgba::BLACK.with_alpha(0.5), 3.0);
             p.fill_rrect(Rect::new(10.0, 10.0, 100.0, 40.0), 12.0, Rgba::WHITE);
-            // Casos borde: tamaños nulos y radios enormes.
+            // Edge cases: zero sizes and huge radii.
             p.shadow(Rect::new(0.0, 0.0, 0.0, 0.0), 5.0, 5.0, Rgba::BLACK, 0.0);
             p.fill_rrect(Rect::new(0.0, 0.0, 3.0, 3.0), 999.0, Rgba::WHITE);
         }
-        // Centro pintado de blanco; esquina lejana sin pintar.
+        // Center painted white; far corner unpainted.
         assert_eq!(pm.pixel(90, 45).map(|p| p.red()), Some(255));
         assert_eq!(pm.pixel(199, 99).map(|p| p.alpha()), Some(0));
-        // La sombra se ve debajo del rectángulo.
+        // The shadow is visible below the rectangle.
         assert!(pm.pixel(90, 80).map(|p| p.alpha()).unwrap_or(0) > 0);
     }
 
     #[test]
-    fn el_recorte_vale_para_todo_en_la_cpu() {
+    fn the_clip_applies_to_everything_on_the_cpu() {
         let mut r = res();
         let mut pm = Pixmap::new(120, 120).unwrap();
         let clip = Rect::new(20.0, 20.0, 60.0, 60.0);
         {
             let mut p = Painter::new(pm.as_mut(), 1.0, &mut r);
             p.set_clip(Some(clip));
-            // Todo lo que sigue se pasa del recorte por algún lado.
+            // Everything that follows goes past the clip on some side.
             p.fill_rect(Rect::new(0.0, 0.0, 120.0, 30.0), Rgba::WHITE);
             p.fill_rrect(Rect::new(0.0, 70.0, 120.0, 40.0), 8.0, Rgba::WHITE);
             p.fill_circle(85.0, 50.0, 12.0, Rgba::WHITE);
@@ -1341,10 +1348,10 @@ mod tests {
             for x in 0..120u32 {
                 let inside = clip.contains(x as f32 + 0.5, y as f32 + 0.5);
                 let a = pm.pixel(x, y).map_or(0, |p| p.alpha());
-                assert!(inside || a == 0, "pintó fuera del recorte en ({x}, {y}): alfa {a}");
+                assert!(inside || a == 0, "painted outside the clip at ({x}, {y}): alpha {a}");
             }
         }
-        // Y adentro sí pintó.
+        // And inside it did paint.
         assert!(pm.pixel(50, 25).map_or(0, |p| p.alpha()) > 0);
     }
 
@@ -1360,7 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn sombra_rapida_igual_a_la_de_nueve_partes() {
+    fn fast_shadow_equals_the_nine_part_one() {
         let mut r = res();
         let tile = r.shadow_tile(18, 30).unwrap();
         let edge = (18 + 2 * 30) as f32;
@@ -1371,13 +1378,13 @@ mod tests {
         shadow_fast(&mut fast.as_mut(), &tile, 0.55, rect, edge, all, true);
         shadow_nine(&mut nine.as_mut(), &tile, 0.55, rect, edge, None);
         let (d, at) = max_diff(&fast, &nine);
-        assert!(d <= 2, "diferencia {d} en {at:?}");
+        assert!(d <= 2, "difference {d} at {at:?}");
     }
 
-    /// Una sombra que sale por la izquierda del buffer (como la de los menús) no deja una
-    /// columna oscura donde empieza el centro.
+    /// A shadow that goes past the left of the buffer (like that of the menus) doesn't leave a dark
+    /// column where the center starts.
     #[test]
-    fn sombra_cortada_por_el_borde_sin_costura() {
+    fn shadow_cut_by_the_edge_has_no_seam() {
         let mut r = res();
         for blur in [20.0, 6.0] {
             let mut pm = Pixmap::new(300, 260).unwrap();
@@ -1388,20 +1395,20 @@ mod tests {
             let a = |x: u32, y: u32| i32::from(pm.pixel(x, y).unwrap().alpha());
             for y in (0..260).step_by(7) {
                 for x in 1..299 {
-                    // Ningún píxel más oscuro que sus dos vecinos por más del redondeo.
+                    // No pixel darker than its two neighbors by more than the rounding.
                     let bump = a(x, y) - a(x - 1, y).max(a(x + 1, y));
-                    assert!(bump <= 1, "costura de {bump} en ({x}, {y}) con desenfoque {blur}");
+                    assert!(bump <= 1, "seam of {bump} at ({x}, {y}) with blur {blur}");
                 }
             }
         }
     }
 
     #[test]
-    fn borrado_diferido_y_relleno_que_tapa_todo() {
+    fn deferred_clear_and_a_fill_that_covers_all() {
         let mut r = res();
         let mut a = Pixmap::new(64, 48).unwrap();
         let mut b = Pixmap::new(64, 48).unwrap();
-        // Buffers sucios, como los que se reciclan entre cuadros.
+        // Dirty buffers, like those recycled between frames.
         a.fill(tiny_skia::Color::WHITE);
         b.fill(tiny_skia::Color::WHITE);
         let c = Rgba::BLACK.with_alpha(0.4);
@@ -1416,16 +1423,16 @@ mod tests {
             p.fill_rect(Rect::new(0.0, 0.0, 64.0, 48.0), c);
         }
         let (d, at) = max_diff(&a, &b);
-        assert!(d <= 1, "diferencia {d} en {at:?}");
-        // Sin dibujar nada después de borrar, el buffer queda transparente igual.
+        assert!(d <= 1, "difference {d} at {at:?}");
+        // Without drawing anything after clearing, the buffer still ends up transparent.
         a.fill(tiny_skia::Color::WHITE);
         Painter::new(a.as_mut(), 1.0, &mut r).clear();
         assert_eq!(a.pixel(10, 10).map(|p| p.alpha()), Some(0));
     }
 
     #[test]
-    fn degradado_que_se_sale_por_abajo_con_recorte() {
-        // Como las vistas previas de los temas al final de la lista de ajustes.
+    fn gradient_past_the_bottom_with_a_clip() {
+        // Like the theme previews at the end of the settings list.
         let mut r = res();
         let mut pm = Pixmap::new(500, 125).unwrap();
         for (k, card) in [Rect::new(20.0, 60.0, 150.0, 120.0), Rect::new(200.0, 70.0, 150.0, 190.0)].iter().enumerate()
@@ -1440,15 +1447,15 @@ mod tests {
             p.fill_path_grad(&rrect_path(*card, 8.0).unwrap(), &g);
         }
         let px = |x, y| pm.pixel(x, y).map(|c| (c.red(), c.green(), c.blue(), c.alpha())).unwrap();
-        assert_eq!(px(230, 110), (0, 0, 0, 0), "pintó fuera de la forma");
+        assert_eq!(px(230, 110), (0, 0, 0, 0), "painted outside the shape");
         for x in [60, 300] {
             let (rr, _, bb, aa) = px(x, 110);
-            assert!(aa == 255 && bb > rr, "arriba del degradado tiene que ser azul en x {x}: {:?}", px(x, 110));
+            assert!(aa == 255 && bb > rr, "the top of the gradient has to be blue at x {x}: {:?}", px(x, 110));
         }
     }
 
     #[test]
-    fn blur_conserva_tamano() {
+    fn blur_keeps_the_size() {
         let mut a = vec![0u8; 100];
         a[55] = 255;
         box_blur(&mut a, 10, 10, 4);
@@ -1457,7 +1464,7 @@ mod tests {
     }
 }
 
-/// Lo que comparten las pruebas que dibujan.
+/// What the drawing tests share.
 #[cfg(test)]
 pub fn test_res() -> Res {
     Res::new(Fonts::load())

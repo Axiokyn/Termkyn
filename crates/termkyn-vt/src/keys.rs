@@ -1,5 +1,5 @@
-//! Qué bytes manda cada tecla y cada movimiento del mouse: la forma de siempre (xterm), la de
-//! `modifyOtherKeys` y la de Kitty.
+//! Which bytes each key and each mouse movement sends: the usual form (xterm), that of
+//! `modifyOtherKeys` and Kitty's.
 
 use crate::term::{Modes, MouseEncoding, MouseMode};
 
@@ -14,7 +14,7 @@ pub struct Mods {
 }
 
 impl Mods {
-    /// Ninguno de los que cambian lo que hace una tecla (las trabas no cuentan).
+    /// None of those that change what a key does (the locks don't count).
     pub fn none(self) -> bool {
         !(self.shift || self.alt || self.ctrl || self.logo)
     }
@@ -31,7 +31,7 @@ impl Mods {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Key {
-    /// La tecla sin Mayús: `a`, `1`, `ñ`…
+    /// The key without Shift: `a`, `1`, `ñ`…
     Char(char),
     Enter,
     Tab,
@@ -51,7 +51,7 @@ pub enum Key {
     Menu,
     PrintScreen,
     Pause,
-    /// Una modificadora sola, con su número en el protocolo de Kitty.
+    /// A modifier on its own, with its number in the Kitty protocol.
     Modifier(u16),
 }
 
@@ -63,21 +63,21 @@ pub enum Kind {
     Release,
 }
 
-/// Una tecla, como llegó.
+/// A key, as it arrived.
 #[derive(Clone, Debug)]
 pub struct Input<'a> {
     pub key: Key,
     pub mods: Mods,
     pub kind: Kind,
-    /// Lo que escribe (vacío si nada, o con Ctrl).
+    /// What it types (empty if nothing, or with Ctrl).
     pub text: &'a str,
-    /// La misma tecla con Mayús, y la que sería en un teclado de EE. UU. (para los atajos en
-    /// teclados con otras letras).
+    /// The same key with Shift, and the one it would be on a US keyboard (for the shortcuts on
+    /// keyboards with other letters).
     pub shifted: Option<char>,
     pub base: Option<char>,
 }
 
-/// El carácter de control de Ctrl+`c`.
+/// The control character of Ctrl+`c`.
 fn ctrl_byte(c: char) -> Option<u8> {
     Some(match c.to_ascii_lowercase() {
         c @ 'a'..='z' => c as u8 & 0x1f,
@@ -92,7 +92,7 @@ fn ctrl_byte(c: char) -> Option<u8> {
     })
 }
 
-/// Cómo se mandan las teclas que no escriben: el número y la letra del final.
+/// How the keys that don't type are sent: the number and the final letter.
 fn special(key: Key) -> Option<(u16, char)> {
     Some(match key {
         Key::Up => (1, 'A'),
@@ -115,7 +115,7 @@ fn special(key: Key) -> Option<(u16, char)> {
     })
 }
 
-/// Los bytes de una tecla. Vacío: no manda nada.
+/// The bytes of a key. Empty: it sends nothing.
 pub fn encode(i: &Input, modes: &Modes, flags: u8) -> Vec<u8> {
     if flags != 0 { kitty(i, modes, flags) } else { legacy(i, modes) }
 }
@@ -153,7 +153,7 @@ fn legacy(i: &Input, modes: &Modes) -> Vec<u8> {
         Key::Escape => esc(&[0x1b]),
         Key::Char(c) => {
             if m.ctrl {
-                // En otro alfabeto, Ctrl+С (cirílica) es Ctrl+C.
+                // In another alphabet, Ctrl+С (Cyrillic) is Ctrl+C.
                 let b = ctrl_byte(c).or_else(|| if c.is_ascii() { None } else { i.base.and_then(ctrl_byte) });
                 let known = b.is_some() && !m.shift;
                 if modes.other_keys >= 2 || modes.other_keys == 1 && !known {
@@ -175,7 +175,7 @@ fn legacy(i: &Input, modes: &Modes) -> Vec<u8> {
     }
 }
 
-/// El número de la tecla en el protocolo de Kitty.
+/// The number of the key in the Kitty protocol.
 fn code(key: Key) -> Option<u32> {
     Some(match key {
         Key::Char(c) => c as u32,
@@ -203,7 +203,7 @@ fn kitty(i: &Input, modes: &Modes, flags: u8) -> Vec<u8> {
         if matches!(i.key, Key::Modifier(_)) {
             return Vec::new();
         }
-        // Lo que escribe se manda como siempre.
+        // What types text is sent as usual.
         let writes = !i.text.is_empty() && !m.ctrl && !m.alt && !m.logo;
         if writes || plain && m.none() {
             return if i.kind == Kind::Release { Vec::new() } else { legacy(i, modes) };
@@ -221,7 +221,7 @@ fn kitty(i: &Input, modes: &Modes, flags: u8) -> Vec<u8> {
     if !matches!(i.key, Key::Menu | Key::F(13..))
         && let Some((n, end)) = special(i.key)
     {
-        // F3 va como «13~»: «CSI R» es la respuesta de dónde está el cursor.
+        // F3 goes as “13~”: “CSI R” is the reply for where the cursor is.
         let (n, end) = if i.key == Key::F(3) { (13, '~') } else { (n, end) };
         let ms = mods(false);
         let n = if n == 1 && ms.is_empty() { String::new() } else { n.to_string() };
@@ -265,17 +265,17 @@ pub enum Button {
     Forward,
 }
 
-/// Qué hizo el mouse.
+/// What the mouse did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mouse {
     Press(Button),
     Release(Button),
-    /// Se movió, con un botón apretado o sin ninguno.
+    /// It moved, with a button pressed or with none.
     Move(Option<Button>),
 }
 
-/// Los bytes de algo del mouse en la celda `cell` (desde 0) y el píxel `px`. Vacío: el programa
-/// no lo pidió.
+/// The bytes of a mouse event at cell `cell` (from 0) and pixel `px`. Empty: the program didn't
+/// ask for it.
 pub fn mouse(what: Mouse, mods: Mods, cell: (usize, usize), px: (usize, usize), modes: &Modes) -> Vec<u8> {
     let wanted = match (modes.mouse, what) {
         (MouseMode::Off, _) => false,
@@ -327,7 +327,7 @@ pub fn mouse(what: Mouse, mods: Mods, cell: (usize, usize), px: (usize, usize), 
                     let c = char::from_u32(v.min(2047) as u32).unwrap_or(' ');
                     out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                 } else {
-                    // Más allá de la columna 223 no hay forma de decirlo.
+                    // Beyond column 223 there is no way to say it.
                     out.push(v.min(255) as u8);
                 }
             }
@@ -336,7 +336,7 @@ pub fn mouse(what: Mouse, mods: Mods, cell: (usize, usize), px: (usize, usize), 
     }
 }
 
-/// Lo que se pega. Sin los controles que podrían ejecutar algo por su cuenta.
+/// What gets pasted. Without the control characters that could run something on their own.
 pub fn paste(text: &str, modes: &Modes) -> Vec<u8> {
     let mut s = String::with_capacity(text.len() + 12);
     let mut it = text.chars().peekable();
@@ -355,7 +355,7 @@ pub fn paste(text: &str, modes: &Modes) -> Vec<u8> {
         }
     }
     if modes.paste {
-        // Adentro de los corchetes, los renglones van tal cual.
+        // Inside the brackets, the lines go as they are.
         format!("\x1b[200~{}\x1b[201~", s.replace('\r', "\n")).into_bytes()
     } else {
         s.into_bytes()
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn de_siempre() {
+    fn the_usual_ones() {
         let m = Modes::default();
         let app = Modes { app_cursor: true, ..m };
         for (i, want) in [
@@ -410,14 +410,14 @@ mod tests {
         let mut release = key(Key::Char('a'), "", "a");
         release.kind = Kind::Release;
         assert_eq!(enc(&release, &m, 0), "");
-        // Un teclado ruso: Ctrl+С.
+        // A Russian keyboard: Ctrl+С.
         let mut ru = key(Key::Char('с'), "c", "");
         ru.base = Some('c');
         assert_eq!(enc(&ru, &m, 0), "\x03");
     }
 
     #[test]
-    fn otras_teclas() {
+    fn other_keys() {
         let m = Modes { other_keys: 2, ..Modes::default() };
         assert_eq!(enc(&key(Key::Enter, "s", ""), &m, 0), "^[27;2;13~");
         assert_eq!(enc(&key(Key::Char('i'), "c", ""), &m, 0), "^[27;5;105~");
@@ -427,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn de_kitty() {
+    fn kitty_keys() {
         let m = Modes::default();
         for (i, flags, want) in [
             (key(Key::Char('a'), "", "a"), 1, "a"),
@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn el_mouse() {
+    fn the_mouse() {
         let mk = |mouse, encoding| Modes { mouse, encoding, ..Modes::default() };
         let s = |w, modes: &Modes| {
             String::from_utf8_lossy(&mouse(w, Mods::default(), (4, 9), (70, 80), modes)).replace('\x1b', "^")
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn pegar() {
+    fn paste_text() {
         let m = Modes::default();
         assert_eq!(paste("a\r\nb\nc\x1b[201~d\x03", &m), b"a\rb\rc[201~d");
         let m = Modes { paste: true, ..m };

@@ -1,7 +1,7 @@
-//! Qué hay en cada sección.
+//! What is in each section.
 
 use super::*;
-use crate::app::demo::Shot;
+use crate::app::demo::{self, Shot};
 use crate::sketch::Part;
 use crate::termfont;
 
@@ -10,6 +10,10 @@ pub enum Page {
     Look,
     Colors,
     Text,
+    Typing,
+    Welcome,
+    Prompt,
+    Work,
     Use,
     Commands,
     Tabs,
@@ -23,6 +27,10 @@ impl Page {
         Page::Look,
         Page::Colors,
         Page::Text,
+        Page::Typing,
+        Page::Welcome,
+        Page::Prompt,
+        Page::Work,
         Page::Use,
         Page::Commands,
         Page::Tabs,
@@ -33,29 +41,37 @@ impl Page {
 
     pub fn label(self) -> &'static str {
         tr(match self {
-            Page::Look => "Apariencia",
-            Page::Colors => "Colores y fondo",
-            Page::Text => "Texto y cursor",
-            Page::Use => "Uso",
-            Page::Commands => "Comandos",
-            Page::Tabs => "Pestañas y paneles",
-            Page::DropDown => "Desplegable",
-            Page::Keys => "Atajos",
-            Page::About => "Acerca de",
+            Page::Look => "Appearance",
+            Page::Colors => "Colors and background",
+            Page::Text => "Text and cursor",
+            Page::Typing => "Typing",
+            Page::Welcome => "Welcome screen",
+            Page::Prompt => "Prompt",
+            Page::Work => "Progress",
+            Page::Use => "Use",
+            Page::Commands => "Commands",
+            Page::Tabs => "Tabs and panes",
+            Page::DropDown => "Drop-down",
+            Page::Keys => "Shortcuts",
+            Page::About => "About",
         })
     }
 
     pub fn subtitle(self) -> &'static str {
         tr(match self {
-            Page::Look => "El idioma y cómo es la ventana",
-            Page::Colors => "Los colores del texto y lo que se ve detrás",
-            Page::Text => "La letra y el lugar donde escribís",
-            Page::Use => "La rueda, copiar y pegar, y los avisos",
-            Page::Commands => "Las ayudas alrededor de cada comando",
-            Page::Tabs => "Qué pasa al abrir y al cerrar",
-            Page::DropDown => "Una terminal que baja desde el borde de la pantalla",
-            Page::Keys => "Las teclas de cada acción",
-            Page::About => "Versión, instalación y valores de fábrica",
+            Page::Look => "Language and how the window looks",
+            Page::Colors => "The text colors and what shows behind",
+            Page::Text => "The font and the spot where you type",
+            Page::Typing => "Suggestions for commands and how passwords are hidden",
+            Page::Welcome => "Your system at a glance when the terminal opens",
+            Page::Prompt => "What appears before each command: who you are and which folder you are in",
+            Page::Work => "The animations while updating, installing or downloading",
+            Page::Use => "The wheel, copy and paste, and alerts",
+            Page::Commands => "The help around each command",
+            Page::Tabs => "What happens on opening and closing",
+            Page::DropDown => "A terminal that slides from the edge of the screen",
+            Page::Keys => "The keys for each action",
+            Page::About => "Version, installation and defaults",
         })
     }
 
@@ -64,6 +80,10 @@ impl Page {
             Page::Look => "window",
             Page::Colors => "palette",
             Page::Text => "text",
+            Page::Typing => "cursor",
+            Page::Welcome => "sparkles",
+            Page::Prompt => "chevron-right",
+            Page::Work => "download",
             Page::Use => "mouse",
             Page::Commands => "terminal",
             Page::Tabs => "tab",
@@ -92,6 +112,10 @@ impl Settings {
             Page::Look => look(f, cfg),
             Page::Colors => colors(f, cfg, info),
             Page::Text => text(f, cfg, info),
+            Page::Typing => typing(f, cfg),
+            Page::Welcome => welcome(f, cfg),
+            Page::Prompt => prompt(f, cfg),
+            Page::Work => work(f, cfg),
             Page::Use => usage(f, cfg),
             Page::Commands => commands(f, cfg),
             Page::Tabs => tabs(f, cfg),
@@ -108,8 +132,8 @@ fn look(f: &mut Form, cfg: &mut Config) {
     let g = &mut cfg.general;
     f.section("General");
     f.choice(
-        "Idioma",
-        |l| if l == Language::Auto { "el del sistema" } else { "todos los textos de Termkyn" },
+        "Language",
+        |l| if l == Language::Auto { "the system’s" } else { "every text in Termkyn" },
         &mut g.language,
         Language::ALL,
         Language::label,
@@ -117,11 +141,11 @@ fn look(f: &mut Form, cfg: &mut Config) {
         |c, v| c.general.language = v,
     );
     f.choice(
-        "Claro u oscuro",
+        "Light or dark",
         |m| match m {
-            ThemeMode::Auto => "cambia junto con el escritorio",
-            ThemeMode::Light => "fondo claro y letras oscuras",
-            ThemeMode::Dark => "fondo oscuro y letras claras",
+            ThemeMode::Auto => "changes along with the desktop",
+            ThemeMode::Light => "light background, dark text",
+            ThemeMode::Dark => "dark background, light text",
         },
         &mut g.theme_mode,
         ThemeMode::ALL,
@@ -130,34 +154,23 @@ fn look(f: &mut Form, cfg: &mut Config) {
         |c, v| c.general.theme_mode = v,
     );
     f.toggle(
-        "Color de acento del sistema",
-        "Usa el mismo color que el resto del escritorio",
+        "System accent color",
+        "Uses the same color as the rest of the desktop",
         &mut g.accent_from_system,
         Art::Part(Part::SystemAccent),
         |c| c.general.accent_from_system = true,
     );
     if !g.accent_from_system {
         let all: Vec<Rgba> = ACCENTS.iter().map(|&(r, g, b)| Rgba::rgb8(r, g, b)).collect();
-        f.colors(
-            "Color de acento",
-            "Para lo elegido, los botones y las marcas",
-            &mut g.accent,
-            &all,
-            Art::Accent,
-            |_| {},
-        );
+        f.colors("Accent color", "For selected items, buttons and marks", &mut g.accent, &all, Art::Accent, |_| {});
     }
-    f.toggle(
-        "Animaciones",
-        "Los menús y las pestañas aparecen de a poco",
-        &mut g.animations,
-        Art::Part(Part::Motion),
-        |c| c.general.animations = true,
-    );
-    f.section("La ventana");
+    f.toggle("Animations", "Menus and tabs fade in smoothly", &mut g.animations, Art::Part(Part::Motion), |c| {
+        c.general.animations = true
+    });
+    f.section("The window");
     f.choice(
-        "Botones de la ventana",
-        |_| "La forma y el lugar de minimizar, maximizar y cerrar",
+        "Window buttons",
+        |_| "The shape and place of minimize, maximize and close",
         &mut g.window_buttons,
         WindowButtons::ALL,
         WindowButtons::label,
@@ -166,19 +179,10 @@ fn look(f: &mut Form, cfg: &mut Config) {
     );
     let l = &mut cfg.look;
     let corner = Some(Art::Shot(Shot::Corner));
-    f.slider(
-        "Borde de la ventana",
-        "Cuánto se nota la línea del contorno",
-        &mut l.border_opacity,
-        0.0,
-        1.0,
-        0.05,
-        &pct,
-        corner,
-    );
+    f.slider("Window border", "How visible the outline is", &mut l.border_opacity, 0.0, 1.0, 0.05, &pct, corner);
     f.toggle(
-        "Borde con el color de acento",
-        "El contorno de la ventana en uso va en color",
+        "Border in the accent color",
+        "The window in use gets a colored outline",
         &mut l.border_accent,
         Art::Shot(Shot::Corner),
         |c| {
@@ -187,8 +191,8 @@ fn look(f: &mut Form, cfg: &mut Config) {
         },
     );
     f.slider(
-        "Sombra de la ventana",
-        "Cuánto se despega del escritorio",
+        "Window shadow",
+        "How much it lifts off the desktop",
         &mut l.shadow,
         0.0,
         1.0,
@@ -199,10 +203,10 @@ fn look(f: &mut Form, cfg: &mut Config) {
 }
 
 fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
-    f.section("Los colores");
+    f.section("The colors");
     f.choice(
-        "Colores del texto",
-        |_| "Con qué colores escriben los programas. Cada uno tiene su versión clara y su versión oscura",
+        "Text colors",
+        |_| "The colors programs write with. Each one has a light and a dark version",
         &mut cfg.look.scheme,
         Scheme::ALL,
         Scheme::label,
@@ -211,20 +215,20 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
     );
     let l = &mut cfg.look;
     f.toggle(
-        "Cuidar que se lea",
-        "Corrige los colores que casi no se distinguen del fondo",
+        "Keep text readable",
+        "Fixes colors that barely stand out from the background",
         &mut l.readable,
         Art::Shot(Shot::Faint),
         |c| c.look.readable = true,
     );
-    f.section("El fondo");
+    f.section("The background");
     f.choice(
-        "Estilo del fondo",
+        "Background style",
         |b| match b {
-            BgStyle::Glass => "con un brillo suave arriba",
-            BgStyle::Acrylic => "con un velo parejo del color de acento",
-            BgStyle::Solid => "un solo color, parejo",
-            BgStyle::Gradient => "pasa del color de acento al del fondo",
+            BgStyle::Glass => "with a soft shine at the top",
+            BgStyle::Acrylic => "with an even veil of the accent color",
+            BgStyle::Solid => "one even color",
+            BgStyle::Gradient => "goes from the accent color to the background",
         },
         &mut l.background,
         BgStyle::ALL,
@@ -233,8 +237,8 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
         |c, v| c.look.background = v,
     );
     f.slider(
-        "Opacidad del fondo",
-        "Más baja deja ver lo que hay detrás",
+        "Background opacity",
+        "Lower lets you see what’s behind",
         &mut l.bg_opacity,
         0.0,
         1.0,
@@ -244,8 +248,8 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
     );
     if info.blur {
         f.toggle(
-            "Desenfocar lo de atrás",
-            "Lo que se trasluce se ve borroso y el texto se lee mejor",
+            "Blur what’s behind",
+            "What shows through is blurred, so text is easier to read",
             &mut l.blur,
             Art::Part(Part::Blur),
             |c| c.look.blur = true,
@@ -253,8 +257,8 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
     }
     let mut own = !l.bg_from_scheme;
     f.toggle(
-        "Fondo de otro color",
-        "En vez del que viene con los colores del texto",
+        "Another background color",
+        "Instead of the one that comes with the text colors",
         &mut own,
         Art::Glyph("palette"),
         |_| {},
@@ -262,8 +266,8 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
     l.bg_from_scheme = !own;
     if own {
         f.colors(
-            "Fondo en oscuro",
-            "El color cuando la ventana es oscura",
+            "Dark background",
+            "The color when the window is dark",
             &mut l.bg_dark,
             &rgb(DARKS),
             Art::Shot(Shot::Window),
@@ -272,8 +276,8 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
             },
         );
         f.colors(
-            "Fondo en claro",
-            "El color cuando la ventana es clara",
+            "Light background",
+            "The color when the window is light",
             &mut l.bg_light,
             &rgb(LIGHTS),
             Art::Shot(Shot::Window),
@@ -283,8 +287,8 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
         );
     }
     f.slider(
-        "Espacio alrededor del texto",
-        "La distancia entre las letras y el borde",
+        "Space around the text",
+        "The distance between the text and the edge",
         &mut l.padding,
         4.0,
         48.0,
@@ -296,15 +300,15 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
 
 fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
     let t = &mut cfg.text;
-    f.section("La letra");
-    let own = trf!("{} (la de Termkyn)", termfont::OWN);
+    f.section("The font");
+    let own = trf!("{} (Termkyn’s own)", termfont::OWN);
     let names: Vec<&str> = std::iter::once(own.as_str()).chain(info.fonts.iter().map(String::as_str)).collect();
     let font_of = |i: usize| if i == 0 { String::new() } else { names[i].to_string() };
     let mut idx = names.iter().skip(1).position(|n| *n == t.font).map_or(0, |i| i + 1);
     let was = idx;
     f.cards(
-        "Fuente",
-        |_| tr("Las que hay en el equipo con todas las letras del mismo ancho"),
+        "Font",
+        |_| tr("The ones on this computer whose letters are all the same width"),
         &names,
         &mut idx,
         |i| {
@@ -316,8 +320,8 @@ fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
         t.font = font_of(idx);
     }
     f.slider(
-        "Tamaño de la letra",
-        "También se cambia con Ctrl y la rueda",
+        "Text size",
+        "Ctrl and the wheel change it too",
         &mut t.size,
         6.0,
         32.0,
@@ -326,8 +330,8 @@ fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
         Some(Art::Shot(Shot::Letters)),
     );
     f.slider(
-        "Separación entre renglones",
-        "Más aire entre una línea y la otra",
+        "Line spacing",
+        "More air between one line and the next",
         &mut t.line_height,
         0.8,
         2.0,
@@ -336,42 +340,54 @@ fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
         Some(Art::Shot(Shot::Lines)),
     );
     f.toggle(
-        "Unir signos",
-        "Los signos como =>, != y <= se dibujan como uno solo",
+        "Join symbols",
+        "Symbols like =>, != and <= are drawn as one",
         &mut t.ligatures,
         Art::Shot(Shot::Ligatures),
         |c| c.text.ligatures = true,
     );
     f.toggle(
-        "Negrita más viva",
-        "El texto en negrita va, además, con el color más claro",
+        "Brighter bold",
+        "Bold text also gets the brighter color",
         &mut t.bold_bright,
         Art::Shot(Shot::Bold),
         |c| c.text.bold_bright = true,
     );
-    f.section("El cursor");
+    f.section("The cursor");
     f.choice(
-        "Forma del cursor",
-        |_| "Dónde se va a escribir. Algunos programas la cambian por su cuenta",
+        "Cursor shape",
+        |_| "The ones made of lines also have a thickness. Some programs change it on their own",
         &mut t.cursor,
         CursorStyle::ALL,
         CursorStyle::label,
         Art::Shot(Shot::Cursor),
         |c, v| c.text.cursor = v,
     );
-    f.toggle("Parpadea", "Se prende y se apaga mientras no escribís", &mut t.blink, Art::Shot(Shot::Blink), |c| {
+    if t.cursor.has_width() {
+        f.slider(
+            "Cursor thickness",
+            "How wide its lines are",
+            &mut t.cursor_width,
+            1.0,
+            8.0,
+            1.0,
+            &|v| format!("{v:.0} px"),
+            Some(Art::Shot(Shot::Cursor)),
+        );
+    }
+    f.toggle("Blinks", "Turns on and off while you are not typing", &mut t.blink, Art::Shot(Shot::Blink), |c| {
         c.text.blink = true;
     });
     f.toggle(
-        "Se desliza",
-        "Va de un lugar al otro en vez de saltar",
+        "Glides",
+        "Moves from one spot to the next instead of jumping",
         &mut t.smooth_cursor,
         Art::Part(Part::Trail),
         |c| c.text.smooth_cursor = true,
     );
     f.toggle(
-        "Cursor con el color de acento",
-        "En vez del que viene con los colores del texto",
+        "Cursor in the accent color",
+        "Instead of the one that comes with the text colors",
         &mut t.cursor_accent,
         Art::Shot(Shot::AccentCursor),
         |c| c.text.cursor_accent = true,
@@ -380,15 +396,15 @@ fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
 
 fn usage(f: &mut Form, cfg: &mut Config) {
     let u = &mut cfg.r#use;
-    f.section("Subir y bajar");
+    f.section("Scrolling");
     const KEEP: &[u32] = &[1_000, 10_000, 50_000, 200_000, 1_000_000];
-    // Un deslizador de a saltos: lo que importa es si es poco, mucho o muchísimo.
+    // A slider that moves in steps: what matters is whether it is a little, a lot or a huge amount.
     let mut at = KEEP.iter().position(|k| *k >= u.history).unwrap_or(KEEP.len() - 1) as f32;
     let was = at;
     let shown = |v: f32| KEEP.get(v.round() as usize).map_or(String::new(), |n| i18n::count(*n));
     f.slider(
-        "Líneas que se guardan",
-        "Hasta dónde se puede subir a mirar lo de antes",
+        "Lines kept",
+        "How far back you can scroll to see earlier text",
         &mut at,
         0.0,
         (KEEP.len() - 1) as f32,
@@ -402,11 +418,11 @@ fn usage(f: &mut Form, cfg: &mut Config) {
         u.history = *n;
     }
     f.choice(
-        "Barra del costado",
+        "Side bar",
         |b| match b {
-            SideBar::Auto => "aparece al subir o bajar, y después se va",
-            SideBar::Always => "está todo el tiempo",
-            SideBar::Never => "no aparece; se usa la rueda o el teclado",
+            SideBar::Auto => "shows while scrolling, then goes away",
+            SideBar::Always => "is there all the time",
+            SideBar::Never => "does not show; use the wheel or the keyboard",
         },
         &mut u.scrollbar,
         SideBar::ALL,
@@ -415,8 +431,8 @@ fn usage(f: &mut Form, cfg: &mut Config) {
         |c, v| c.r#use.scrollbar = v,
     );
     f.slider(
-        "Renglones por vuelta de rueda",
-        "Cuánto baja con cada tope",
+        "Lines per wheel step",
+        "How far it moves with each step",
         &mut u.wheel_lines,
         1.0,
         12.0,
@@ -425,41 +441,41 @@ fn usage(f: &mut Form, cfg: &mut Config) {
         Some(Art::Part(Part::Wheel)),
     );
     f.toggle(
-        "Desplazamiento suave",
-        "El texto se desliza en vez de saltar de a renglones",
+        "Smooth scrolling",
+        "Text glides instead of jumping line by line",
         &mut u.smooth_scroll,
         Art::Shot(Shot::Gliding),
         |c| c.r#use.smooth_scroll = true,
     );
-    f.section("Copiar y pegar");
+    f.section("Copy and paste");
     f.toggle(
-        "Copiar al seleccionar",
-        "Lo que marcás con el mouse ya queda copiado",
+        "Copy on select",
+        "Whatever you select with the mouse is already copied",
         &mut u.copy_on_select,
         Art::Shot(Shot::Selected),
         |c| c.r#use.copy_on_select = true,
     );
     f.toggle(
-        "Copiar con Ctrl+C",
-        "Copia si hay texto seleccionado; si no, corta el programa como siempre",
+        "Copy with Ctrl+C",
+        "Copies if text is selected; otherwise it stops the program as usual",
         &mut u.smart_copy,
         Art::Part(Part::SmartCopy),
         |c| c.r#use.smart_copy = true,
     );
     f.toggle(
-        "Avisar antes de pegar varias líneas",
-        "Muestra lo que se va a pegar: cada línea se ejecuta sola",
+        "Warn before pasting several lines",
+        "Shows what will be pasted: each line runs by itself",
         &mut u.paste_warning,
         Art::Shot(Shot::PasteAsk),
         |c| c.r#use.paste_warning = true,
     );
-    f.section("Avisos");
+    f.section("Alerts");
     f.choice(
-        "Cuando un programa llama",
+        "When a program calls",
         |b| match b {
-            Bell::None => "no pasa nada",
-            Bell::Flash => "la ventana se ilumina un instante",
-            Bell::Mark => "la pestaña queda marcada hasta que la mirás",
+            Bell::None => "nothing happens",
+            Bell::Flash => "the window lights up for a moment",
+            Bell::Mark => "the tab stays marked until you look at it",
         },
         &mut u.bell,
         Bell::ALL,
@@ -468,49 +484,317 @@ fn usage(f: &mut Form, cfg: &mut Config) {
         |c, v| c.r#use.bell = v,
     );
     f.toggle(
-        "Esconder el puntero al escribir",
-        "Vuelve apenas movés el mouse",
+        "Hide the pointer while typing",
+        "It returns as soon as you move the mouse",
         &mut u.hide_mouse,
         Art::Part(Part::HideMouse),
         |c| c.r#use.hide_mouse = true,
     );
 }
 
+fn typing(f: &mut Form, cfg: &mut Config) {
+    let t = &mut cfg.typing;
+    if t.suggest || t.mask != Mask::None {
+        f.stage("Typing", Art::Shot(Shot::Typing), 116.0, demo::TYPING);
+    }
+    f.section("Suggestions");
+    f.toggle(
+        "Suggest the rest",
+        "As you type a command, a dimmer text shows how it might end",
+        &mut t.suggest,
+        Art::Shot(Shot::Ghost),
+        |c| c.typing.suggest = true,
+    );
+    if t.suggest {
+        if !cfg.commands.integration {
+            f.y += 6.0;
+            f.note("Suggestions need “Recognize commands”.");
+            f.toggle(
+                "Recognize commands",
+                "Knows where each one starts and how it ends. Applies to what you open from now on",
+                &mut cfg.commands.integration,
+                Art::Part(Part::Blocks),
+                |c| c.commands.integration = true,
+            );
+        }
+        f.toggle(
+            "Programs and files too",
+            "Besides what you have already used, what is installed and what is in the folder",
+            &mut t.files,
+            Art::Shot(Shot::GhostFile),
+            |c| c.typing.files = true,
+        );
+        f.slider(
+            "How visible they are",
+            "Lower means dimmer than what you type",
+            &mut t.strength,
+            0.2,
+            0.9,
+            0.05,
+            &pct,
+            Some(Art::Shot(Shot::GhostFaint)),
+        );
+        f.y += 6.0;
+        f.note("→ or End accepts all of it, and Ctrl + → one word at a time. Esc hides it. They come from your history and from what is on this computer: nothing is sent anywhere.");
+    }
+    f.section("Passwords");
+    f.choice(
+        "How they are hidden",
+        |m| match m {
+            Mask::None => "nothing shows, not even how many letters there are",
+            Mask::Symbols => "random signs that change with every key",
+            Mask::Mixed => "a different shape for each letter",
+            Mask::Pulse => "a line that beats with every key, without showing how many there are",
+            _ => "one shape per letter",
+        },
+        &mut t.mask,
+        Mask::ALL,
+        Mask::label,
+        Art::Shot(Shot::Mask),
+        |c, v| c.typing.mask = v,
+    );
+    if t.mask == Mask::None {
+        return;
+    }
+    f.choice(
+        "Color",
+        |_| "What color the shapes are",
+        &mut t.mask_color,
+        MaskColor::ALL,
+        MaskColor::label,
+        Art::Shot(Shot::MaskColor),
+        |c, v| c.typing.mask_color = v,
+    );
+    f.toggle(
+        "A padlock in front",
+        "Shows that the terminal is waiting for a password",
+        &mut t.lock,
+        Art::Shot(Shot::Lock),
+        |c| c.typing.lock = true,
+    );
+    f.y += 6.0;
+    f.note("Nothing of the password is kept: only the keys are counted. Anyone looking at the screen can count them too, except with “Pulse” or “Nothing”.");
+}
+
+fn welcome(f: &mut Form, cfg: &mut Config) {
+    let w = &mut cfg.welcome;
+    if w.style != Greeting::None {
+        f.stage("Welcome screen", Art::Shot(Shot::Hello), 356.0, 1.6);
+    }
+    f.section("What it looks like");
+    f.choice(
+        "Welcome screen style",
+        |g| match g {
+            Greeting::Cards => "the logo and the details in cards, with three gauges",
+            Greeting::Classic => "the big logo and the full list",
+            Greeting::Dials => "three dials: processor, memory and disk",
+            Greeting::Banner => "a greeting with a landscape that changes with the time of day",
+            Greeting::Ribbon => "small, so it takes up no room",
+            Greeting::None => "the terminal opens empty",
+        },
+        &mut w.style,
+        Greeting::ALL,
+        Greeting::label,
+        Art::Shot(Shot::Hello),
+        |c, v| c.welcome.style = v,
+    );
+    if w.style == Greeting::None {
+        return;
+    }
+    f.choice(
+        "Logo",
+        |_| "The picture next to the details",
+        &mut w.logo,
+        Logo::ALL,
+        Logo::label,
+        Art::Shot(Shot::Hello),
+        |c, v| c.welcome.logo = v,
+    );
+    f.section("When");
+    f.choice(
+        "Where it appears",
+        |g| match g {
+            GreetIn::Window => "only in the first tab of each one",
+            GreetIn::Tab => "also when opening another tab or splitting a panel",
+        },
+        &mut w.on,
+        GreetIn::ALL,
+        GreetIn::label,
+        Art::Part(Part::GreetIn),
+        |c, v| c.welcome.on = v,
+    );
+    f.toggle(
+        "Live gauges",
+        "While it is in view, usage refreshes every two seconds",
+        &mut w.live,
+        Art::Part(Part::Live),
+        |c| c.welcome.live = true,
+    );
+}
+
+fn prompt(f: &mut Form, cfg: &mut Config) {
+    if !cfg.commands.integration {
+        f.y += 14.0;
+        f.note("To change the prompt, “Recognize commands” is needed.");
+        f.toggle(
+            "Recognize commands",
+            "Knows where each one starts and how it ends. Applies to what you open from now on",
+            &mut cfg.commands.integration,
+            Art::Part(Part::Blocks),
+            |c| c.commands.integration = true,
+        );
+        return;
+    }
+    let p = &mut cfg.prompt;
+    f.stage("Prompt", Art::Shot(Shot::Prompt), 150.0, 0.0);
+    f.section("What it looks like");
+    f.choice(
+        "Prompt style",
+        |s| match s {
+            PromptStyle::Own => "keeps the one you already had, untouched",
+            PromptStyle::Frame => "two rows joined by a line",
+            PromptStyle::Clean => "only icons and text, no backgrounds",
+            PromptStyle::Arrow => "an arrow and the folder, nice and short",
+            _ => "each detail with its own background color",
+        },
+        &mut p.style,
+        PromptStyle::ALL,
+        PromptStyle::label,
+        Art::Shot(Shot::Prompt),
+        |c, v| c.prompt.style = v,
+    );
+    if p.style == PromptStyle::Own {
+        return;
+    }
+    f.choice(
+        "Prompt colors",
+        |_| "They come from the text colors, so they always match",
+        &mut p.colors,
+        PromptColors::ALL,
+        PromptColors::label,
+        Art::Shot(Shot::Prompt),
+        |c, v| c.prompt.colors = v,
+    );
+    f.section("What it shows");
+    f.toggle(
+        "Who you are",
+        "Your user, and the machine name if it has one. As administrator it always shows, in red",
+        &mut p.user,
+        Art::Glyph("user"),
+        |_| {},
+    );
+    f.toggle(
+        "The git branch",
+        "In folders with a git project, which one you are working on",
+        &mut p.git,
+        Art::Glyph("branch"),
+        |_| {},
+    );
+    f.toggle("The time", "When the previous command finished", &mut p.clock, Art::Glyph("clock"), |_| {});
+    f.section("Layout");
+    if crate::prompt::picks_line(p.style) {
+        f.toggle(
+            "Type on the row below",
+            "Leaves the full width for the command",
+            &mut p.own_line,
+            Art::Glyph("edit"),
+            |_| {},
+        );
+    }
+    f.toggle(
+        "Space between commands",
+        "An empty row between one and the next",
+        &mut p.space,
+        Art::Glyph("layers"),
+        |_| {},
+    );
+}
+
+fn work(f: &mut Form, cfg: &mut Config) {
+    let w = &mut cfg.work;
+    if w.card {
+        f.stage("Progress", Art::Shot(Shot::Work), 190.0, 7.6);
+    }
+    f.section("How it looks");
+    f.toggle(
+        "Show progress",
+        "How far along it is and how long is left when updating the system, installing, downloading, copying or building",
+        &mut w.card,
+        Art::Shot(Shot::Work),
+        |c| c.work.card = true,
+    );
+    if !w.card {
+        return;
+    }
+    f.choice(
+        "Animation",
+        |_| "It moves along with the work. With “Surprise”, you get a different one each time",
+        &mut w.effect,
+        Effect::ALL,
+        Effect::label,
+        Art::Part(Part::Effect),
+        |c, v| c.work.effect = v,
+    );
+    f.choice(
+        "Position",
+        |v| match v {
+            WorkAt::Text => "Animates the very bar the program draws. Copying still gives you its text",
+            _ => "A card. It turns see-through under the mouse, so you can read what it covers",
+        },
+        &mut w.at,
+        WorkAt::ALL,
+        WorkAt::label,
+        Art::Shot(Shot::Work),
+        |c, v| c.work.at = v,
+    );
+    f.choice(
+        "When it finishes well",
+        |_| "If something goes wrong, it turns red",
+        &mut w.finish,
+        Finish::ALL,
+        Finish::label,
+        Art::Part(Part::Finish),
+        |c, v| c.work.finish = v,
+    );
+    f.y += 6.0;
+    f.note("It recognizes dnf, apt, pacman, zypper, flatpak, snap, brew, pip, npm, cargo, git, docker, wget, curl, rsync and many more. Also any program that tells the terminal how far along it is.");
+}
+
 fn commands(f: &mut Form, cfg: &mut Config) {
     let k = &mut cfg.commands;
-    f.section("Ayudas");
+    f.section("Helpers");
     f.toggle(
-        "Reconocer los comandos",
-        "Sabe dónde empieza y cómo termina cada uno. Vale para lo que abras de ahora en más",
+        "Recognize commands",
+        "Knows where each one starts and how it ends. Applies to what you open from now on",
         &mut k.integration,
         Art::Part(Part::Blocks),
         |c| c.commands.integration = true,
     );
     if k.integration {
         f.toggle(
-            "Marcas al costado",
-            "Una marca por comando: en rojo si falló, y al lado cuánto tardó",
+            "Marks on the side",
+            "One mark per command: red if it failed, with the time it took",
             &mut k.marks,
             Art::Shot(Shot::Marks),
             |c| c.commands.marks = true,
         );
         f.toggle(
-            "Botones de cada comando",
-            "Con el mouse sobre el comando: copiar lo que respondió o repetirlo",
+            "Buttons for each command",
+            "With the mouse over the command: copy its output or run it again",
             &mut k.toolbar,
             Art::Shot(Shot::Toolbar),
             |c| c.commands.toolbar = true,
         );
         f.toggle(
-            "Comando a la vista",
-            "Al subir por una respuesta larga, arriba queda qué comando fue",
+            "Keep the command in view",
+            "While you scroll a long output, its command stays at the top",
             &mut k.sticky,
             Art::Shot(Shot::Sticky),
             |c| c.commands.sticky = true,
         );
         f.toggle(
-            "Avisar cuando termina",
-            "Si un comando largo termina mientras estás en otra ventana",
+            "Notify when it finishes",
+            "If a long command finishes while you are in another window",
             &mut k.notify,
             Art::Part(Part::Notify),
             |c| c.commands.notify = true,
@@ -524,8 +808,8 @@ fn commands(f: &mut Form, cfg: &mut Config) {
                 }
             };
             f.slider(
-                "Desde cuánto es largo",
-                "Los más cortos no avisan",
+                "What counts as long",
+                "Shorter ones don’t notify",
                 &mut k.notify_secs,
                 3.0,
                 120.0,
@@ -535,10 +819,10 @@ fn commands(f: &mut Form, cfg: &mut Config) {
             );
         }
     }
-    f.section("Cuidado");
+    f.section("Caution");
     f.toggle(
-        "Color cuando hay que tener cuidado",
-        "La barra se pone roja como administrador y naranja en otro equipo",
+        "Color when you need to be careful",
+        "The bar turns red as administrator and orange on another computer",
         &mut k.remote_color,
         Art::Shot(Shot::Root),
         |c| c.commands.remote_color = true,
@@ -547,12 +831,12 @@ fn commands(f: &mut Form, cfg: &mut Config) {
 
 fn tabs(f: &mut Form, cfg: &mut Config) {
     let t = &mut cfg.tabs;
-    f.section("Al abrir");
+    f.section("On opening");
     f.choice(
-        "Dónde se abre lo nuevo",
+        "Where new ones open",
         |o| match o {
-            OpenWith::Home => "siempre en tu carpeta personal",
-            OpenWith::Same => "donde estabas parado",
+            OpenWith::Home => "always in your home folder",
+            OpenWith::Same => "where you were",
         },
         &mut t.open_in,
         OpenWith::ALL,
@@ -561,53 +845,49 @@ fn tabs(f: &mut Form, cfg: &mut Config) {
         |c, v| c.tabs.open_in = v,
     );
     f.toggle(
-        "Volver a abrir las pestañas",
-        "Al arrancar, las mismas de la última vez en las mismas carpetas",
+        "Reopen the tabs",
+        "On start, the same ones as last time in the same folders",
         &mut t.restore,
         Art::Part(Part::Restore),
         |c| c.tabs.restore = true,
     );
-    f.section("Paneles y cierre");
+    f.section("Panes and closing");
     f.toggle(
-        "Apagar un poco los demás paneles",
-        "Así se nota enseguida en cuál estás escribiendo",
+        "Dim the other panes a little",
+        "So you see at once which one you are typing in",
         &mut t.dim,
         Art::Shot(Shot::Split),
         |c| c.tabs.dim = true,
     );
-    f.toggle(
-        "Preguntar antes de cerrar",
-        "Solo si hay algo trabajando",
-        &mut t.confirm,
-        Art::Shot(Shot::CloseAsk),
-        |c| c.tabs.confirm = true,
-    );
+    f.toggle("Ask before closing", "Only if something is running", &mut t.confirm, Art::Shot(Shot::CloseAsk), |c| {
+        c.tabs.confirm = true
+    });
 }
 
-/// Con qué se muestra y se esconde la desplegable.
-pub const DROP_COMMAND: &str = "termkyn --desplegable";
+/// What shows and hides the drop-down.
+pub const DROP_COMMAND: &str = "termkyn --dropdown";
 
 fn dropdown(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
     f.y += 14.0;
-    f.note("Una terminal siempre a mano: con una tecla baja desde el borde, y con la misma tecla se esconde con todo lo que tenía abierto.");
-    f.section("Cómo se usa");
+    f.note("A terminal always at hand: one key brings it down from the edge, and the same key hides it with everything it had open.");
+    f.section("How to use it");
     if f.button(
-        "Ponerle una tecla",
-        "En los atajos de teclado del escritorio, sumá uno nuevo con este comando",
-        "Copiar el comando",
+        "Give it a key",
+        "In your desktop’s keyboard shortcuts, add a new one with this command",
+        "Copy the command",
         Art::Glyph("keyboard"),
     ) {
         cmds.push(Cmd::Copy { text: DROP_COMMAND.into(), primary: false });
     }
-    if f.button("Probarla", "Aparece ahora; con el mismo botón se esconde", "Mostrar", Art::Glyph("dropdown")) {
+    if f.button("Try it", "It shows up now; the same button hides it", "Show", Art::Glyph("dropdown")) {
         cmds.push(Cmd::DropDown);
     }
     let d = &mut cfg.dropdown;
-    f.section("Cómo es");
+    f.section("What it looks like");
     if info.dropdown {
         f.choice(
-            "Desde dónde sale",
-            |_| "El borde de la pantalla al que va pegada",
+            "Where it comes from",
+            |_| "The screen edge it sticks to",
             &mut d.edge,
             Edge::ALL,
             Edge::label,
@@ -616,8 +896,8 @@ fn dropdown(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
         );
     }
     f.slider(
-        "Ancho",
-        "Cuánto ocupa de lado a lado de la pantalla",
+        "Width",
+        "How much of the screen it takes side to side",
         &mut d.width,
         0.3,
         1.0,
@@ -626,8 +906,8 @@ fn dropdown(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
         Some(Art::Part(Part::DropWidth)),
     );
     f.slider(
-        "Alto",
-        "Cuánto ocupa de arriba a abajo",
+        "Height",
+        "How much it takes top to bottom",
         &mut d.height,
         0.2,
         1.0,
@@ -636,8 +916,8 @@ fn dropdown(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
         Some(Art::Part(Part::DropHeight)),
     );
     f.toggle(
-        "Esconder al salir",
-        "Se guarda sola cuando pasás a otra ventana",
+        "Hide when you leave",
+        "It goes away by itself when you switch to another window",
         &mut d.hide_on_blur,
         Art::Part(Part::DropHide),
         |c| c.dropdown.hide_on_blur = true,
@@ -646,14 +926,14 @@ fn dropdown(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
 
 fn keys(f: &mut Form, cfg: &mut Config) {
     f.y += 14.0;
-    f.note("Hacé clic en un atajo y apretá las teclas nuevas. Retroceso lo quita y Escape lo deja como estaba.");
+    f.note("Click a shortcut and press the new keys. Backspace removes it and Escape leaves it as it was.");
     f.y += 4.0;
     let map = Keymap::new(cfg);
     for &a in Action::ALL {
         f.shortcut(a, &map, cfg);
     }
     f.y += 8.0;
-    if f.button("Atajos de fábrica", "Vuelve a poner todos como venían", "Restablecer", Art::Glyph("restart")) {
+    if f.button("Default shortcuts", "Puts them all back as they came", "Reset", Art::Glyph("restart")) {
         cfg.keys.clear();
         *f.keys_ui = KeysUi::default();
         f.ui.changed = true;
@@ -662,38 +942,33 @@ fn keys(f: &mut Form, cfg: &mut Config) {
 
 fn about(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
     f.brand();
-    f.section("En este equipo");
+    f.section("On this computer");
     let (d, b) = if info.installed {
-        ("Ya está: se abre desde el menú, como cualquier aplicación", "Quitarla")
+        ("It’s there: open it from the menu like any application", "Remove it")
     } else {
-        ("La copia a tu carpeta y la suma al menú", "Instalar")
+        ("Copies it to your folder and adds it to the menu", "Install")
     };
-    if f.button("Menú de aplicaciones", d, b, Art::Glyph("download")) {
+    if f.button("Application menu", d, b, Art::Glyph("download")) {
         cmds.push(if info.installed { Cmd::Uninstall } else { Cmd::Install });
     }
     if info.main {
-        f.button("Terminal principal", "Ya es la que abre el escritorio", "Listo", Art::Glyph("terminal"));
+        f.button("Main terminal", "It’s already the one the desktop opens", "Done", Art::Glyph("terminal"));
     } else if f.button(
-        "Terminal principal",
-        "Que el escritorio abra Termkyn cuando haga falta una terminal",
-        "Usar Termkyn",
+        "Main terminal",
+        "Let the desktop open Termkyn whenever a terminal is needed",
+        "Use Termkyn",
         Art::Glyph("terminal"),
     ) {
         cmds.push(Cmd::MainTerminal);
     }
-    f.section("La configuración");
-    if f.button(
-        "Archivo de configuración",
-        "Todo lo de esta ventana, en un archivo de texto",
-        "Abrir",
-        Art::Glyph("document"),
-    ) {
+    f.section("The configuration");
+    if f.button("Configuration file", "Everything in this window, in a text file", "Open", Art::Glyph("document")) {
         cmds.push(Cmd::Open(Config::path().display().to_string()));
     }
-    let b = if *f.sure { "Sí, restablecer" } else { "Restablecer" };
-    if f.button("Valores de fábrica", "Vuelve todo a como venía, también los atajos", b, Art::Glyph("restart")) {
+    let b = if *f.sure { "Yes, reset" } else { "Reset" };
+    if f.button("Factory settings", "Puts everything back as it came, shortcuts included", b, Art::Glyph("restart")) {
         if std::mem::take(f.sure) {
-            // El idioma no: sería encontrarse de golpe con otro.
+            // Not the language: that would mean suddenly finding yourself with another one.
             let language = cfg.general.language;
             *cfg = Config::factory();
             cfg.general.language = language;

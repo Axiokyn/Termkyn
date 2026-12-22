@@ -1,5 +1,5 @@
-//! Las filas de los ajustes: interruptores, deslizadores, tarjetas y colores, con su dibujo, su
-//! frase y el teclado. Son las de Dokyn.
+//! The rows of the settings: toggles, sliders, cards and colors, with their drawing, their
+//! sentence and the keyboard. They are the ones from Dokyn.
 
 use super::*;
 
@@ -9,38 +9,39 @@ pub(super) struct Form<'f, 'p, 'a> {
     pub(super) w: f32,
     pub(super) y: f32,
     pub(super) view: Rect,
-    /// Fila con el foco del teclado y lo que se le pidió.
+    /// Row with the keyboard focus and what was asked of it.
     pub(super) focus: Option<usize>,
     pub(super) keys: RowKeys,
     pub(super) rows: usize,
     pub(super) focus_rect: Option<Rect>,
     pub(super) picker: &'f mut Option<Picker>,
     pub(super) thumbs: &'f mut Thumbs,
-    /// Se está arrastrando un control: solo se rehace el dibujo de esa opción.
+    /// A control is being dragged: only that option's drawing is redone.
     pub(super) dragging: bool,
-    /// La hora del cuadro, y qué dibujo tiene el puntero encima y desde cuándo (para moverlo).
+    /// The frame time, and which drawing has the pointer over it and since when (to move it).
     pub(super) now: Option<f64>,
     pub(super) playing: &'f mut Option<(u64, f64)>,
-    /// Algo se está moviendo, y hay un dibujo que se mueve debajo del puntero.
+    pub(super) stage: &'f mut Option<(u64, f64)>,
+    /// Something is moving, and there is a drawing that moves under the pointer.
     pub(super) play_seen: bool,
     pub(super) play_hot: bool,
     pub(super) keys_ui: &'f mut KeysUi,
     pub(super) sure: &'f mut bool,
 }
 
-/// La miniatura a la izquierda de una fila, y desde qué ancho de columna hay lugar para ella.
+/// The thumbnail at the left of a row, and from what column width there is room for it.
 const TILE: (f32, f32) = (104.0, 60.0);
 const TILE_MIN_W: f32 = 400.0;
-/// Con menos ancho que esto, los deslizadores y los colores van debajo del texto.
+/// With less width than this, the sliders and the colors go below the text.
 const STACK_W: f32 = 600.0;
-/// Cuánto se mueve un dibujo con el puntero encima.
+/// How long a drawing moves with the pointer over it.
 const PLAY_S: f64 = 9.0;
-/// Alto de una fila con su miniatura.
+/// Height of a row with its thumbnail.
 const ROW_H: f32 = 76.0;
-/// Alto de una fila con el control debajo del texto, y cuánto de eso es el control.
+/// Height of a row with the control below the text, and how much of that is the control.
 const STACK_H: f32 = 102.0;
 const STACK_CONTROL_H: f32 = 36.0;
-/// Las tarjetas de una opción: ancho mínimo, máximo y cuánto mide de alto el dibujo.
+/// The cards of an option: minimum width, maximum width and how tall the drawing is.
 const CARD: (f32, f32) = (92.0, 160.0);
 const CARD_RATIO: f32 = 0.56;
 const CARD_GAP: f32 = 8.0;
@@ -50,7 +51,7 @@ impl Form<'_, '_, '_> {
         self.y + h >= self.view.y - 4.0 && self.y <= self.view.bottom() + 4.0
     }
 
-    /// Anota una fila que se puede enfocar y devuelve lo que le pidió el teclado.
+    /// Records a row that can take focus and returns what the keyboard asked of it.
     pub(super) fn row_keys(&mut self, r: Rect) -> RowKeys {
         let i = self.rows;
         self.rows += 1;
@@ -80,8 +81,8 @@ impl Form<'_, '_, '_> {
         r
     }
 
-    /// La etiqueta y lo que hace la opción, centradas en `r`. Si no entran en un renglón siguen
-    /// abajo: en una ventana angosta se tiene que poder leer todo.
+    /// The label and what the option does, centered in `r`. If they do not fit in one row they go
+    /// on below: in a narrow window everything has to be readable.
     pub(super) fn labels(&mut self, r: Rect, label: &str, desc: &str, right_w: f32) {
         let tw = r.w - right_w - 28.0;
         let (fg, dim) = (self.ui.pal.fg, self.ui.pal.fg_dim);
@@ -104,14 +105,14 @@ impl Form<'_, '_, '_> {
         }
     }
 
-    /// El alto de una fila: `h`, o lo que haga falta para que el texto se lea entero (en otro
-    /// idioma, o con una letra más ancha, puede ocupar más renglones). `right_w` es lo que se
-    /// lleva el control y `art`, si tiene miniatura.
+    /// The height of a row: `h`, or whatever it takes for the text to be read whole (in another
+    /// language, or with a wider font, it may take more rows). `right_w` is what the control takes
+    /// and `art`, whether it has a thumbnail.
     pub(super) fn fit(&self, h: f32, label: &str, desc: &str, right_w: f32, art: bool) -> f32 {
         let tw = if art && self.tiles() { self.w - TILE.0 - 6.0 } else { self.w } - right_w - 28.0;
         let p = &self.ui.p;
-        // Lo común es que sobre lugar, y medir es más barato que partir: un texto que mide
-        // `k` renglones justos nunca ocupa más de `2k - 1`.
+        // Usually there is room to spare, and measuring is cheaper than wrapping: a text that measures
+        // exactly `k` rows never takes more than `2k - 1`.
         let room = ((h - 22.0) / 15.0).floor();
         if p.measure(label, 13.5, Weight::Regular) <= tw
             && p.measure(desc, 11.5, Weight::Regular) <= tw * ((room + 1.0) / 2.0).floor()
@@ -124,14 +125,15 @@ impl Form<'_, '_, '_> {
         if need <= h { h } else { need + 6.0 }
     }
 
-    /// ¿Entra la miniatura en las filas?
+    /// Does the thumbnail fit in the rows?
     pub(super) fn tiles(&self) -> bool {
         self.w >= TILE_MIN_W
     }
 
-    /// Una fila de alto `h` con su miniatura a la izquierda: el fondo y lo que queda para el
-    /// resto. `on` apagado, el dibujo va apenas marcado (es lo que haría si se prende). `ctl` es
-    /// el lugar del control: mientras se lo usa, el dibujo muestra lo elegido y no se mueve.
+    /// A row of height `h` with its thumbnail on the left: the background and what is left for the
+    /// rest. With `on` off, the drawing is barely hinted (it is what it would do if turned on).
+    /// `ctl` is the place of the control: while it is in use, the drawing shows what is chosen and
+    /// does not move.
     pub(super) fn art_row(
         &mut self,
         label: &str,
@@ -151,8 +153,44 @@ impl Form<'_, '_, '_> {
         (r, Rect::new(t.right() - 2.0, r.y, r.right() - t.right() + 2.0, r.h))
     }
 
-    /// El dibujo de una opción en `t`. Con el puntero encima (`hot`), los que se mueven se
-    /// mueven.
+    /// A large preview of how everything on the page looks. It moves by itself for `secs` seconds
+    /// on entering and every time something changes, and again with the pointer over it.
+    pub(super) fn stage(&mut self, label: &str, art: Art, h: f32, secs: f64) {
+        self.y += 14.0;
+        let r = Rect::new(self.x, self.y, self.w, h);
+        self.y += h + 3.0;
+        let seen = r.bottom() > self.view.y && r.y < self.view.bottom();
+        if !seen {
+            return;
+        }
+        let rev = self.thumbs.rev();
+        let mut play = None;
+        if let Some(now) = self.now.filter(|_| self.thumbs.on && !self.thumbs.still && !self.dragging) {
+            let (_, mut t0) = self.stage.filter(|(v, _)| *v == rev).unwrap_or((rev, now));
+            if now - t0 >= secs && self.ui.input.hover(&r) && self.ui.input.motion {
+                t0 = now;
+            }
+            *self.stage = Some((rev, t0));
+            if now - t0 < secs {
+                self.play_seen = true;
+                play = Some((now - t0) as f32);
+            }
+        }
+        let ask = Ask { label, option: crate::sketch::STAGE, art, size: (r.w, r.h), play, urgent: true };
+        if let Some(pix) = self.thumbs.get(self.ui.p.res, &ask, |_| {}) {
+            let k = self.ui.p.s;
+            let d = Rect::new(
+                (r.x * k).round() / k,
+                (r.y * k).round() / k,
+                pix.width() as f32 / k,
+                pix.height() as f32 / k,
+            );
+            self.ui.p.image(&pix, d, 1.0);
+        }
+    }
+
+    /// The drawing of an option at `t`. With the pointer over it (`hot`), the ones that move do
+    /// move.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn thumb(
         &mut self,
@@ -164,7 +202,7 @@ impl Form<'_, '_, '_> {
         alpha: f32,
         set: impl FnOnce(&mut Config),
     ) {
-        // Las que están por entrar a la vista se van haciendo si sobra tiempo.
+        // The ones about to come into view are made ahead if there is time to spare.
         let near = t.bottom() > self.view.y - 260.0 && t.y < self.view.bottom() + 420.0;
         let seen = t.bottom() > self.view.y && t.y < self.view.bottom();
         if !near || !seen && (self.dragging || self.thumbs.busy()) {
@@ -184,13 +222,13 @@ impl Form<'_, '_, '_> {
             };
             *self.playing = Some((me, t0));
             self.play_hot = true;
-            // Un rato nomás: con el puntero quieto ahí, no hace falta seguir dibujando.
+            // Just for a while: with the pointer resting there, there is no need to keep drawing.
             if now - t0 < PLAY_S {
                 self.play_seen = true;
                 play = Some((now - t0) as f32);
             }
         }
-        // Al arrastrar un deslizador, su dibujo lo sigue; los demás esperan a que se suelte.
+        // When a slider is dragged, its drawing follows it; the others wait until it is released.
         let urgent = self.dragging && self.ui.is_active(id(label));
         let ask = Ask { label, option, art, size: (t.w, t.h), play, urgent };
         let pix = self.thumbs.get(self.ui.p.res, &ask, set);
@@ -199,8 +237,8 @@ impl Form<'_, '_, '_> {
         }
         match pix {
             Some(pix) => {
-                // En píxeles enteros y con su tamaño justo, para copiarla sin filtrar (con
-                // muchas a la vista, con decimales, era más de la mitad de cada cuadro).
+                // In whole pixels and at its exact size, to copy it without filtering (with many in view, with
+                // decimals, it was more than half of each frame).
                 let k = self.ui.p.s;
                 let (w, h) = (pix.width() as f32 / k, pix.height() as f32 / k);
                 let d = Rect::new((t.x * k).round() / k, (t.y * k).round() / k, w, h);
@@ -210,8 +248,8 @@ impl Form<'_, '_, '_> {
         }
     }
 
-    /// El control de una fila angosta va abajo: el alto de la fila, dónde va el texto y dónde el
-    /// control (lo que ocupa `w`, a la derecha). Al texto (`text`) no le toca `right_w`.
+    /// The control of a narrow row goes below: the height of the row, where the text goes and where
+    /// the control goes (what `w` takes, on the right). The text (`text`) does not get `right_w`.
     pub(super) fn split(
         &self,
         h: f32,
@@ -230,7 +268,7 @@ impl Form<'_, '_, '_> {
         (h, STACK_CONTROL_H, Rect::new(self.x + left, y, self.w - left, STACK_CONTROL_H))
     }
 
-    /// Un interruptor. El dibujo muestra lo que pasa prendido; `on` deja la configuración así.
+    /// A toggle. The drawing shows what happens when on; `on` leaves the configuration that way.
     pub(super) fn toggle(&mut self, label: &str, desc: &str, v: &mut bool, art: Art, on: fn(&mut Config)) -> bool {
         ui::control_context(label);
         let h = self.fit(ROW_H, tr(label), tr(desc), 60.0, true);
@@ -251,7 +289,7 @@ impl Form<'_, '_, '_> {
         changed
     }
 
-    /// Un deslizador; `art` es su miniatura (los del color propio van sin ella).
+    /// A slider; `art` is its thumbnail (the ones for the custom color go without it).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn slider(
         &mut self,
@@ -266,10 +304,10 @@ impl Form<'_, '_, '_> {
     ) -> bool {
         ui::control_context(label);
         let sw = (self.w * 0.34).clamp(150.0, 260.0);
-        // El valor va pegado al deslizador; si el deslizador va abajo, arriba a la derecha.
+        // The value goes right next to the slider; if the slider goes below, at the top right.
         let val = fmt(*v);
         let val_w = self.ui.p.measure(&val, 12.5, Weight::Regular);
-        // El texto llega hasta 12 px antes del valor.
+        // The text reaches up to 12 px before the value.
         let gap = if self.w < STACK_W { 14.0 } else { sw + 14.0 + 8.0 };
         let base = if art.is_some() { ROW_H } else { 56.0 };
         let (h, below, ctl) = self.split(base, sw + 14.0, (tr(label), tr(desc)), gap + val_w, art.is_some());
@@ -303,8 +341,8 @@ impl Form<'_, '_, '_> {
         changed
     }
 
-    /// Tarjetas con un dibujo de cada opción; `set` la pone en la configuración del dibujo y
-    /// `about` dice qué hace cada una (o la lista entera, si es lo mismo para todas).
+    /// Cards with a drawing of each option; `set` puts it in the configuration of the drawing and
+    /// `about` says what each one does (or the whole list, if it is the same for all).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn choice<T: Copy + PartialEq>(
         &mut self,
@@ -319,7 +357,7 @@ impl Form<'_, '_, '_> {
         let names: Vec<&str> = all.iter().map(|&x| name(x)).collect();
         let mut idx = all.iter().position(|x| x == v).unwrap_or(0);
         let before = idx;
-        // La explicación de cada una, con su nombre adelante.
+        // The explanation of each one, with its name in front.
         let same = all.iter().all(|&x| about(x) == about(all[0]));
         let one = |x: T| if same { tr(about(x)).into() } else { trf!("{}: {}.", name(x), tr(about(x))) };
         let abouts: Vec<String> = all.iter().map(|&x| one(x)).collect();
@@ -339,9 +377,9 @@ impl Form<'_, '_, '_> {
         }
     }
 
-    /// Las tarjetas. Arriba, o al lado si son pocas, la etiqueta y `about` de la elegida (o de la
-    /// que tiene el puntero encima, para saber qué hace antes de elegirla). `names` y `about` ya
-    /// vienen en el idioma en uso.
+    /// The cards. Above, or beside them if there are few, the label and `about` of the chosen one
+    /// (or of the one with the pointer over it, to know what it does before choosing it). `names`
+    /// and `about` already come in the language in use.
     pub(super) fn cards<'s, F: FnOnce(&mut Config)>(
         &mut self,
         label: &str,
@@ -353,13 +391,13 @@ impl Form<'_, '_, '_> {
         ui::control_context(label);
         let n = names.len().max(1);
         let total = |cw: f32, cols: usize| cols as f32 * (cw + CARD_GAP) - CARD_GAP;
-        // Pocas opciones van al lado del texto; si no, abajo, a todo el ancho.
+        // A few options go beside the text; otherwise below, at full width.
         let label_w = self.ui.p.measure(tr(label), 13.5, Weight::Regular).clamp(150.0, 210.0) + 34.0;
         let side_room = self.w - label_w - 12.0;
         let side = n <= 4 && total(CARD.0 + 8.0, n) <= side_room;
         let room = if side { side_room } else { self.w - 28.0 };
         let fit = (((room + CARD_GAP) / (CARD.0 + CARD_GAP)).floor() as usize).clamp(1, n);
-        // Repartidas parejo: 5 en filas de 4 son 3 y 2, no 4 y 1.
+        // Evenly spread: 5 in rows of 4 are 3 and 2, not 4 and 1.
         let cols = n.div_ceil(n.div_ceil(fit));
         let max_w = if side { 120.0 } else { CARD.1 };
         let cw = (((room + CARD_GAP) / cols as f32) - CARD_GAP).min(max_w).floor();
@@ -368,7 +406,7 @@ impl Form<'_, '_, '_> {
         let th = (cw * CARD_RATIO).round();
         let ch = 4.0 + th + 5.0 + lines as f32 * 15.0 + 6.0;
         let rows = n.div_ceil(cols);
-        // Lugar para la explicación más larga: que la página no salte al pasar de una a otra.
+        // Room for the longest explanation: the page should not jump when going from one to another.
         let about_w = if side { self.w - total(cw, cols) - 14.0 } else { self.w } - 28.0;
         let more = (0..n)
             .map(|i| self.ui.p.wrap(about(i), 11.5, Weight::Regular, about_w, 9).len() as f32 * 15.0)
@@ -417,7 +455,7 @@ impl Form<'_, '_, '_> {
                     let lr = Rect::new(card.x + 3.0, y0 + k as f32 * 15.0, cw - 6.0, 15.0);
                     self.ui.p.text_in(line, lr, 12.0, Weight::Regular, c, HAlign::Center);
                 }
-                ui::note_control("opción", text, card, sel);
+                ui::note_control("option", text, card, sel);
                 if self.ui.input.clicked(&card) && !sel {
                     *idx = i;
                     self.ui.changed = true;
@@ -428,7 +466,7 @@ impl Form<'_, '_, '_> {
         self.y += h + 3.0;
     }
 
-    /// ← y → eligen la opción de al lado.
+    /// ← and → choose the neighboring option.
     pub(super) fn adjust_index(&mut self, r: Rect, idx: &mut usize, n: usize) {
         let k = self.row_keys(r);
         let new = idx.saturating_add_signed(k.adjust as isize).min(n.saturating_sub(1));
@@ -438,7 +476,7 @@ impl Form<'_, '_, '_> {
         }
     }
 
-    /// Muestras de color y, al final, un botón para armar uno propio con tres deslizadores.
+    /// Color swatches and, at the end, a button to make a custom one with three sliders.
     pub(super) fn colors(
         &mut self,
         label: &str,
@@ -458,7 +496,7 @@ impl Form<'_, '_, '_> {
         if self.visible(h) {
             let text = Rect::new(rest.x, r.y, rest.w, h - below);
             self.labels(text, tr(label), tr(desc), right);
-            // Abajo, desde la izquierda, en línea con el texto.
+            // Below, from the left, in line with the text.
             let end = if below > 0.0 { rest.x + 16.0 + (colors.len() + 1) as f32 * 30.0 + 8.0 } else { r.right() };
             changed = self.ui.swatches(Rect::new(r.x, ctl.y, end - 46.0 - r.x, ctl.h), colors, v);
             toggle_picker = self.ui.own_color(Rect::new(end - 38.0, ctl.cy() - 11.0, 22.0, 22.0), colors, *v);
@@ -496,11 +534,11 @@ impl Form<'_, '_, '_> {
         let pct = |v: f32| i18n::percent(v * 100.0);
         let deg = |v: f32| format!("{}°", v.round());
         let h = &mut hsl;
-        let mut changed = self.slider("Tono", "Rojo, amarillo, verde, azul…", &mut h[0], 0.0, 359.0, 1.0, &deg, None);
-        changed |= self.slider("Intensidad", "De gris a color vivo", &mut h[1], 0.0, 1.0, 0.01, &pct, None);
-        changed |= self.slider("Claridad", "De negro a blanco", &mut h[2], 0.0, 1.0, 0.01, &pct, None);
+        let mut changed = self.slider("Hue", "Red, yellow, green, blue…", &mut h[0], 0.0, 359.0, 1.0, &deg, None);
+        changed |= self.slider("Intensity", "From gray to vivid", &mut h[1], 0.0, 1.0, 0.01, &pct, None);
+        changed |= self.slider("Lightness", "From black to white", &mut h[2], 0.0, 1.0, 0.01, &pct, None);
         if changed {
-            // Como va a quedar guardado (dos cifras por componente).
+            // As it is going to be saved (two digits per component).
             let c = Rgba::from_hsl(hsl[0], hsl[1], hsl[2]);
             *v = Rgba::parse(&c.to_hex()).unwrap_or(c);
         }
@@ -524,10 +562,10 @@ impl Form<'_, '_, '_> {
         clicked
     }
 
-    /// Cómo se leen los dibujos.
+    /// How to read the drawings.
     pub(super) fn hint(&mut self) {
         self.y += 14.0;
-        self.note("En color, lo que cambia cada opción. Pasá el mouse por encima del dibujo para verla en acción.");
+        self.note("What each option changes is shown in color. Hover over a drawing to see it in action.");
         self.y -= 8.0;
     }
 
@@ -550,9 +588,9 @@ impl Form<'_, '_, '_> {
     }
 }
 
-/// Lo que es propio de Termkyn.
+/// What is specific to Termkyn.
 impl Form<'_, '_, '_> {
-    /// El logo, el nombre y la versión.
+    /// The logo, the name and the version.
     pub(super) fn brand(&mut self) {
         self.y += 14.0;
         let h = 92.0;
@@ -570,7 +608,7 @@ impl Form<'_, '_, '_> {
                 pal.fg,
                 HAlign::Left,
             );
-            let v = trf!("Versión {}", env!("CARGO_PKG_VERSION"));
+            let v = trf!("Version {}", env!("CARGO_PKG_VERSION"));
             p.text_in(
                 &v,
                 Rect::new(x, r.cy() + 4.0, r.w - 110.0, 18.0),
@@ -583,16 +621,16 @@ impl Form<'_, '_, '_> {
         self.y += h + 3.0;
     }
 
-    /// Una acción y sus teclas. Un clic y se cambian.
+    /// An action and its keys. One click and they are changed.
     pub(super) fn shortcut(&mut self, a: Action, map: &Keymap, cfg: &mut Config) {
         let label = a.label();
         ui::control_context(label);
         let note = self.keys_ui.note.as_ref().filter(|(b, _)| *b == a).map(|(_, t)| t.clone()).unwrap_or_default();
         let waiting = self.keys_ui.waiting == Some(a);
         let keys = match map.of(a) {
-            _ if waiting => tr("Apretá las teclas…").to_string(),
+            _ if waiting => tr("Press the keys…").to_string(),
             Some(c) => c.label(),
-            None => tr("Sin atajo").to_string(),
+            None => tr("No shortcut").to_string(),
         };
         let kw = (self.ui.p.measure(&keys, 12.5, Weight::Regular) + 26.0).max(96.0);
         let own = cfg.keys.contains_key(a.id());
@@ -615,7 +653,7 @@ impl Form<'_, '_, '_> {
             }
             let ink = if map.of(a).is_some() || waiting { pal.fg } else { pal.fg_dim };
             self.ui.p.text_in(&keys, b, 12.5, Weight::Regular, ink, HAlign::Center);
-            ui::note_control("atajo", &keys, b, waiting);
+            ui::note_control("shortcut", &keys, b, waiting);
             press |= self.ui.input.clicked(&b) && hot;
             if own {
                 let back = Rect::new(r.right() - 38.0, r.cy() - 13.0, 26.0, 26.0);

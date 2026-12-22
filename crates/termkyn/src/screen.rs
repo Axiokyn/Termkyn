@@ -1,4 +1,4 @@
-//! Lo que comparten Wayland y X11: qué avisan y qué se les puede pedir.
+//! What Wayland and X11 share: what they report and what can be asked of them.
 
 use crate::kbd::Stroke;
 use std::os::fd::{BorrowedFd, OwnedFd};
@@ -13,20 +13,20 @@ use tiny_skia::Pixmap;
 
 pub type WinId = u64;
 
-/// Algo que pasó en una ventana.
+/// Something that happened in a window.
 #[derive(Debug)]
 pub enum Ev {
-    /// Tamaño nuevo, escala y estado. Se dibuja aunque no haya cambiado nada.
+    /// New size, scale and state. It is drawn even if nothing changed.
     Configure(WinId, Conf),
     Key(WinId, Stroke, Kind),
-    /// De un método de entrada.
+    /// From an input method.
     Commit(WinId, String),
     Compose(WinId, String),
     Motion(WinId, f32, f32),
     Leave(WinId),
     Press(WinId, Button, f32, f32),
     Release(WinId, Button, f32, f32),
-    /// En topes de rueda; `exact`: en píxeles.
+    /// In wheel notches; `exact`: in pixels.
     Wheel {
         win: WinId,
         dx: f32,
@@ -34,50 +34,50 @@ pub enum Ev {
         exact: bool,
     },
     Close(WinId),
-    /// Llegó lo copiado.
+    /// The copied content arrived.
     Paste(WinId, String),
-    /// Va a llegar por acá. `files`: son archivos que se soltaron encima.
+    /// It is going to arrive through here. `files`: they are files dropped on top.
     Pipe {
         win: WinId,
         fd: OwnedFd,
         files: bool,
     },
-    /// Ya se puede volver a dibujar.
+    /// It can be drawn again.
     Ready,
-    /// Se perdió lo que se veía: hay que mandarlo de nuevo.
+    /// What was being shown got lost: it has to be sent again.
     Expose(WinId),
-    /// El escritorio prendió o apagó el desenfoque.
+    /// The desktop turned the blur on or off.
     Blur,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Conf {
-    /// `None`: el que quiera la ventana.
+    /// `None`: whichever the window wants.
     pub size: Option<(f32, f32)>,
-    /// El tamaño ya cuenta la sombra.
+    /// The size already includes the shadow.
     pub whole: bool,
-    /// Lo más grande que entra en la pantalla.
+    /// The largest that fits on the screen.
     pub bounds: Option<(f32, f32)>,
     pub scale: f32,
     pub state: WindowState,
 }
 
-/// Cómo tiene que ser una ventana nueva.
+/// What a new window has to be like.
 #[derive(Clone, Debug)]
 pub struct Spec {
     pub title: String,
     pub kind: Kindw,
-    /// Tamaño a lo ancho y a lo alto, sin la sombra; y el mínimo.
+    /// Width and height, without the shadow; and the minimum.
     pub size: (f32, f32),
     pub min: (f32, f32),
-    /// Permiso para ponerse adelante (viene de quien la abrió).
+    /// Permission to come to the front (it comes from whoever opened it).
     pub token: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kindw {
     Window,
-    /// Baja desde un borde de la pantalla.
+    /// It drops down from an edge of the screen.
     DropDown {
         edge: Edge,
         w: f32,
@@ -85,36 +85,36 @@ pub enum Kindw {
     },
 }
 
-/// La forma de la ventana para el escritorio, en puntos lógicos.
+/// The window's shape for the desktop, in logical points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
-    /// Todo, con la sombra.
+    /// Everything, with the shadow.
     pub size: (f32, f32),
-    /// Sin la sombra.
+    /// Without the shadow.
     pub window: Rect,
-    /// Lo que recibe el puntero (`None`: todo).
+    /// What receives the pointer (`None`: everything).
     pub input: Option<Rect>,
     pub radius: f32,
-    /// Pedir que se desenfoque lo de atrás.
+    /// Ask for what is behind to be blurred.
     pub blur: bool,
 }
 
 pub trait Screen {
-    /// Por dónde llegan las novedades.
+    /// Where the news arrives.
     fn fd(&self) -> BorrowedFd<'_>;
-    /// Manda lo pendiente antes de esperar. `true`: ya hay cosas para atender.
+    /// Sends what is pending before waiting. `true`: there are already things to handle.
     fn before_wait(&mut self) -> Result<bool, String>;
     fn after_wait(&mut self, readable: bool) -> Result<(), String>;
-    /// Cuándo hay que volver aunque no pase nada (repetición de teclas).
+    /// When to come back even if nothing happens (key repeat).
     fn deadline(&self) -> Option<f64>;
     fn events(&mut self, now: f64) -> Vec<Ev>;
 
     fn open(&mut self, id: WinId, spec: &Spec);
     fn close(&mut self, id: WinId);
     fn shape(&mut self, id: WinId, s: Shape);
-    /// ¿Se puede dibujar ahora?
+    /// Can it be drawn now?
     fn ready(&self, id: WinId, now: f64) -> Ready;
-    /// Muestra un cuadro. `false`: todavía no hay lugar; hay que insistir.
+    /// Shows a frame. `false`: there is no room yet; try again.
     fn present(&mut self, id: WinId, pm: &Pixmap, damage: &[Area]) -> bool;
 
     fn title(&mut self, id: WinId, t: &str);
@@ -125,24 +125,24 @@ pub trait Screen {
     fn minimize(&mut self, id: WinId);
     fn maximize(&mut self, id: WinId, on: bool);
     fn fullscreen(&mut self, id: WinId, on: bool);
-    /// La trae adelante.
+    /// Brings it to the front.
     fn raise(&mut self, id: WinId, token: Option<String>);
-    /// Un permiso para que otra aplicación se ponga adelante (al abrir un enlace).
+    /// A permission for another application to come to the front (when opening a link).
     fn token(&mut self, id: WinId) -> Option<String>;
 
     fn copy(&mut self, text: String, primary: bool);
-    /// Pide lo copiado: llega con `Ev::Paste` o `Ev::Pipe`.
+    /// Asks for the copied content: it arrives with `Ev::Paste` or `Ev::Pipe`.
     fn ask(&mut self, id: WinId, primary: bool);
     fn has_blur(&self) -> bool;
-    /// ¿Se puede poner pegada a un borde de la pantalla?
+    /// Can it be placed against an edge of the screen?
     fn has_edges(&self) -> bool;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ready {
     Now,
-    /// A esta hora.
+    /// At this time.
     At(f64),
-    /// Cuando avise con `Ev::Ready`.
+    /// When it reports with `Ev::Ready`.
     Later,
 }

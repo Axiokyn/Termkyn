@@ -1,4 +1,4 @@
-//! X11: lo mismo que Wayland para los escritorios que todavía no lo tienen. También en Rust puro.
+//! X11: the same as Wayland for the desktops that do not have it yet. Also in pure Rust.
 
 mod clip;
 
@@ -64,8 +64,8 @@ x11rb::atom_manager! {
         TIMESTAMP,
         TEXT,
         INCR,
-        TERMKYN_PEGA,
-        TERMKYN_SUELTA,
+        TERMKYN_PASTE,
+        TERMKYN_DROP,
         XdndAware,
         XdndEnter,
         XdndPosition,
@@ -86,22 +86,22 @@ struct Win {
     id: WinId,
     xid: Window,
     gc: Gcontext,
-    /// Tamaño en píxeles, con la sombra.
+    /// Size in pixels, with the shadow.
     size: (u16, u16),
     state: WindowState,
     shape: Option<Shape>,
     mapped: bool,
     pointer: Pointer,
-    /// Cuándo se puede mostrar otro cuadro, y si el servidor todavía lee el anterior.
+    /// When another frame can be shown, and whether the server is still reading the previous one.
     next: f64,
     busy: Option<f64>,
     shm: Option<Shared>,
     counter: sync::Counter,
-    /// El tamaño que pidió el escritorio y hay que confirmar al dibujarlo.
+    /// The size the desktop asked for, to be confirmed when drawing it.
     sync: Option<sync::Int64>,
 }
 
-/// Memoria que se comparte con el servidor.
+/// Memory shared with the server.
 struct Shared {
     seg: shm::Seg,
     fd: OwnedFd,
@@ -115,7 +115,7 @@ pub struct X11 {
     visual: Visualid,
     depth: u8,
     cmap: Colormap,
-    /// Hay quien mezcle ventanas transparentes, y el escritorio entiende las sombras propias.
+    /// There is someone to blend transparent windows, and the desktop understands custom shadows.
     shadows: bool,
     scale: f32,
     hz: f64,
@@ -129,7 +129,7 @@ pub struct X11 {
     evs: Vec<Ev>,
     down: Vec<u8>,
     time: Timestamp,
-    /// Dónde está el puntero en la pantalla, y con qué botón se hizo clic.
+    /// Where the pointer is on the screen, and which button was clicked.
     at: (i16, i16),
     sel: clip::Selections,
     blank: Option<Cursor>,
@@ -143,9 +143,9 @@ impl X11 {
     pub fn connect() -> Result<X11, String> {
         let (c, n) = RustConnection::connect(None).map_err(err)?;
         let setup = c.setup();
-        let s = setup.roots.get(n).ok_or("sin pantalla")?.clone();
+        let s = setup.roots.get(n).ok_or("no screen")?.clone();
         let a = Atoms::new(&c).map_err(err)?.reply().map_err(err)?;
-        // ¿Hay un compositor? Es el dueño de una selección con el número de pantalla.
+        // Is there a compositor? It is the owner of a selection with the screen number.
         let name = format!("_NET_WM_CM_S{n}");
         let cm = c.intern_atom(false, name.as_bytes()).map_err(err)?.reply().map_err(err)?.atom;
         let mixes = c.get_selection_owner(cm).map_err(err)?.reply().is_ok_and(|r| r.owner != x11rb::NONE);
@@ -163,7 +163,7 @@ impl X11 {
         let db = resource_manager::new_from_default(&c).map_err(err)?;
         let dpi: f32 = db.get_value("Xft.dpi", "").ok().flatten().unwrap_or(96.0);
         let cursors = Handle::new(&c, n, &db).ok().and_then(|h| h.reply().ok());
-        // Con archivos compartidos (desde la versión 1.2); por la red no hay.
+        // With shared files (since version 1.2); over the network there are none.
         let shm = c.extension_information(shm::X11_EXTENSION_NAME).ok().flatten().is_some()
             && c.shm_query_version()
                 .ok()
@@ -198,7 +198,7 @@ impl X11 {
         Ok(x)
     }
 
-    /// Los cuadros por segundo de la pantalla más rápida.
+    /// The frames per second of the fastest screen.
     fn refresh(&self) -> Option<f64> {
         let r = self.c.randr_get_screen_resources_current(self.root).ok()?.reply().ok()?;
         let mut best: f64 = 0.0;
@@ -213,7 +213,7 @@ impl X11 {
 
     fn start_keyboard(&mut self) {
         if self.c.setup_xkb_extension().is_err() {
-            eprintln!("termkyn: X11 sin teclado XKB");
+            eprintln!("termkyn: X11 without an XKB keyboard");
             return;
         }
         let core = xkb::ID::USE_CORE_KBD.into();
@@ -342,7 +342,9 @@ impl X11 {
                     self.evs.push(Ev::Motion(id, x, y));
                 }
             }
-            Event::LeaveNotify(e) if e.mode == NotifyMode::NORMAL => {
+            // With a button pressed the pointer still belongs to the window even if it leaves: it only
+            // goes away when released (`UNGRAB`).
+            Event::LeaveNotify(e) if left(&e) => {
                 if let Some(id) = self.by_xid(e.event).map(|w| w.id) {
                     self.evs.push(Ev::Leave(id));
                 }
@@ -377,7 +379,7 @@ impl X11 {
         let state = u32::from(u16::from(e.state));
         self.kbd.set_state(state & 0xff, (state >> 13) & 3);
         let code = u32::from(e.detail).saturating_sub(8);
-        // Una tecla que se repite llega apretada varias veces, sin soltarse.
+        // A repeating key arrives pressed several times, without being released.
         let again = self.down.contains(&e.detail);
         self.down.retain(|d| *d != e.detail);
         if press {
@@ -431,7 +433,7 @@ impl X11 {
         }
     }
 
-    /// Le pide algo al administrador de ventanas.
+    /// Asks the window manager for something.
     fn ask_wm(&self, xid: Window, kind: Atom, data: [u32; 5]) {
         let e = ClientMessageEvent::new(32, xid, kind, data);
         let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
@@ -484,7 +486,7 @@ impl X11 {
         c
     }
 
-    /// Un puntero que no se ve.
+    /// An invisible pointer.
     fn blank(&mut self) -> Cursor {
         if let Some(c) = self.blank {
             return c;
@@ -501,7 +503,7 @@ impl X11 {
         c
     }
 
-    /// El monitor donde está el puntero.
+    /// The monitor the pointer is on.
     fn monitor(&self) -> Option<(i16, i16, u16, u16)> {
         let p = self.c.query_pointer(self.root).ok()?.reply().ok()?;
         let m = self.c.randr_get_monitors(self.root, true).ok()?.reply().ok()?.monitors;
@@ -579,11 +581,11 @@ impl X11 {
         set32(a._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()])?;
         let host = rustix::system::uname().nodename().to_string_lossy().into_owned();
         c.change_property8(PropMode::REPLACE, xid, AtomEnum::WM_CLIENT_MACHINE, AtomEnum::STRING, host.as_bytes())?;
-        // Sin la barra del escritorio: el marco es propio.
+        // Without the desktop's bar: the frame is our own.
         c.change_property32(PropMode::REPLACE, xid, a._MOTIF_WM_HINTS, a._MOTIF_WM_HINTS, &[2, 0, 0, 0, 0])?;
         c.change_property32(PropMode::REPLACE, xid, a.XdndAware, AtomEnum::ATOM, &[5])?;
         let min = (u32::from(px(spec.min.0)), u32::from(px(spec.min.1)));
-        // Tamaño mínimo, y la posición cuando es propia.
+        // Minimum size, and the position when it is our own.
         let flags = 16 | if pos.is_some() { 1 | 4 } else { 0 };
         let mut hints = [0u32; 18];
         (hints[0], hints[1], hints[2], hints[5], hints[6]) = (flags, x as u32, y as u32, min.0, min.1);
@@ -601,7 +603,7 @@ impl X11 {
             c.change_property8(PropMode::REPLACE, xid, a._NET_STARTUP_ID, a.UTF8_STRING, t.as_bytes())?;
         }
         let mut icon = Vec::new();
-        for n in [32u32, 64, 128] {
+        for n in [16u32, 32, 48, 64, 128] {
             let Some(pm) = termkyn_core::glyphs::render_svg(termkyn_core::glyphs::LOGO.as_bytes(), n, n) else {
                 continue;
             };
@@ -630,13 +632,13 @@ impl X11 {
         })
     }
 
-    /// Manda los píxeles de esas partes.
+    /// Sends the pixels of those parts.
     fn send(&mut self, i: usize, pm: &Pixmap, damage: &[Area]) -> Result<(), ReplyOrIdError> {
         let full = Area::new(0, 0, pm.width() as i32, pm.height() as i32);
         let parts: Vec<Area> = damage.iter().map(|d| d.meet(&full)).filter(|d| !d.empty()).collect();
         let size = |a: &Area| (a.x1 - a.x0) as usize * (a.y1 - a.y0) as usize * 4;
         let total: usize = parts.iter().map(size).sum();
-        // Muchas partes chicas que suman más que la ventana: la ventana entera.
+        // Many small parts that add up to more than the window: the whole window.
         let parts = if total > size(&full) { vec![full] } else { parts };
         let mut data = Vec::with_capacity(total.min(size(&full)));
         for a in &parts {
@@ -685,7 +687,7 @@ impl X11 {
             }
             self.shm = false;
         }
-        // Por la red, en pedazos.
+        // Over the network, in chunks.
         let max = c.maximum_request_bytes().min(1 << 20) - 64;
         let mut at = 0;
         for a in &parts {
@@ -713,6 +715,12 @@ impl X11 {
         }
         Ok(())
     }
+}
+
+/// The pointer really left the window, not halfway through a drag.
+fn left(e: &LeaveNotifyEvent) -> bool {
+    let held = KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3;
+    e.mode == NotifyMode::UNGRAB || e.mode == NotifyMode::NORMAL && !e.state.intersects(held)
 }
 
 fn normal_focus(e: &FocusInEvent) -> bool {
@@ -753,7 +761,7 @@ impl Screen for X11 {
     fn before_wait(&mut self) -> Result<bool, String> {
         self.after_wait(true)?;
         self.c.flush().map_err(err)?;
-        // Mandar también puede haber leído algo.
+        // Sending may have read something too.
         self.after_wait(true)?;
         Ok(!self.evs.is_empty())
     }
@@ -819,14 +827,14 @@ impl Screen for X11 {
             let _ =
                 self.c.change_property32(PropMode::REPLACE, w.xid, self.a._GTK_FRAME_EXTENTS, AtomEnum::CARDINAL, &e);
         }
-        // Lo que recibe el puntero: la sombra deja pasar los clics.
+        // What receives the pointer: the shadow lets clicks through.
         let i = sh.input.unwrap_or(Rect::new(0.0, 0.0, sh.size.0, sh.size.1));
         let rect = Rectangle { x: px(i.x) as i16, y: px(i.y) as i16, width: px(i.w) as u16, height: px(i.h) as u16 };
         use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
         let _ = self.c.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, w.xid, 0, 0, &[rect]);
         let b = self.a._KDE_NET_WM_BLUR_BEHIND_REGION;
         if sh.blur && shadows {
-            // Sin contar la sombra: las medidas son desde el borde de la ventana que se ve.
+            // Not counting the shadow: measurements are from the edge of the visible window.
             let i = |v: f32| px(v) as i32;
             let strips = crate::wl::blur::rounded_strips((0, 0, i(r.w), i(r.h), i(sh.radius)));
             let v: Vec<u32> = strips.iter().flat_map(|s| [s.0, s.1, s.2, s.3]).map(|v| v.max(0) as u32).collect();

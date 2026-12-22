@@ -1,4 +1,4 @@
-//! Formas con bordes suaves: contornos que se convierten en cobertura (0–255) por píxel.
+//! Shapes with smooth edges: outlines that turn into coverage (0–255) per pixel.
 
 use ab_glyph_rasterizer::{Rasterizer, point};
 
@@ -11,13 +11,13 @@ enum Seg {
     Close,
 }
 
-/// Un contorno, en píxeles con `y` para abajo.
+/// An outline, in pixels with `y` pointing down.
 #[derive(Clone, Debug, Default)]
 pub struct Shape {
     segs: Vec<Seg>,
 }
 
-/// Cuánto se alejan los puntos de control de un cuarto de círculo.
+/// How far away the control points of a quarter circle are.
 const K: f32 = 0.552_284_8;
 
 impl Shape {
@@ -52,7 +52,7 @@ impl Shape {
         self.close();
     }
 
-    /// Una línea recta de grosor `g`.
+    /// A straight line of thickness `g`.
     pub fn line(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32), g: f32) {
         let (dx, dy) = (x1 - x0, y1 - y0);
         let n = (dx * dx + dy * dy).sqrt().max(0.001);
@@ -70,7 +70,7 @@ impl Shape {
         self.close();
     }
 
-    /// La mitad derecha (o izquierda) de una elipse con centro en `c`.
+    /// The right (or left) half of an ellipse centered at `c`.
     pub fn ellipse_half(&mut self, (x, y): (f32, f32), (rx, ry): (f32, f32), right: bool) {
         let s = if right { rx } else { -rx };
         self.move_to(x, y - ry);
@@ -79,7 +79,7 @@ impl Shape {
         self.close();
     }
 
-    /// Un cuarto de aro de radio medio `r` y grosor `g`, en el cuadrante `dir`.
+    /// A quarter ring of mean radius `r` and thickness `g`, in quadrant `dir`.
     pub fn arc_band(&mut self, (x, y): (f32, f32), r: f32, g: f32, (sx, sy): (f32, f32)) {
         let (a, b) = (r + g / 2.0, (r - g / 2.0).max(0.0));
         self.move_to(x + sx * a, y);
@@ -89,7 +89,7 @@ impl Shape {
         self.close();
     }
 
-    /// La misma forma con cada punto cambiado por `f`.
+    /// The same shape with each point changed by `f`.
     pub fn map(&self, f: impl Fn(f32, f32) -> (f32, f32)) -> Shape {
         let segs = self
             .segs
@@ -117,7 +117,7 @@ impl Shape {
         Shape { segs }
     }
 
-    /// El rectángulo que la contiene (x0, y0, x1, y1).
+    /// The rectangle that contains it (x0, y0, x1, y1).
     pub fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
         let mut b: Option<(f32, f32, f32, f32)> = None;
         let mut add = |x: f32, y: f32| {
@@ -141,10 +141,10 @@ impl Shape {
         b.filter(|b| [b.0, b.1, b.2, b.3].iter().all(|v| v.is_finite()))
     }
 
-    /// Cobertura en un cuadro de `w`×`h` con origen en (0, 0).
+    /// Coverage in a `w`×`h` box with its origin at (0, 0).
     pub fn coverage(&self, w: usize, h: usize) -> Vec<u8> {
         let mut r = Rasterizer::new(w, h);
-        // El trazador no admite salirse por la izquierda ni por arriba: se recorta al cuadro.
+        // The rasterizer does not allow going out on the left or at the top: it is clipped to the box.
         let (fw, fh) = (w as f32, h as f32);
         let mut line = |a: (f32, f32), b: (f32, f32)| {
             clip_line(a, b, fw, fh, |a, b| {
@@ -213,18 +213,18 @@ impl Shape {
     }
 }
 
-/// En cuántos tramos rectos se parte una curva.
+/// How many straight segments a curve is split into.
 fn steps(bend: f32) -> usize {
     ((bend * 5.0).sqrt().ceil() as usize).clamp(1, 24)
 }
 
-/// Deja una línea adentro del cuadro sin cambiar el área que encierra: lo que se sale por un costado
-/// corre por el borde.
+/// Keeps a line inside the box without changing the area it encloses: what goes out at one side
+/// runs along the edge.
 fn clip_line(a: (f32, f32), b: (f32, f32), w: f32, h: f32, mut f: impl FnMut((f32, f32), (f32, f32))) {
     if a.1 == b.1 || !(a.0 + a.1 + b.0 + b.1).is_finite() {
         return;
     }
-    // Los cortes con los cuatro bordes.
+    // The crossings with the four edges.
     let mut t = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
     let mut n = 2;
     for (p, q, edge) in [(a.1, b.1, 0.0), (a.1, b.1, h), (a.0, b.0, 0.0), (a.0, b.0, w)] {
@@ -256,7 +256,7 @@ mod tests {
         let mut s = Shape::default();
         s.circle((10.0, 10.0), 6.0);
         assert!((sum(&s, 20, 20) - 113.1).abs() < 1.2);
-        // Lo que se sale no molesta.
+        // What sticks out does no harm.
         let mut s = Shape::default();
         s.poly(&[(-5.0, -5.0), (30.0, -5.0), (30.0, 4.5), (-5.0, 4.5)]);
         assert!((sum(&s, 10, 10) - 45.0).abs() < 0.2);

@@ -21,12 +21,12 @@ fn reply(t: &mut Term) -> String {
 }
 
 #[test]
-fn escribe_y_corta() {
-    let t = run(5, 3, "hola mundo\r\nx");
-    assert_eq!(show(&t), ["hola", "mundo", "x"]);
+fn writes_and_wraps() {
+    let t = run(5, 3, "some words\r\nx");
+    assert_eq!(show(&t), ["some", "words", "x"]);
     assert!(t.grid.row(0).wrapped && !t.grid.row(1).wrapped);
     assert_eq!(t.cursor(), (1, 2));
-    // En la última columna espera a la letra que sigue.
+    // In the last column it waits for the letter that follows.
     let t = run(5, 3, "12345");
     assert_eq!(t.cursor(), (4, 0));
     let t = run(5, 3, "\x1b[?7l123456789");
@@ -34,7 +34,7 @@ fn escribe_y_corta() {
 }
 
 #[test]
-fn historial_y_vista() {
+fn scrollback_and_view() {
     let mut t = term(10, 3);
     for i in 0..10 {
         t.feed(format!("{i}\r\n").as_bytes());
@@ -44,7 +44,7 @@ fn historial_y_vista() {
     t.scroll_view(3);
     let top = t.view_top();
     assert_eq!(t.text(top, 0, top, 9), "5");
-    // Lo que sigue llegando no mueve lo que se mira.
+    // What keeps arriving does not move what is being looked at.
     t.feed(b"a\r\nb\r\n");
     assert_eq!(t.view_top(), top);
     t.set_history(2);
@@ -53,7 +53,7 @@ fn historial_y_vista() {
 }
 
 #[test]
-fn region_y_lineas() {
+fn region_and_lines() {
     let mut t = run(5, 5, "1\r\n2\r\n3\r\n4\r\n5\x1b[2;4r\x1b[4;1H\n");
     assert_eq!(show(&t), ["1", "3", "4", "", "5"]);
     t.feed(b"\x1b[2;1H\x1bM");
@@ -66,7 +66,7 @@ fn region_y_lineas() {
 }
 
 #[test]
-fn borrar_insertar_repetir() {
+fn delete_insert_repeat() {
     let t = run(8, 2, "abcdef\x1b[1;3H\x1b[2P");
     assert_eq!(show(&t)[0], "abef");
     let t = run(8, 2, "abcdef\x1b[1;3H\x1b[2@");
@@ -82,15 +82,15 @@ fn borrar_insertar_repetir() {
 }
 
 #[test]
-fn anchos() {
+fn widths() {
     let t = run(5, 3, "a漢字b");
     assert_eq!(show(&t), ["a漢字", "b", ""]);
-    // Un ancho que no entra deja el lugar vacío y pasa abajo.
+    // A wide one that does not fit leaves the place empty and moves to the row below.
     let t = run(4, 3, "abc漢");
     assert_eq!(show(&t), ["abc", "漢", ""]);
     assert!(t.grid.row(0).at(3).attr.has(Attr::SKIP));
     assert_eq!(t.text(0, 0, 1, 4), "abc漢");
-    // Pisar la mitad borra el resto.
+    // Overwriting half of it erases the rest.
     let t = run(5, 1, "漢\x1b[1;2Hx");
     assert_eq!(show(&t)[0], " x");
     let t = run(5, 1, "漢\x1b[1;1Hx");
@@ -101,18 +101,18 @@ fn anchos() {
 }
 
 #[test]
-fn grupos() {
+fn clusters() {
     let fam = "👩\u{200d}💻";
     let t = run(10, 1, &format!("{fam}|"));
     assert_eq!(t.cursor().0, 5);
     let t = run(11, 1, &format!("\x1b[?2027h{fam}|🇦🇷|❤\u{fe0f}|👍🏽"));
     assert_eq!(show(&t)[0].trim_end(), format!("{fam}|🇦🇷|❤\u{fe0f}|👍🏽"));
-    assert_eq!(t.cursor().0, 10, "pendiente en la última");
+    assert_eq!(t.cursor().0, 10, "pending on the last one");
     assert!(t.pending);
 }
 
 #[test]
-fn estilos() {
+fn styles() {
     let t = run(20, 1, "\x1b[1;3;4:3;38;2;1;2;3;48:5:9;58:2::7:8:9mx\x1b[0my");
     let (x, y) = (t.grid.row(0).at(0), t.grid.row(0).at(1));
     assert!(x.attr.has(Attr::BOLD) && x.attr.has(Attr::ITALIC));
@@ -120,24 +120,24 @@ fn estilos() {
     assert_eq!((x.fg, x.bg), (Color::rgb(1, 2, 3), Color::index(9)));
     assert_eq!(t.extras.get(x.extra).unwrap().underline, Color::rgb(7, 8, 9));
     assert_eq!((y.attr, y.fg, y.bg, y.extra), (Attr::default(), Color::DEFAULT, Color::DEFAULT, 0));
-    // Borrar pinta con el fondo en uso.
+    // Erasing paints with the background in use.
     let t = run(4, 1, "\x1b[41m\x1b[K");
     assert_eq!(t.grid.row(0).at(3).bg, Color::index(1));
 }
 
 #[test]
-fn pantalla_alternativa() {
-    let mut t = run(10, 3, "uno\x1b[?1049h\x1b[2Jdos");
-    assert_eq!(show(&t)[0], "dos");
+fn alternate_screen() {
+    let mut t = run(10, 3, "red\x1b[?1049h\x1b[2Jtan");
+    assert_eq!(show(&t)[0], "tan");
     assert!(t.in_alt());
     t.resize(6, 4);
     t.feed(b"\x1b[?1049l!");
-    assert_eq!(show(&t), ["uno!", "", "", ""]);
+    assert_eq!(show(&t), ["red!", "", "", ""]);
     assert_eq!(t.grid.history(), 0);
 }
 
 #[test]
-fn borrar_todo_guarda_lo_que_habia() {
+fn clearing_all_keeps_what_was_there() {
     let mut t = run(10, 3, "a\r\nb\x1b[H\x1b[2Jc");
     assert_eq!((t.grid.history(), show(&t)[0].as_str()), (2, "c"));
     t.feed(b"\x1b[3J");
@@ -145,7 +145,7 @@ fn borrar_todo_guarda_lo_que_habia() {
 }
 
 #[test]
-fn preguntas() {
+fn queries() {
     let mut t = term(80, 24);
     t.theme.bg = [0, 128, 255];
     t.feed(b"\x1b[c\x1b[5n\x1b[3;4H\x1b[6n\x1b[?2026$p\x1b[?9999$p\x1b[18t\x1b]11;?\x1b\\\x1bP$qm\x1b\\");
@@ -159,26 +159,26 @@ fn preguntas() {
 }
 
 #[test]
-fn titulo_colores_y_enlaces() {
-    let mut t = run(40, 2, "\x1b]2;Hola\x07\x1b]4;1;#ff0000;2;rgb:00/ff/00\x1b\\\x1b]7;file://pc/tmp/a%20b\x07");
-    assert_eq!((t.title.as_str(), t.cwd.as_str()), ("Hola", "/tmp/a b"));
+fn title_colors_and_links() {
+    let mut t = run(40, 2, "\x1b]2;Some\x07\x1b]4;1;#ff0000;2;rgb:00/ff/00\x1b\\\x1b]7;file://pc/tmp/a%20b\x07");
+    assert_eq!((t.title.as_str(), t.cwd.as_str()), ("Some", "/tmp/a b"));
     assert_eq!(t.rgb(Color::index(1), true), [255, 0, 0]);
     assert_eq!(t.rgb(Color::index(2), true), [0, 255, 0]);
-    t.feed(b"\x1b]8;;http://a.b/c\x1b\\aqui\x1b]8;;\x1b\\ no https://x.y/z(1). src/a.rs:3:");
+    t.feed(b"\x1b]8;;http://a.b/c\x1b\\here\x1b]8;;\x1b\\ no https://x.y/z(1). src/a.rs:3:");
     let l = |x| t.link_at((0, x)).map(|l| (l.target, l.start.1, l.end.1, l.url));
     assert_eq!(l(1), Some(("http://a.b/c".into(), 0, 4, true)));
     assert_eq!(l(5), None);
     assert_eq!(l(12), Some(("https://x.y/z(1)".into(), 8, 24, true)));
     assert_eq!(l(28), Some(("src/a.rs:3".into(), 26, 36, false)));
     assert_eq!(t.links_in(0, 1).len(), 2);
-    t.feed(b"\x1b]104\x07\x1b]52;c;aG9sYQ==\x07\x1b]52;c;?\x07");
+    t.feed(b"\x1b]104\x07\x1b]52;c;c29tZQ==\x07\x1b]52;c;?\x07");
     assert_ne!(t.rgb(Color::index(1), true), [255, 0, 0]);
-    assert!(t.events.contains(&Event::Copy("hola".into(), false)));
+    assert!(t.events.contains(&Event::Copy("some".into(), false)));
     assert!(t.reply.is_empty());
 }
 
 #[test]
-fn comandos_marcados() {
+fn marked_commands() {
     let mut t = term(20, 6);
     t.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07ls -l\r\n\x1b]133;C\x07a\r\nb\r\n\x1b]133;D;2\x07");
     t.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07true\r\n\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07");
@@ -189,13 +189,13 @@ fn comandos_marcados() {
     assert_eq!(t.command_at(2), Some(1));
     assert_eq!((t.prompt_near(4, true), t.prompt_near(0, false)), (Some(3), Some(3)));
     assert_eq!(t.shell, Shell::Input(2, 4));
-    // Una salida sin fin de línea no arruina el aviso que sigue.
-    t.feed(b"x\r\n\x1b]133;C\x07sin fin\x1b]133;D;0\x07\x1b]133;A\x07$ ");
-    assert_eq!(show(&t)[3..], ["$ x", "sin fin", "$"]);
+    // Output with no end of line does not spoil the prompt that follows.
+    t.feed(b"x\r\n\x1b]133;C\x07no end\x1b]133;D;0\x07\x1b]133;A\x07$ ");
+    assert_eq!(show(&t)[3..], ["$ x", "no end", "$"]);
 }
 
 #[test]
-fn reacomoda_al_cambiar_el_ancho() {
+fn reflows_on_a_width_change() {
     let mut t = run(10, 4, "0123456789abcde\r\nxy\r\n漢字漢字漢字");
     t.resize(5, 4);
     let all = |t: &Term| {
@@ -211,66 +211,66 @@ fn reacomoda_al_cambiar_el_ancho() {
     assert_eq!(show(&t)[2], "漢字漢字漢字!");
 }
 
-/// Al cambiar el ancho con el aviso a la vista, quien lo dibuja de nuevo es el intérprete.
+/// When the width changes with the prompt in view, the one that redraws it is the shell.
 #[test]
-fn el_aviso_se_dibuja_de_nuevo() {
+fn the_prompt_is_redrawn() {
     let mut t = term(20, 5);
-    t.feed(b"salida\r\n\x1b]133;A\x07usuario@equipo $ \x1b]133;B\x07un comando largo");
+    t.feed(b"output\r\n\x1b]133;A\x07someone@laptop $ \x1b]133;B\x07one long command");
     assert_eq!(t.cursor(), (13, 2));
     t.resize(40, 5);
-    assert_eq!(show(&t), ["salida", "", "", "", ""]);
-    // El intérprete sube los renglones que ocupaba y vuelve a escribir.
+    assert_eq!(show(&t), ["output", "", "", "", ""]);
+    // The shell goes up the rows it took and writes again.
     assert_eq!(t.cursor(), (13, 2));
-    t.feed(b"\r\x1b[A\x1b[J\x1b]133;A\x07usuario@equipo $ \x1b]133;B\x07un comando largo");
-    assert_eq!(show(&t)[..2], ["salida", "usuario@equipo $ un comando largo"]);
+    t.feed(b"\r\x1b[A\x1b[J\x1b]133;A\x07someone@laptop $ \x1b]133;B\x07one long command");
+    assert_eq!(show(&t)[..2], ["output", "someone@laptop $ one long command"]);
     assert_eq!(t.shell, Shell::Input(17, 1));
 }
 
 #[test]
-fn alto() {
+fn height_change() {
     let mut t = term(10, 4);
     (0..8).for_each(|i| t.feed(format!("{i}\r\n").as_bytes()));
     t.resize(10, 2);
     assert_eq!(show(&t), ["7", ""]);
     t.resize(10, 6);
     assert_eq!(show(&t), ["3", "4", "5", "6", "7", ""]);
-    // Después de limpiar, agrandar no baja el aviso.
+    // After clearing, enlarging does not move the prompt down.
     let mut t = run(10, 4, "a\r\nb\r\nc\x1b[H\x1b[2J$");
     t.resize(10, 8);
     assert_eq!((show(&t)[0].as_str(), t.cursor()), ("$", (1, 0)));
 }
 
 #[test]
-fn seleccionar_y_buscar() {
-    let t = run(12, 4, "ls /usr/bin: hola\r\nOtra Línea");
+fn select_and_find() {
+    let t = run(12, 4, "ls /usr/bin: some\r\nMore Élite");
     let w = |l, x| Selection::new(&t, SelectMode::Word, (l, x)).text(&t);
-    assert_eq!((w(0, 5), w(0, 1), w(1, 2)), ("/usr/bin".into(), "ls".into(), "hola".into()));
-    assert_eq!(Selection::new(&t, SelectMode::Line, (1, 0)).text(&t), "ls /usr/bin: hola");
+    assert_eq!((w(0, 5), w(0, 1), w(1, 2)), ("/usr/bin".into(), "ls".into(), "some".into()));
+    assert_eq!(Selection::new(&t, SelectMode::Line, (1, 0)).text(&t), "ls /usr/bin: some");
     let mut s = Selection::new(&t, SelectMode::Char, (2, 4));
     s.extend(&t, (0, 3));
-    assert_eq!(s.text(&t), "/usr/bin: hola\nOtra");
+    assert_eq!(s.text(&t), "/usr/bin: some\nMore");
     assert_eq!((s.columns(0, 12), s.columns(1, 12), s.columns(3, 12)), (Some((3, 12)), Some((0, 12)), None));
     let mut s = Selection::new(&t, SelectMode::Block, (0, 0));
     s.extend(&t, (2, 2));
-    assert_eq!(s.text(&t), "ls\n h\nOt");
+    assert_eq!(s.text(&t), "ls\n s\nMo");
     assert!(s.still_valid(&t));
-    assert_eq!(t.find("línea", 10), [((2, 5), (2, 10))]);
-    assert_eq!(t.find("LÍNEA", 10), []);
-    assert_eq!(t.find("bin: ho", 10), [((0, 8), (1, 3))]);
-    assert_eq!(t.find("a", 10).len(), 3);
+    assert_eq!(t.find("élite", 10), [((2, 5), (2, 10))]);
+    assert_eq!(t.find("ÉLITE", 10), []);
+    assert_eq!(t.find("bin: so", 10), [((0, 8), (1, 3))]);
+    assert_eq!(t.find("e", 10).len(), 3);
 }
 
 #[test]
-fn imagenes() {
+fn images() {
     let mut t = run(20, 5, "");
     t.cell_px = (10, 20);
-    // 25×30 px: 3 columnas y 2 renglones.
+    // 25×30 px: 3 columns and 2 rows.
     t.feed(format!("\x1b_Ga=T,f=24,s=25,v=30,i=7;{}\x1b\\", image::to_base64(&vec![9; 25 * 30 * 3])).as_bytes());
     assert_eq!(reply(&mut t), "^_Gi=7;OK^\\");
     let im = t.grid.row(0).images.as_ref().unwrap();
     assert_eq!((im[0].cols, im[0].rows, im[0].image.w), (3, 2, 25));
     assert_eq!(t.cursor(), (3, 1));
-    // Con la letra más grande, la imagen también: sigue ocupando las mismas celdas.
+    // With a larger font, the image grows too: it keeps taking the same cells.
     assert!(t.set_cell_px((20, 40)) && !t.set_cell_px((20, 40)));
     let px = |t: &Term| t.grid.row(0).images.as_ref().unwrap()[0].px;
     assert_eq!(px(&t), (50, 60));
@@ -280,7 +280,7 @@ fn imagenes() {
     assert_eq!(reply(&mut t), "^_Gi=9;ENOENT:no image^\\");
     t.feed(b"\x1b_Ga=d\x1b\\");
     assert!((0..5).all(|y| t.grid.row(y).images.is_none()));
-    // Sixel más alto que la pantalla: corre lo anterior al historial.
+    // Sixel taller than the screen: it scrolls what came before into the history.
     t.feed(format!("\x1b[5;1H\x1bPq#1{}\x1b\\z", "~-".repeat(10)).as_bytes());
     assert_eq!(t.grid.history(), 2);
     assert_eq!(show(&t)[4], "z");
@@ -288,16 +288,138 @@ fn imagenes() {
     assert_eq!(l, 4);
 }
 
-/// Con cualquier cosa que llegue, la pantalla queda entera y no se cae.
+/// An image of our own goes under the text, can have its drawing changed, leaves with its row.
 #[test]
-fn basura() {
-    let mut seed = 0x1234_5678_9abc_def0u64;
-    let mut rnd = move || {
+fn own_image() {
+    let mut t = run(20, 5, "red\r\ntan\r\n");
+    let im = |v: u8| std::rc::Rc::new(image::Image { w: 1, h: 1, rgba: vec![v; 4] });
+    let k = t.underlay(im(1), (0, 0), (10, 2));
+    assert_eq!((t.cursor(), show(&t)[1].as_str(), t.image_line(k, 0..100)), ((0, 2), "tan", Some(0)));
+    t.feed(b"a\r\nb\r\nc\r\nd\r\n");
+    assert!(t.repaint(k, im(2), (10, 2)) && t.grid.history() > 0, "it is still in the scrollback");
+    assert_eq!(t.grid.line(0).unwrap().images.as_ref().unwrap()[0].image.rgba[0], 2);
+    // On the other screen (vim's), it is still there underneath.
+    t.feed(b"\x1b[?1049h");
+    assert!(t.repaint(k, im(3), (9, 2)) && t.image_line(k, 0..100).is_none());
+    t.feed(b"\x1b[?1049l");
+    let p = &t.grid.line(0).unwrap().images.as_ref().unwrap()[0];
+    assert_eq!((p.image.rgba[0], p.cols, p.rows), (3, 9, 2));
+    t.feed(b"\x1b[H\x1b[2J\x1b[3J");
+    assert!(!t.repaint(k, im(2), (10, 2)), "it went away when clearing");
+}
+
+fn dice(mut seed: u64) -> impl FnMut() -> u64 {
+    move || {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         seed
-    };
+    }
+}
+
+/// What arrives split anywhere (that is how the system delivers it) gives the same as whole.
+#[test]
+fn split_input_gives_the_same() {
+    let bits = [
+        "some words ",
+        "漢字",
+        "e\u{301}",
+        "👩\u{200d}💻",
+        "\u{1f1e6}\u{1f1f7}",
+        "\r\n",
+        "\t",
+        "\x08",
+        "\x1b[1;38;5;200m",
+        "\x1b[38:2::9:8:7m",
+        "\x1b[4:3m",
+        "\x1b[0m",
+        "\x1b[3;4H",
+        "\x1b[2K",
+        "\x1b[J",
+        "\x1b[2;5r",
+        "\x1b[r",
+        "\x1bM",
+        "\x1b[2L",
+        "\x1b[3P",
+        "\x1b[2@",
+        "\x1b]0;title ñ\x07",
+        "\x1b]2;other\x1b\\",
+        "\x1b]8;;https://a.b/ñ\x07x\x1b]8;;\x07",
+        "\x1b]133;A\x07$ \x1b]133;B\x07",
+        "\x1b]133;C\x07",
+        "\x1b[?1049h",
+        "\x1b[?1049l",
+        "\x1b[6n",
+        "\x1b[c",
+        "\x1bP$qm\x1b\\",
+        "\x1b[?2027h",
+        "\x1b[5b",
+        "\x1b[?7l",
+        "\x1b[?7h",
+        "\x1b(0qqx\x1b(B",
+        "\x1b]9;4;1;30\x07",
+        "\x1b[>1u",
+        "\x1b[<u",
+    ];
+    for seed in 1..=120u64 {
+        let mut rnd = dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let all: Vec<u8> = (0..160).flat_map(|_| bits[(rnd() % bits.len() as u64) as usize].bytes()).collect();
+        let (mut whole, mut parts) = (term(23, 9), term(23, 9));
+        whole.feed(&all);
+        let mut rest = &all[..];
+        while !rest.is_empty() {
+            let n = (1 + rnd() as usize % if rnd() % 3 == 0 { 40 } else { 3 }).min(rest.len());
+            parts.feed(&rest[..n]);
+            rest = &rest[n..];
+        }
+        assert_eq!(whole.all_text(), parts.all_text(), "seed {seed}");
+        assert_eq!(show(&whole), show(&parts), "seed {seed}");
+        assert_eq!((whole.cursor(), &whole.title), (parts.cursor(), &parts.title), "seed {seed}");
+        assert_eq!(whole.reply, parts.reply, "seed {seed}");
+        assert_eq!(whole.events.len(), parts.events.len(), "seed {seed}");
+        for y in 0..whole.rows() {
+            let same = |a: &Cell, b: &Cell| (a.fg, a.bg, a.attr) == (b.fg, b.bg, b.attr);
+            let (a, b) = (whole.grid.row(y), parts.grid.row(y));
+            assert!(a.cells.iter().zip(&b.cells).all(|(a, b)| same(a, b)), "seed {seed}, row {y}");
+        }
+    }
+}
+
+/// Shrinking and enlarging the window, however many times, does not lose a single letter.
+#[test]
+fn width_round_trip() {
+    let words = ["some ", "漢字", "e\u{301}", "👩\u{200d}💻 ", "long-long-longish ", "  ", "x"];
+    for seed in 1..=200u64 {
+        let mut rnd = dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut t = term(40, 10);
+        t.feed(b"\x1b[?2027h");
+        for i in 0..rnd() % 25 {
+            let n = rnd() % 14;
+            let line: String = (0..n).map(|_| words[(rnd() % words.len() as u64) as usize]).collect();
+            t.feed(format!("{i}{line}.\r\n").as_bytes());
+        }
+        let want = t.all_text();
+        let mut sizes = Vec::new();
+        for _ in 0..1 + rnd() % 6 {
+            let size = (2 + (rnd() % 90) as usize, 1 + (rnd() % 30) as usize);
+            sizes.push(size);
+            t.resize(size.0, size.1);
+            assert_eq!(t.all_text().trim_end(), want.trim_end(), "seed {seed}: {sizes:?}");
+        }
+        t.resize(40, 10);
+        assert_eq!(t.all_text().trim_end(), want.trim_end(), "seed {seed}: {sizes:?} and back");
+        // Each line with its mark: it is what the window looks at to know what to redraw.
+        let mut marks: Vec<u64> = t.grid.lines().map(|(_, r)| r.seq).collect();
+        marks.sort_unstable();
+        assert!(marks[0] > 0 && marks.windows(2).all(|w| w[0] < w[1]), "seed {seed}: {sizes:?}, {marks:?}");
+        assert_eq!(t.cursor().0, 0, "seed {seed}: {sizes:?}");
+    }
+}
+
+/// Whatever arrives, the screen stays whole and does not crash.
+#[test]
+fn garbage() {
+    let mut rnd = dice(0x1234_5678_9abc_def0);
     let bits: Vec<&[u8]> = vec![
         b"\x1b[",
         b"\x1b]",
@@ -341,7 +463,7 @@ fn basura() {
         b"\n",
         b"\t",
         b"\x08",
-        b"hola ",
+        b"some ",
         b"\x1bM",
         b"\x1bD",
         b"\x1b7",
@@ -372,10 +494,10 @@ fn basura() {
             assert_eq!(r.cells.len(), t.cols());
             for (x, c) in r.cells.iter().enumerate() {
                 if c.attr.has(Attr::SPACER) {
-                    assert!(x > 0 && r.cells[x - 1].attr.has(Attr::WIDE), "media letra suelta, vuelta {round}");
+                    assert!(x > 0 && r.cells[x - 1].attr.has(Attr::WIDE), "a stray half letter, round {round}");
                 }
                 if c.attr.has(Attr::WIDE) {
-                    assert!(r.at(x + 1).attr.has(Attr::SPACER), "ancho sin su otra mitad, vuelta {round}");
+                    assert!(r.at(x + 1).attr.has(Attr::SPACER), "wide without its other half, round {round}");
                 }
             }
         }
@@ -393,10 +515,42 @@ fn basura() {
 }
 
 #[test]
-fn un_comando_de_varias_lineas_no_se_borra_al_estirar() {
+fn a_multiline_command_survives_a_resize() {
     let mut t = Term::new(30, 8, 100);
-    t.feed(b"\x1b]133;A;redraw=last\x07$ \x1b]133;B\x07echo \"uno\r\n\x1b]133;P;k=s\x07> dos");
+    t.feed(b"\x1b]133;A;redraw=last\x07$ \x1b]133;B\x07echo \"red\r\n\x1b]133;P;k=s\x07> tan");
     t.resize(40, 8);
-    // El interprete vuelve a dibujar solo el renglon de abajo.
-    assert_eq!(t.all_text().trim_end(), "$ echo \"uno");
+    // The shell redraws only the bottom row.
+    assert_eq!(t.all_text().trim_end(), "$ echo \"red");
+}
+
+#[test]
+fn what_is_typed_so_far() {
+    let mut t = Term::new(30, 4, 100);
+    assert_eq!(t.typing(), None);
+    t.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07");
+    assert_eq!(t.typing(), Some((String::new(), 28)));
+    t.feed(b"git st");
+    assert_eq!(t.typing(), Some(("git st".into(), 22)));
+    // The trailing space counts, and in the middle of what is typed there is no suggestion.
+    t.feed(b" ");
+    assert_eq!(t.typing(), Some(("git st ".into(), 21)));
+    t.feed(b"\x1b[4D");
+    assert_eq!(t.typing(), None);
+    // The time on the right belongs to the prompt.
+    t.feed(b"\r\x1b[2C\x1b[Kls\x1b7\x1b[25G12:30\x1b8");
+    assert_eq!(t.typing(), Some(("ls".into(), 18)));
+    t.feed(b"\x1b[14C");
+    assert_eq!(t.typing(), None);
+    // One that goes on in another row because of the width is the same one; with “>”, it is not.
+    t.feed(b"\r\x1b[2C\x1b[Kecho abcdefghijklmnopqrstuvwxyz");
+    assert_eq!(t.typing(), Some(("echo abcdefghijklmnopqrstuvwxyz".into(), 27)));
+    t.feed(b"\r\n\x1b]133;P;k=s\x07> si");
+    assert_eq!(t.typing(), None);
+    // Nor while a command is running. And with a leading space the command is private.
+    let mut t = Term::new(30, 4, 100);
+    t.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07 token\r\n\x1b]133;C\x07");
+    assert_eq!(t.typing(), None);
+    assert_eq!(t.command(1).map(|c| (c.text.as_str(), c.private)), Some(("token", true)));
+    t.feed(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07");
+    assert_eq!(t.command(2).map(|c| c.private), Some(false));
 }

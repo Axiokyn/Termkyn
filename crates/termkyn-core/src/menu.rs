@@ -1,4 +1,4 @@
-//! El menú del clic derecho: ítems, casillas y separadores.
+//! The right-click menu: items, checkboxes and separators.
 
 use crate::actions::{Action, Keymap};
 use crate::anim::ease_out_cubic;
@@ -9,13 +9,13 @@ use crate::text::{Fonts, Weight};
 use crate::theme::Palette;
 use crate::ui::{Input, Key, note_control};
 
-/// Qué hace un renglón.
+/// What a row does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Do(Action),
     OpenLink(termkyn_vt::select::Link),
     CopyText(String),
-    /// Repetir, copiar lo que se escribió o lo que salió de un comando.
+    /// Repeat, copy what was typed or what came out of a command.
     Again(u32),
     CopyCommand(u32),
     CopyResult(u32),
@@ -34,7 +34,7 @@ impl Entry {
         Entry::Item { label: label.into(), glyph, hint: String::new(), pick, on: false, danger: false, enabled: true }
     }
 
-    /// El renglón de una acción, con su atajo.
+    /// The row of an action, with its shortcut.
     pub fn action(a: Action, keys: &Keymap) -> Entry {
         Entry::Item {
             label: a.label().into(),
@@ -77,7 +77,7 @@ impl Entry {
     }
 }
 
-/// Lo que ocupa la sombra alrededor del panel.
+/// The space taken by the shadow around the panel.
 pub const MARGIN: f32 = 22.0;
 pub const RADIUS: f32 = 12.0;
 const ROW_H: f32 = 32.0;
@@ -87,25 +87,25 @@ const PAD: f32 = 6.0;
 pub struct Menu {
     entries: Vec<Entry>,
     selected: Option<usize>,
-    /// Arriba a la izquierda del panel.
+    /// Top left of the panel.
     at: (f32, f32),
     width: f32,
     open_t0: f64,
 }
 
-/// El panel donde va todo lo que flota: sombra, fondo y filo.
+/// The panel that holds everything that floats: shadow, background and edge.
 pub fn panel(p: &mut Painter, pal: &Palette, r: Rect, radius: f32) {
     let dark = pal.dark;
     p.shadow(r, radius, 12.0, Rgba::BLACK.with_alpha(if dark { 0.5 } else { 0.2 }), 4.0);
     let base = if dark { Rgba::rgb8(0x27, 0x28, 0x2e) } else { Rgba::rgb8(0xfb, 0xfb, 0xfd) };
     p.fill_rrect(r, radius, base.with_alpha(0.98));
-    // Borde oscuro afuera y un filo claro adentro (da volumen sobre cualquier fondo).
+    // Dark border outside and a light edge inside (gives depth over any background).
     p.stroke_rrect(r, radius, 1.0, pal.panel_border);
     p.stroke_rrect(r.inset(1.0), radius - 1.0, 1.0, Rgba::WHITE.with_alpha(if dark { 0.06 } else { 0.5 }));
 }
 
 impl Menu {
-    /// `at`: dónde se tocó; `area`: la ventana, para que no se salga.
+    /// `at`: where the click was; `area`: the window, so it does not stick out.
     pub fn new(entries: Vec<Entry>, at: (f32, f32), area: Rect, fonts: &Fonts, now: f64) -> Menu {
         let mut w: f32 = 210.0;
         for e in &entries {
@@ -116,7 +116,7 @@ impl Menu {
         }
         let w = w.min(440.0).min(area.w - 8.0);
         let h = entries.iter().map(Entry::height).sum::<f32>() + 2.0 * PAD;
-        // Hacia el otro lado si no entra.
+        // Toward the other side if it does not fit.
         let x = if at.0 + w > area.right() - 4.0 { (at.0 - w).max(area.x + 4.0) } else { at.0 };
         let y = if at.1 + h > area.bottom() - 4.0 { (area.bottom() - 4.0 - h).max(area.y + 4.0) } else { at.1 };
         Menu { entries, selected: None, at: (x.round(), y.round()), width: w.ceil(), open_t0: now }
@@ -143,7 +143,7 @@ impl Menu {
         }
     }
 
-    /// Dibuja y resuelve la entrada. `Pick::Shut`: se cierra sin hacer nada.
+    /// Draws and handles the input. `Pick::Shut`: closes without doing anything.
     pub fn frame(&mut self, p: &mut Painter, pal: &Palette, input: &Input, now: f64, anim: bool) -> Option<Pick> {
         let mut out = None;
         for k in &input.keys {
@@ -164,16 +164,21 @@ impl Menu {
         let r = self.rect().translate(0.0, (1.0 - t) * 6.0);
         panel(p, pal, r, RADIUS);
         let mut y = r.y + PAD;
-        for (i, e) in self.entries.iter().enumerate() {
-            let row = Rect::new(r.x + PAD, y, r.w - 2.0 * PAD, e.height());
-            y += row.h;
+        let rows = self.entries.iter().map(|e| {
+            y += e.height();
+            Rect::new(r.x + PAD, y - e.height(), r.w - 2.0 * PAD, e.height())
+        });
+        let rows: Vec<Rect> = rows.collect();
+        // Before drawing: otherwise, the one that was selected further up stays painted too.
+        if input.motion || input.just_released {
+            let over = (0..rows.len()).find(|&i| self.entries[i].live() && input.hover(&rows[i]));
+            self.selected = over.or(self.selected);
+        }
+        for (i, (e, &row)) in self.entries.iter().zip(&rows).enumerate() {
             let Entry::Item { label, glyph, hint, pick, on, danger, enabled } = e else {
                 p.fill_rect(Rect::new(r.x + 12.0, row.cy().round(), r.w - 24.0, 1.0), pal.separator);
                 continue;
             };
-            if *enabled && input.hover(&row) && (input.motion || input.just_released) {
-                self.selected = Some(i);
-            }
             if *enabled && self.selected == Some(i) {
                 p.fill_rrect(row.inset_xy(0.0, 1.0), 7.0, if input.holding(&row) { pal.pressed } else { pal.hover });
             }
@@ -189,7 +194,7 @@ impl Menu {
                 let r = Rect::new(row.right() - hw - 8.0, row.y, hw + 0.5, row.h);
                 p.text_in(hint, r, 11.5, Weight::Regular, pal.fg_dim.fade(0.85 * k), HAlign::Right);
             }
-            note_control("menú", label, row, false);
+            note_control("menu", label, row, false);
             if *enabled && input.clicked(&row) {
                 out = Some(pick.clone());
             }

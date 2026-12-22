@@ -1,13 +1,13 @@
-//! La desplegable es una sola por sesión: la primera queda escuchando en un socket de
-//! `$XDG_RUNTIME_DIR` y las que vienen después solo le piden que se muestre o se esconda.
+//! There is a single drop-down per session: the first one stays listening on a socket in
+//! `$XDG_RUNTIME_DIR` and the ones that come later only ask it to show or hide.
 
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// `None` si no hay una carpeta propia de la sesión: en una compartida, cualquiera podría
-/// hacerse pasar por Termkyn.
+/// `None` if there is no folder private to the session: in a shared one, anyone could pass
+/// themselves off as Termkyn.
 fn path() -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty())?;
     let screen = ["WAYLAND_DISPLAY", "DISPLAY"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))?;
@@ -15,25 +15,25 @@ fn path() -> Option<PathBuf> {
     Some(PathBuf::from(dir).join(format!("termkyn-{screen}.sock")))
 }
 
-/// Le pide a la que ya está que aparezca o se esconda. `false`: no hay ninguna.
+/// Asks the one already there to appear or hide. `false`: there is none.
 pub fn toggle() -> bool {
     let Some(mut s) = path().and_then(|p| UnixStream::connect(p).ok()) else { return false };
     let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    // El permiso para ponerse adelante lo tiene quien apretó la tecla.
+    // The permission to come to the front belongs to whoever pressed the key.
     let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
     let mut b = [0u8; 8];
     s.write_all(format!("{token}\n").as_bytes()).is_ok() && s.read(&mut b).is_ok_and(|n| b[..n].starts_with(b"ok"))
 }
 
-/// Queda escuchando, si no hay otra.
+/// Stays listening, if there is no other.
 pub fn listen() -> Option<UnixListener> {
     let path = path()?;
     let l = match UnixListener::bind(&path) {
         Ok(l) => l,
         Err(_) if UnixStream::connect(&path).is_ok() => return None,
         Err(_) => {
-            // Quedó de una que se cerró mal.
+            // Left over from one that did not close cleanly.
             let _ = std::fs::remove_file(&path);
             UnixListener::bind(&path).ok()?
         }
@@ -42,7 +42,7 @@ pub fn listen() -> Option<UnixListener> {
     Some(l)
 }
 
-/// Lo que pidieron: el permiso que trae cada uno.
+/// What was requested: the permission each one brings.
 pub fn requests(l: &UnixListener) -> Vec<Option<String>> {
     let mut out = Vec::new();
     while let Ok((mut s, _)) = l.accept() {

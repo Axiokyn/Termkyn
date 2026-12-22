@@ -1,4 +1,4 @@
-//! Rectángulos en píxeles lógicos.
+//! Rectangles in logical pixels.
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -69,7 +69,7 @@ impl Rect {
         (r > x && b > y).then(|| Rect::new(x, y, r - x, b - y))
     }
 
-    /// Rectángulo centrado en (cx, cy).
+    /// Rectangle centered at (cx, cy).
     pub fn centered(cx: f32, cy: f32, w: f32, h: f32) -> Rect {
         Rect::new(cx - w * 0.5, cy - h * 0.5, w, h)
     }
@@ -82,7 +82,7 @@ impl Rect {
         self.w <= 0.0 || self.h <= 0.0
     }
 
-    /// Redondea hacia afuera a píxeles enteros.
+    /// Rounds outward to whole pixels.
     pub fn round_out(&self) -> (i32, i32, i32, i32) {
         let x0 = self.x.floor() as i32;
         let y0 = self.y.floor() as i32;
@@ -105,7 +105,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn union_ignora_vacios() {
+    fn union_ignores_empty() {
         let a = Rect::new(0.0, 0.0, 0.0, 0.0);
         let b = Rect::new(10.0, 10.0, 5.0, 5.0);
         assert_eq!(a.union(&b), b);
@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn interseccion() {
+    fn intersection() {
         let a = Rect::new(0.0, 0.0, 10.0, 10.0);
         let b = Rect::new(5.0, 5.0, 10.0, 10.0);
         assert_eq!(a.intersect(&b), Some(Rect::new(5.0, 5.0, 5.0, 5.0)));

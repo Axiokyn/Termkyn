@@ -1,33 +1,34 @@
-//! Intérprete de las secuencias de escape: separa el texto de las órdenes, según la máquina de
-//! estados de los VT500 (la de Paul Williams), con UTF‑8 y sin reservar memoria al imprimir.
+//! Interpreter of escape sequences: separates the text from the commands, following the state
+//! machine of the VT500 (Paul Williams's), with UTF‑8 and without allocating memory when
+//! printing.
 
-/// Quien recibe lo que se interpreta.
+/// Who receives what is interpreted.
 pub trait Sink {
-    /// Un carácter para mostrar.
+    /// A character to show.
     fn print(&mut self, c: char);
-    /// Un tramo de texto simple (ASCII imprimible): el camino rápido de casi toda la salida.
+    /// A run of plain text (printable ASCII): the fast path for nearly all output.
     fn print_ascii(&mut self, text: &[u8]);
-    /// Un carácter de control (C0).
+    /// A control character (C0).
     fn control(&mut self, b: u8);
     fn esc(&mut self, inter: &[u8], last: u8);
     fn csi(&mut self, params: &Params, prefix: u8, inter: &[u8], last: u8);
-    /// Una orden del sistema operativo (título, colores, enlaces, marcas de comando…).
+    /// An operating system command (title, colors, links, command marks…).
     fn osc(&mut self, data: &[u8], bel: bool);
-    /// Órdenes con datos (DCS) y mensajes a la aplicación (APC): enteras, al terminar.
+    /// Commands with data (DCS) and messages to the application (APC): whole, when they end.
     fn dcs(&mut self, params: &Params, prefix: u8, inter: &[u8], last: u8, data: &[u8]);
     fn apc(&mut self, data: &[u8]);
 }
 
 const MAX_PARAMS: usize = 32;
-/// Los datos de una imagen van por partes de 4 KiB, pero Sixel los manda de una.
+/// The data of an image goes in 4 KiB parts, but Sixel sends it all at once.
 const MAX_STRING: usize = 32 << 20;
 const MAX_OSC: usize = 8 << 20;
 
-/// Los números de una orden. Los separados por `:` son parte del anterior.
+/// The numbers of a command. Those separated by `:` are part of the previous one.
 #[derive(Clone, Copy)]
 pub struct Params {
     v: [u16; MAX_PARAMS],
-    /// Bit prendido: el número es parte del anterior.
+    /// Bit set: the number is part of the previous one.
     sub: u32,
     n: usize,
 }
@@ -47,7 +48,7 @@ impl Params {
         self.n == 0
     }
 
-    /// El número `i`, o `def` si falta o es cero.
+    /// The number `i`, or `def` if it is missing or zero.
     pub fn get(&self, i: usize, def: u16) -> u16 {
         match self.v.get(i) {
             Some(&v) if i < self.n && v != 0 => v,
@@ -55,12 +56,12 @@ impl Params {
         }
     }
 
-    /// El número `i` tal cual (cero si falta).
+    /// The number `i` as is (zero if missing).
     pub fn raw(&self, i: usize) -> u16 {
         if i < self.n { self.v.get(i).copied().unwrap_or(0) } else { 0 }
     }
 
-    /// Cada número con los suyos (`4:3` viene junto).
+    /// Each number with its own (`4:3` comes together).
     pub fn groups(&self) -> impl Iterator<Item = &[u16]> {
         let mut i = 0;
         std::iter::from_fn(move || {
@@ -104,7 +105,7 @@ enum State {
     DcsIgnore,
     Osc,
     Apc,
-    /// PM y SOS: se descartan.
+    /// PM and SOS: discarded.
     Skip,
 }
 
@@ -119,10 +120,10 @@ pub struct Parser {
     n_inter: usize,
     last: u8,
     buf: Vec<u8>,
-    /// Vino un ESC adentro de una cadena: si sigue `\`, la termina.
+    /// An ESC came inside a string: if `\` follows, it ends it.
     esc_in_string: bool,
     overflow: bool,
-    /// UTF‑8 a medio llegar.
+    /// Partially received UTF‑8.
     utf: [u8; 4],
     utf_n: usize,
 }
@@ -149,7 +150,7 @@ impl Default for Parser {
 }
 
 impl Parser {
-    /// ¿Está en el medio de una secuencia?
+    /// Is it in the middle of a sequence?
     pub fn idle(&self) -> bool {
         self.state == State::Ground && self.utf_n == 0
     }
@@ -160,7 +161,7 @@ impl Parser {
             if self.state == State::Ground {
                 i += self.ground(&data[i..], out);
             } else if matches!(self.state, State::Osc | State::Apc | State::DcsPass) && !self.esc_in_string {
-                // De corrido hasta lo que pueda terminar la cadena.
+                // Straight through to whatever could end the string.
                 let rest = &data[i..];
                 let end = rest.iter().position(|b| matches!(b, 0x07 | 0x18 | 0x1a | 0x1b)).unwrap_or(rest.len());
                 self.store(&rest[..end]);
@@ -185,7 +186,7 @@ impl Parser {
         self.buf.extend_from_slice(d);
     }
 
-    /// Texto: devuelve cuántos bytes usó.
+    /// Text: returns how many bytes it used.
     fn ground(&mut self, d: &[u8], out: &mut impl Sink) -> usize {
         if self.utf_n > 0 {
             return self.utf_more(d, out);
@@ -201,7 +202,7 @@ impl Parser {
             0x00..=0x1f => out.control(b),
             0x7f => {}
             _ => {
-                // Todo lo que no es ASCII, junto.
+                // Everything that is not ASCII, together.
                 let end = d.iter().position(|b| *b < 0x80).unwrap_or(d.len());
                 let mut rest = &d[..end];
                 while !rest.is_empty() {
@@ -220,7 +221,7 @@ impl Parser {
                                     out.print('\u{fffd}');
                                     rest = &bad[n..];
                                 }
-                                // Cortado: sigue en la próxima lectura, o no era UTF‑8.
+                                // Cut off: it continues in the next read, or it was not UTF‑8.
                                 None if end == d.len() => {
                                     self.utf_n = bad.len().min(3);
                                     self.utf[..self.utf_n].copy_from_slice(&bad[..self.utf_n]);
@@ -257,7 +258,7 @@ impl Parser {
             Err(e) if e.error_len().is_some() || self.utf_n >= 4 => {
                 self.utf_n = 0;
                 out.print('\u{fffd}');
-                // El byte que no servía empieza otra cosa.
+                // The byte that was no good starts something else.
                 return if e.error_len() == Some(1) && b & 0xc0 == 0x80 { 1 } else { 0 };
             }
             Err(_) => {}
@@ -294,7 +295,7 @@ impl Parser {
             _ => {
                 self.params.push(self.cur as u16, self.cur_sub);
                 (self.cur, self.has_cur, self.cur_sub) = (0, false, b == b':');
-                // Para que «1;» cuente el segundo, vacío.
+                // So that “1;” counts the second one, empty.
                 self.has_cur = true;
             }
         }
@@ -341,7 +342,7 @@ impl Parser {
         }
         self.buf = buf;
         self.buf.clear();
-        // Una imagen grande no deja su memoria tomada.
+        // A big image does not leave its memory taken.
         if self.buf.capacity() > 1 << 20 {
             self.buf = Vec::new();
         }
@@ -353,7 +354,7 @@ impl Parser {
             self.esc_in_string = false;
             self.finish_string(false, out);
             if b != b'\\' {
-                // No era el final: es otra secuencia que empieza.
+                // It was not the end: another sequence is starting.
                 self.enter_escape();
                 self.byte(b, out);
             }
@@ -457,8 +458,8 @@ impl Parser {
     }
 }
 
-/// Los controles C1 de 8 bits escritos en UTF‑8 no se muestran (ni se interpretan: casi nadie los
-/// usa, y un texto dañado podría mandar órdenes).
+/// The 8-bit C1 controls written in UTF‑8 are not shown (nor interpreted: almost nobody uses
+/// them, and a damaged text could send commands).
 fn print_char(c: char, out: &mut impl Sink) {
     if !('\u{80}'..='\u{9f}').contains(&c) {
         out.print(c);
@@ -474,7 +475,7 @@ mod tests {
 
     impl Sink for Log {
         fn print(&mut self, c: char) {
-            self.0.push(format!("«{c}»"));
+            self.0.push(format!("“{c}”"));
         }
         fn print_ascii(&mut self, t: &[u8]) {
             self.0.push(String::from_utf8_lossy(t).into_owned());
@@ -513,33 +514,33 @@ mod tests {
     }
 
     #[test]
-    fn secuencias() {
-        let d = b"a\x1b[1;38:2::10:20:30;4:3mb\x1b[?25l\x1b[2 q\x1b]0;hola\x07\x1b]8;;x\x1b\\\x1b(B\x1b[;5H\x1bP1$qm\x1b\\\x1b_Gi=1;AA\x1b\\c";
+    fn sequences() {
+        let d = b"a\x1b[1;38:2::10:20:30;4:3mb\x1b[?25l\x1b[2 q\x1b]0;some\x07\x1b]8;;x\x1b\\\x1b(B\x1b[;5H\x1bP1$qm\x1b\\\x1b_Gi=1;AA\x1b\\c";
         assert_eq!(
             run(d, 999),
-            "a CSI 1;38:2:0:10:20:30;4:3m b CSI ?25l CSI 2 q OSC 0;hola true OSC 8;;x false ESC (B CSI 0;5H \
+            "a CSI 1;38:2:0:10:20:30;4:3m b CSI ?25l CSI 2 q OSC 0;some true OSC 8;;x false ESC (B CSI 0;5H \
              DCS 1$q m APC Gi=1;AA c"
         );
     }
 
-    /// Cortado en cualquier lado da lo mismo.
+    /// Cut anywhere, it gives the same.
     #[test]
-    fn por_partes() {
-        let d = "ñandú €😀\x1b[1;31mrojo\x1b]2;tí\x1b\\fin\x1b[38;2;1;2;3m".as_bytes();
-        let one = run(d, 999).replace([' ', '«', '»'], "");
+    fn in_parts() {
+        let d = "naïve €😀\x1b[1;31mred\x1b]2;né\x1b\\end\x1b[38;2;1;2;3m".as_bytes();
+        let one = run(d, 999).replace([' ', '“', '”'], "");
         for cut in 1..9 {
-            assert_eq!(run(d, cut).replace([' ', '«', '»'], ""), one, "de a {cut}");
+            assert_eq!(run(d, cut).replace([' ', '“', '”'], ""), one, "{cut} at a time");
         }
     }
 
     #[test]
-    fn utf8_roto_no_se_traba() {
-        assert_eq!(run(b"a\xffb\xe2\x82c\xc3", 1), "a «\u{fffd}» b «\u{fffd}» c");
-        assert_eq!(run(b"\xe2\x82\x1b[mz", 1), "«\u{fffd}» CSI m z");
+    fn broken_utf8_does_not_hang() {
+        assert_eq!(run(b"a\xffb\xe2\x82c\xc3", 1), "a “\u{fffd}” b “\u{fffd}” c");
+        assert_eq!(run(b"\xe2\x82\x1b[mz", 1), "“\u{fffd}” CSI m z");
     }
 
     #[test]
-    fn se_corta_con_can_y_con_otro_escape() {
+    fn is_cut_by_can_and_by_another_escape() {
         assert_eq!(run(b"\x1b[12\x18x\x1b]0;a\x1b[mz", 99), "x OSC 0;a false CSI m z");
         assert_eq!(run(b"\x1b[1<2mz\x1b[99999999999A", 99), "z CSI 65535A");
     }

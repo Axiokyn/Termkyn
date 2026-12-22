@@ -1,4 +1,4 @@
-//! Las líneas: las que se ven y, en la pantalla principal, las que ya pasaron (el historial).
+//! The lines: the visible ones and, on the main screen, the ones already gone by (the history).
 
 use crate::cell::{Attr, Cell};
 use crate::image::Placement;
@@ -6,16 +6,16 @@ use std::collections::VecDeque;
 
 #[derive(Clone, Default, Debug)]
 pub struct Row {
-    /// En la pantalla mide siempre lo mismo; en el historial, sin los espacios del final.
+    /// On the screen it always measures the same; in the history, without the trailing spaces.
     pub cells: Vec<Cell>,
-    /// Cambia cada vez que cambia la línea: para saber qué hay que volver a dibujar.
+    /// Changes every time the line changes: to know what has to be redrawn.
     pub seq: u64,
-    /// El comando cuyo aviso empieza acá, y el comando cuya salida empieza acá (0: ninguno).
+    /// The command whose prompt starts here, and the command whose output starts here (0: none).
     pub prompt: u32,
     pub output: u32,
-    /// Sigue en la línea de abajo.
+    /// Continues on the line below.
     pub wrapped: bool,
-    /// Imágenes que empiezan en esta línea.
+    /// Images that start on this line.
     pub images: Option<Box<Vec<Placement>>>,
 }
 
@@ -24,17 +24,17 @@ impl Row {
         Row { cells: vec![blank; cols], ..Row::default() }
     }
 
-    /// La celda de la columna `x` (vacía si el renglón no llega).
+    /// The cell at column `x` (empty if the row does not reach it).
     pub fn at(&self, x: usize) -> Cell {
         self.cells.get(x).copied().unwrap_or_default()
     }
 
-    /// Hasta dónde hay algo.
+    /// How far there is something.
     pub fn occupied(&self) -> usize {
         self.cells.iter().rposition(|c| *c != Cell::default()).map_or(0, |i| i + 1)
     }
 
-    /// Hasta dónde hay algo escrito (un fondo de color solo no cuenta).
+    /// How far there is something written (a background color alone does not count).
     pub fn text_len(&self) -> usize {
         self.cells.iter().rposition(|c| !c.is_blank()).map_or(0, |i| i + 1)
     }
@@ -59,7 +59,7 @@ pub struct Grid {
     screen: Vec<Row>,
     hist: VecDeque<Row>,
     max_hist: usize,
-    /// Cuántas líneas se tiraron del principio del historial: el número absoluto de la primera.
+    /// How many lines were dropped from the start of the history: the absolute number of the first.
     base: usize,
     seq: u64,
 }
@@ -92,17 +92,17 @@ impl Grid {
         }
     }
 
-    /// El número absoluto de la primera línea guardada y el de después de la última.
+    /// The absolute number of the first stored line and of the one past the last.
     pub fn span(&self) -> (usize, usize) {
         (self.base, self.base + self.hist.len() + self.rows)
     }
 
-    /// El número absoluto del primer renglón de la pantalla.
+    /// The absolute number of the first row of the screen.
     pub fn top(&self) -> usize {
         self.base + self.hist.len()
     }
 
-    /// La línea de número absoluto `abs`.
+    /// The line with absolute number `abs`.
     pub fn line(&self, abs: usize) -> Option<&Row> {
         let i = abs.checked_sub(self.base)?;
         match i.checked_sub(self.hist.len()) {
@@ -115,7 +115,7 @@ impl Grid {
         &self.screen[y]
     }
 
-    /// Para cambiar un renglón de la pantalla: queda marcado para dibujarse.
+    /// To change a row of the screen: it is marked to be drawn.
     pub fn row_mut(&mut self, y: usize) -> &mut Row {
         self.seq += 1;
         let r = &mut self.screen[y];
@@ -123,16 +123,44 @@ impl Grid {
         r
     }
 
-    /// Todas las imágenes, para cambiarlas.
+    /// All the images, to change them.
     pub fn images_mut(&mut self) -> impl Iterator<Item = &mut Placement> {
         self.hist.iter_mut().chain(&mut self.screen).filter_map(|r| r.images.as_deref_mut()).flatten()
     }
 
-    /// Todas las líneas, con su número absoluto.
+    /// All the lines, with their absolute number.
     pub fn lines(&self) -> impl DoubleEndedIterator<Item = (usize, &Row)> {
         let b = self.base;
         let n = self.hist.len() + self.screen.len();
         (0..n).filter_map(move |i| Some((b + i, self.line(b + i)?)))
+    }
+
+    /// Changes what is written in the rows from `from` on, only if they are exactly the ones in
+    /// `old`.
+    pub fn rewrite(&mut self, from: usize, old: &[Vec<Cell>], new: &[Vec<Cell>]) -> bool {
+        let trim = |c: &[Cell]| c.iter().rposition(|c| *c != Cell::default()).map_or(0, |i| i + 1);
+        let same = |(i, o): (usize, &Vec<Cell>)| {
+            self.line(from + i).is_some_and(|r| !r.wrapped && r.cells[..r.occupied()] == o[..trim(o)])
+        };
+        if !old.iter().enumerate().all(same) || new.iter().any(|n| trim(n) > self.cols) {
+            return false;
+        }
+        for (i, n) in new.iter().enumerate() {
+            let seq = self.stamp();
+            let (at, cols) = (from + i - self.base, self.cols);
+            let on_screen = at >= self.hist.len();
+            let r = match at.checked_sub(self.hist.len()) {
+                None => self.hist.get_mut(at),
+                Some(y) => self.screen.get_mut(y),
+            };
+            let Some(r) = r else { break };
+            r.cells = n[..trim(n)].to_vec();
+            if on_screen {
+                r.cells.resize(cols, Cell::default());
+            }
+            r.seq = seq;
+        }
+        true
     }
 
     pub fn touch_all(&mut self) {
@@ -141,8 +169,8 @@ impl Grid {
         }
     }
 
-    /// Guarda una línea de la pantalla en el historial, sin lo que sobra, y deja la original
-    /// vacía para volver a usarla.
+    /// Stores a line of the screen in the history, without the excess, and leaves the original
+    /// empty to be used again.
     fn to_history(&mut self, y: usize) {
         if self.max_hist == 0 {
             self.base += 1;
@@ -165,8 +193,8 @@ impl Grid {
         self.hist.push_back(old);
     }
 
-    /// Sube `n` renglones entre `top` y `bottom` (incluido). Con `keep`, lo que sale por arriba va
-    /// al historial. Devuelve cuántos fueron.
+    /// Scrolls up `n` rows between `top` and `bottom` (inclusive). With `keep`, what goes out at
+    /// the top goes to the history. Returns how many there were.
     pub fn scroll_up(&mut self, top: usize, bottom: usize, n: usize, blank: Cell, keep: bool) -> usize {
         if top > bottom || bottom >= self.rows {
             return 0;
@@ -203,7 +231,7 @@ impl Grid {
         self.screen[y].reset(cols, blank, seq);
     }
 
-    /// Borra las columnas `x0..x1` sin partir un carácter ancho.
+    /// Erases columns `x0..x1` without splitting a wide character.
     pub fn erase(&mut self, y: usize, x0: usize, x1: usize, blank: Cell) {
         let x1 = x1.min(self.cols);
         if x0 >= x1 {
@@ -224,8 +252,8 @@ impl Grid {
         self.hist = VecDeque::new();
     }
 
-    /// Pasa al historial lo que hay escrito en la pantalla y la deja vacía. Devuelve cuántas
-    /// líneas fueron.
+    /// Moves what is written on the screen to the history and leaves it empty. Returns how many
+    /// lines there were.
     pub fn push_screen(&mut self, blank: Cell) -> usize {
         let n = self.screen.iter().rposition(|r| !r.is_empty()).map_or(0, |i| i + 1);
         self.scroll_up(0, self.rows - 1, n, blank, true);
@@ -233,8 +261,8 @@ impl Grid {
         n
     }
 
-    /// Cambia el tamaño sin reacomodar el texto (la pantalla de los programas a pantalla
-    /// completa, que la dibujan de nuevo).
+    /// Changes the size without reflowing the text (the screen of full-screen programs, which
+    /// draw it again).
     pub fn resize_plain(&mut self, cols: usize, rows: usize) {
         self.cols = cols;
         for r in &mut self.screen {
@@ -246,9 +274,9 @@ impl Grid {
         self.touch_all();
     }
 
-    /// Cambia el tamaño reacomodando el texto al ancho nuevo. `cursor` (columna, renglón) vuelve
-    /// donde quedó. `redraw` es desde qué renglón va a dibujar de nuevo el intérprete de comandos:
-    /// esos quedan vacíos pero en la misma cantidad, porque cuenta con que sigan ahí.
+    /// Changes the size, reflowing the text to the new width. `cursor` (column, row) comes back
+    /// where it ended up. `redraw` is the row from which the shell is going to draw again:
+    /// those are left empty but in the same number, because it counts on them still being there.
     pub fn resize(
         &mut self,
         cols: usize,
@@ -265,7 +293,7 @@ impl Grid {
         let mut all: Vec<Row> = std::mem::take(&mut self.hist).into();
         all.append(&mut self.screen);
         let cur = old_top + cy;
-        // Lo vacío de abajo no cuenta, pero el cursor sí.
+        // The empty part at the bottom does not count, but the cursor does.
         let last = all.iter().rposition(|r| !r.is_empty()).map_or(0, |i| i + 1).max(cur + 1);
         all.truncate(last);
         let touching = last == old_top + self.rows;
@@ -274,7 +302,7 @@ impl Grid {
         if cols != old_cols {
             let frozen = redraw.map(|y| old_top + y).filter(|&y| y <= cur);
             if let Some(y) = frozen {
-                // El aviso se dibuja de nuevo: no hace falta reacomodarlo.
+                // The prompt gets drawn again: no need to reflow it.
                 for r in &mut all[y..] {
                     let (p, o) = (r.prompt, r.output);
                     r.reset(cols, Cell::default(), 0);
@@ -287,8 +315,8 @@ impl Grid {
             (all, top, pos) = reflow(all, cols, top, (cx, cur), frozen);
         }
         self.cols = cols;
-        // Dónde empieza la pantalla: si el texto no entra, lo más viejo pasa al historial; si hay
-        // lugar de sobra y antes estaba llena, vuelven líneas del historial.
+        // Where the screen starts: if the text does not fit, the oldest goes to the history; if there
+        // is room to spare and it was full before, lines come back from the history.
         let mut first = top.min(all.len());
         if all.len() - first > rows || touching {
             first = all.len().saturating_sub(rows);
@@ -300,6 +328,12 @@ impl Grid {
         for r in &mut all {
             r.cells.truncate(r.occupied());
             r.cells.shrink_to_fit();
+            // The rebuilt ones have no mark: with all of them equal, scrolling up the
+            // history would look as if nothing had changed.
+            if r.seq == 0 {
+                self.seq += 1;
+                r.seq = self.seq;
+            }
         }
         self.hist = all.into();
         for r in &mut screen {
@@ -313,7 +347,7 @@ impl Grid {
     }
 }
 
-/// Si la columna `x` es la segunda mitad de un carácter ancho, borra el carácter entero.
+/// If column `x` is the second half of a wide character, erases the whole character.
 pub fn split_wide(cells: &mut [Cell], x: usize) {
     if x > 0 && cells.get(x).is_some_and(|c| c.attr.has(Attr::SPACER)) {
         for c in &mut cells[x - 1..=x] {
@@ -322,8 +356,9 @@ pub fn split_wide(cells: &mut [Cell], x: usize) {
     }
 }
 
-/// Reparte las líneas en renglones de `cols`. `top` es el primer renglón de la pantalla y `cur`
-/// el cursor (columna, renglón); vuelven donde quedaron. Desde `frozen`, quedan como están.
+/// Distributes the lines into rows of `cols`. `top` is the first row of the screen and `cur`
+/// the cursor (column, row); they come back where they ended up. From `frozen` on, they stay as
+/// is.
 fn reflow(
     all: Vec<Row>,
     cols: usize,
@@ -351,7 +386,7 @@ fn reflow(
             out.push(row);
             continue;
         }
-        // Una línea partida en varios renglones: se junta y se vuelve a repartir.
+        // A line split into several rows: it is joined and distributed again.
         group.clear();
         let mut more = joins;
         group.push((i, row));
@@ -381,7 +416,7 @@ fn reflow(
                     new_cur = Some(if cx >= cols { (cols - 1, cy) } else { (cx, cy) });
                 }
                 if x >= used {
-                    // Espacios hasta el cursor, si estaba más allá del texto.
+                    // Spaces up to the cursor, if it was beyond the text.
                     if x == upto || line.cells.len() >= cols {
                         break;
                     }

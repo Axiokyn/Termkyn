@@ -1,6 +1,6 @@
 [package]
 name = "termkyn-vt"
-description = "Motor de terminal: intérprete de secuencias, pantalla e historial"
+description = "Terminal engine: sequence parser, screen and scrollback"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

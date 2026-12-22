@@ -1,17 +1,17 @@
-//! Imágenes con el protocolo de Kitty: se mandan una vez y después se ponen donde haga falta.
+//! Images with the Kitty protocol: they are sent once and then placed wherever needed.
 
 use super::*;
 
-/// Memoria máxima de las imágenes guardadas.
+/// Maximum memory for the stored images.
 const QUOTA: usize = 256 << 20;
 
 #[derive(Default)]
 pub struct Store {
     images: HashMap<u32, Rc<Image>>,
-    /// En el orden en que llegaron: las más viejas se van primero.
+    /// In the order they arrived: the oldest go first.
     order: VecDeque<u32>,
     used: usize,
-    /// Llegando por partes: los datos de la primera y lo acumulado.
+    /// Arriving in chunks: the first one's data and what has accumulated.
     pending: Option<(Args, Vec<u8>)>,
     next_id: u32,
 }
@@ -39,7 +39,7 @@ impl Store {
     }
 }
 
-/// Las claves de una orden (`a=T,f=100,…`).
+/// The keys of a command (`a=T,f=100,…`).
 #[derive(Clone, Default)]
 struct Args {
     v: Vec<(u8, i64)>,
@@ -50,7 +50,7 @@ impl Args {
         let mut v = Vec::new();
         for kv in d.split(|b| *b == b',') {
             if let [k, b'=', val @ ..] = kv {
-                // Las letras (a=T) se guardan como su código.
+                // Letters (a=T) are stored as their code.
                 let n = std::str::from_utf8(val)
                     .ok()
                     .and_then(|s| s.parse::<i64>().ok())
@@ -82,7 +82,7 @@ impl Core {
         let args = Args::parse(&d[..cut]);
         let data = image::base64(d.get(cut + 1..).unwrap_or(&[]));
         let more = args.num(b'm') == 1;
-        // Las partes que siguen solo traen datos.
+        // The chunks that follow only bring data.
         if let Some((first, mut buf)) = self.images.pending.take() {
             if buf.len() + data.len() <= QUOTA {
                 buf.extend_from_slice(&data);
@@ -112,7 +112,7 @@ impl Core {
             }
             _ => Err("ENOTSUP:no"),
         };
-        // `q` apaga las respuestas: 1 las buenas, 2 todas.
+        // `q` turns off the replies: 1 the good ones, 2 all of them.
         let quiet = a.num(b'q');
         let (id, num, pid) = (a.num(b'i'), a.num(b'I'), a.num(b'p'));
         if id == 0 && num == 0 || quiet >= 2 || quiet == 1 && res.is_ok() {
@@ -140,7 +140,7 @@ impl Core {
                     return Err("EINVAL:bad file");
                 }
                 let d = std::fs::read(&path).map_err(|_| "EPERM:unreadable")?;
-                // Solo se borra lo que dice ser temporal y de este protocolo.
+                // Only what claims to be temporary and from this protocol is deleted.
                 let path = path.canonicalize().unwrap_or(path);
                 let temp =
                     path.starts_with("/tmp") || path.starts_with("/dev/shm") || path.starts_with(std::env::temp_dir());
@@ -193,7 +193,7 @@ impl Core {
     }
 
     fn show(&mut self, a: &Args, id: u32) -> Result<(), &'static str> {
-        // Los marcadores de posición (U=1) no están: el programa usa otra forma.
+        // The placeholders (U=1) are not supported: the program uses another way.
         if a.num(b'U') == 1 {
             return Err("ENOTSUP:placeholders");
         }
@@ -237,7 +237,7 @@ impl Core {
         Ok(())
     }
 
-    /// Saca las imágenes que cumplen `f` (renglón de la pantalla donde empiezan, y la imagen).
+    /// Removes the images that satisfy `f` (screen row where they start, and the image).
     fn remove_images(&mut self, f: impl Fn(usize, &Placement) -> bool) {
         for y in 0..self.rows() {
             if self.grid.row(y).images.as_ref().is_some_and(|l| l.iter().any(|p| f(y, p))) {
@@ -272,7 +272,7 @@ impl Core {
             b'z' => self.remove_images(|_, p| p.z == z),
             _ => return,
         }
-        // En mayúscula, además suelta los datos.
+        // In uppercase, it also releases the data.
         match how {
             b'I' => self.images.remove(id),
             b'A' => self.images = Store { next_id: self.images.next_id, ..Store::default() },

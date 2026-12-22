@@ -1,4 +1,4 @@
-//! Métodos de entrada (para escribir chino, japonés, emojis…): `text-input-v3`.
+//! Input methods (to type Chinese, Japanese, emojis…): `text-input-v3`.
 
 use super::State;
 use crate::screen::Ev;
@@ -17,7 +17,7 @@ pub struct Ime {
     input: Option<ZwpTextInputV3>,
     on: bool,
     caret: Option<(i32, i32, i32, i32)>,
-    /// Lo que llegó y todavía no se aplicó.
+    /// What arrived and has not been applied yet.
     preedit: String,
     commit: String,
     shown: bool,
@@ -41,7 +41,7 @@ impl Ime {
         self.on = false;
     }
 
-    /// Dónde está el cursor, para que la ventanita salga al lado.
+    /// Where the cursor is, so that the little window comes up beside it.
     pub fn caret(&mut self, r: Rect) {
         let new = (r.x.round() as i32, r.y.round() as i32, r.w.ceil().max(1.0) as i32, r.h.ceil().max(1.0) as i32);
         if self.on

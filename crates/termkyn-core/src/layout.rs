@@ -1,4 +1,4 @@
-//! Cómo se reparten los paneles de una pestaña: cada división parte un lugar en dos.
+//! How the panes of a tab are laid out: each split divides a place in two.
 
 use crate::geom::Rect;
 
@@ -8,18 +8,18 @@ pub type PaneId = u64;
 pub enum Node {
     Leaf(PaneId),
     Split {
-        /// Uno al lado del otro (si no, uno arriba del otro).
+        /// Side by side (otherwise, one above the other).
         side: bool,
-        /// Cuánto es del primero.
+        /// How much belongs to the first.
         ratio: f32,
         a: Box<Node>,
         b: Box<Node>,
     },
 }
 
-/// Separación entre paneles.
+/// Gap between panes.
 pub const GAP: f32 = 1.0;
-/// Lo que se puede agarrar para correr una división.
+/// What can be grabbed to move a split.
 pub const GRIP: f32 = 4.0;
 const MIN: f32 = 0.08;
 
@@ -31,13 +31,13 @@ pub enum Dir {
     Down,
 }
 
-/// Una división a la vista: la línea, y el camino hasta ella.
+/// A split in view: the line, and the path to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Divider {
     pub line: Rect,
     pub side: bool,
     pub path: Vec<bool>,
-    /// El lugar que reparte.
+    /// The place it divides.
     pub area: Rect,
 }
 
@@ -53,7 +53,7 @@ impl Node {
         }
     }
 
-    /// El lugar de cada panel y las líneas entre ellos.
+    /// The place of each pane and the lines between them.
     pub fn place(&self, r: Rect) -> (Vec<(PaneId, Rect)>, Vec<Divider>) {
         let (mut panes, mut lines) = (Vec::new(), Vec::new());
         self.walk(r, &mut Vec::new(), &mut panes, &mut lines);
@@ -75,7 +75,7 @@ impl Node {
         }
     }
 
-    /// Pone `new` al lado (o abajo) de `at`.
+    /// Puts `new` beside (or below) `at`.
     pub fn split(&mut self, at: PaneId, new: PaneId, side: bool) -> bool {
         match self {
             Node::Leaf(id) if *id == at => {
@@ -88,7 +88,7 @@ impl Node {
         }
     }
 
-    /// Saca un panel; el de al lado ocupa su lugar. `None`: no queda ninguno.
+    /// Removes a pane; its neighbor takes its place. `None`: none is left.
     pub fn remove(self, id: PaneId) -> Option<Node> {
         match self {
             Node::Leaf(x) => (x != id).then_some(Node::Leaf(x)),
@@ -99,7 +99,7 @@ impl Node {
         }
     }
 
-    /// La división al final del camino.
+    /// The split at the end of the path.
     pub fn ratio_at(&mut self, path: &[bool]) -> Option<&mut f32> {
         match (self, path) {
             (Node::Split { ratio, .. }, []) => Some(ratio),
@@ -108,7 +108,7 @@ impl Node {
         }
     }
 
-    /// Corre la división más cercana al panel `id` en esa dirección. Devuelve si había una.
+    /// Moves the split closest to pane `id` in that direction. Returns whether there was one.
     pub fn nudge(&mut self, id: PaneId, dir: Dir, area: Rect, px: f32) -> bool {
         let want = matches!(dir, Dir::Left | Dir::Right);
         let Some(path) = self.path_to(id) else { return false };
@@ -150,7 +150,7 @@ impl Node {
     }
 }
 
-/// Parte `r` en dos con una línea en el medio.
+/// Divides `r` in two with a line in the middle.
 fn cut(r: Rect, side: bool, ratio: f32) -> (Rect, Rect, Rect) {
     let k = ratio.clamp(MIN, 1.0 - MIN);
     if side {
@@ -170,7 +170,7 @@ fn cut(r: Rect, side: bool, ratio: f32) -> (Rect, Rect, Rect) {
     }
 }
 
-/// El panel que está al lado de `from`, en esa dirección: el que más lo toca.
+/// The pane next to `from`, in that direction: the one that touches it most.
 pub fn neighbor(panes: &[(PaneId, Rect)], from: PaneId, dir: Dir) -> Option<PaneId> {
     let f = panes.iter().find(|(id, _)| *id == from)?.1;
     let touch = |r: &Rect| match dir {
@@ -183,7 +183,7 @@ pub fn neighbor(panes: &[(PaneId, Rect)], from: PaneId, dir: Dir) -> Option<Pane
         Dir::Up => f.y - r.bottom(),
         Dir::Down => r.y - f.bottom(),
     };
-    // Si dos lo tocan igual, el primero.
+    // If two touch it equally, the first.
     panes
         .iter()
         .rev()
@@ -197,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dividir_mover_y_cerrar() {
+    fn split_move_and_close() {
         let area = Rect::new(0.0, 40.0, 801.0, 601.0);
         let mut n = Node::Leaf(1);
         assert!(n.split(1, 2, true) && n.split(2, 3, false) && !n.split(9, 4, true));

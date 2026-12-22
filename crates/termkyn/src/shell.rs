@@ -1,26 +1,27 @@
-//! Con qué se arranca cada panel: el intérprete del usuario, preparado para avisar dónde empieza
-//! y cómo termina cada comando, y las variables que ven los programas.
+//! What each pane starts with: the user's shell, set up to report where each command starts
+//! and how it ends, and the variables programs see.
 
 use std::path::{Path, PathBuf};
 use termkyn_core::config::Config;
 use termkyn_core::xdg;
+use termkyn_core::{prompt, sysinfo, welcome};
 
-const BASH: &str = include_str!("../datos/termkyn.bash");
-const ZSHENV: &str = include_str!("../datos/zshenv.zsh");
-const ZSH: &str = include_str!("../datos/termkyn.zsh");
-const FISH: &str = include_str!("../datos/termkyn.fish");
+const BASH: &str = include_str!("../data/termkyn.bash");
+const ZSHENV: &str = include_str!("../data/zshenv.zsh");
+const ZSH: &str = include_str!("../data/termkyn.zsh");
+const FISH: &str = include_str!("../data/termkyn.fish");
 
-/// Cómo arrancar un programa.
+/// How to start a program.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Launch {
     pub argv: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
-    /// Es el intérprete (no un programa suelto).
+    /// It is the shell (not a standalone program).
     pub shell: bool,
 }
 
-/// Lo que no tienen que heredar los programas: es de otra terminal, o del AppImage.
+/// What programs must not inherit: it belongs to another terminal, or to the AppImage.
 pub const FORGET: &[&str] = &[
     "APPDIR",
     "APPIMAGE",
@@ -50,28 +51,38 @@ pub const FORGET: &[&str] = &[
     "STY",
 ];
 
-/// Dónde quedan los archivos que leen los intérpretes.
+/// Where the files the shells read are kept.
 fn data_dir() -> PathBuf {
-    xdg::data_home().join("termkyn/interprete")
+    xdg::data_home().join("termkyn/shell")
 }
 
-/// Los escribe si no están (o si son de otra versión).
+/// Leaves the chosen prompt where the shells read it, including the ones already open.
+pub fn style(cfg: &Config) {
+    let logo = welcome::brand(&sysinfo::ids(Path::new("/"))).map(|b| b.0);
+    write(&data_dir().join("style"), &prompt::line(&cfg.prompt, logo));
+}
+
+fn write(p: &Path, text: &str) {
+    if std::fs::read_to_string(p).is_ok_and(|t| t == text) {
+        return;
+    }
+    // Whole or nothing: there may be a shell reading it.
+    if let Err(e) = xdg::write_atomic(p, text.as_bytes()) {
+        eprintln!("termkyn: {}: {e}", p.display());
+    }
+}
+
+/// Writes them if they are missing (or if they are from another version).
 pub fn prepare() {
     let d = data_dir();
     let files = [
         ("termkyn.bash", BASH),
         ("zsh/.zshenv", ZSHENV),
         ("zsh/termkyn.zsh", ZSH),
-        ("datos/fish/vendor_conf.d/termkyn.fish", FISH),
+        ("data/fish/vendor_conf.d/termkyn.fish", FISH),
     ];
     for (name, text) in files {
-        let p = d.join(name);
-        if std::fs::read_to_string(&p).is_ok_and(|t| t == text) {
-            continue;
-        }
-        if let Err(e) = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&p, text)) {
-            eprintln!("termkyn: {}: {e}", p.display());
-        }
+        write(&d.join(name), text);
     }
 }
 
@@ -79,7 +90,7 @@ fn executable(p: &Path) -> bool {
     rustix::fs::access(p, rustix::fs::Access::EXEC_OK).is_ok() && p.is_file()
 }
 
-/// El intérprete del usuario.
+/// The user's shell.
 fn user_shell(cfg: &Config) -> Vec<String> {
     let own: Vec<String> = cfg.r#use.shell.split_whitespace().map(String::from).collect();
     if let Some(p) = own.first()
@@ -98,7 +109,23 @@ fn user_shell(cfg: &Config) -> Vec<String> {
     vec![env.or_else(passwd).or_else(any).unwrap_or_else(|| "/bin/sh".into())]
 }
 
-/// El nombre pelado de un programa.
+/// What the user's shell is called.
+pub fn name(cfg: &Config) -> String {
+    user_shell(cfg).first().map(|p| base_name(p).to_string()).unwrap_or_default()
+}
+
+/// Did the user already set up a special prompt (starship and the like)? It is respected.
+pub fn own_prompt(cfg: &Config) -> bool {
+    let home = xdg::home();
+    let files: &[&str] = match name(cfg).as_str() {
+        "zsh" => &[".zshrc", ".config/zsh/.zshrc", ".zprofile"],
+        "fish" => &[".config/fish/config.fish", ".config/fish/fish_plugins"],
+        _ => &[".bashrc", ".bash_profile", ".profile"],
+    };
+    files.iter().filter_map(|f| std::fs::read_to_string(home.join(f)).ok()).any(|t| prompt::has_own(&t))
+}
+
+/// The bare name of a program.
 pub fn base_name(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p).trim_start_matches('-')
 }
@@ -110,7 +137,7 @@ pub fn is_shell(name: &str) -> bool {
     )
 }
 
-/// Prepara el arranque de un panel. Con `argv` vacío, el intérprete.
+/// Prepares the start of a pane. With an empty `argv`, the shell.
 pub fn plan(cfg: &Config, argv: &[String], cwd: &str) -> Launch {
     let home = xdg::home();
     let wanted = if let Some(rest) = cwd.strip_prefix("~") {
@@ -121,7 +148,7 @@ pub fn plan(cfg: &Config, argv: &[String], cwd: &str) -> Launch {
     let cwd = if cwd.is_empty() || !wanted.is_dir() { home } else { wanted };
     let mut l = Launch { argv: argv.to_vec(), env: Vec::new(), cwd, shell: argv.is_empty() };
     let mut set = |k: &str, v: String| l.env.push((k.into(), v));
-    // Con el nombre que conoce cualquier equipo, también los que se visitan por ssh.
+    // With the name every machine knows, including the ones visited over ssh.
     set("TERM", "xterm-256color".into());
     set("COLORTERM", "truecolor".into());
     set("TERM_PROGRAM", "Termkyn".into());
@@ -146,11 +173,11 @@ fn integrate(l: &mut Launch, d: &Path) {
             }
             l.env.push(("ZDOTDIR".into(), path("zsh")));
         }
-        "fish" if d.join("datos").is_dir() => {
+        "fish" if d.join("data").is_dir() => {
             let old = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.is_empty());
             let old = old.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-            l.env.push(("XDG_DATA_DIRS".into(), format!("{}:{old}", path("datos"))));
-            l.env.push(("TERMKYN_DATOS".into(), path("datos")));
+            l.env.push(("XDG_DATA_DIRS".into(), format!("{}:{old}", path("data"))));
+            l.env.push(("TERMKYN_DATA".into(), path("data")));
         }
         _ => {}
     }
@@ -161,33 +188,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arranques() {
+    fn launches() {
         let cfg = Config::default();
-        let l = plan(&cfg, &["htop".into()], "/no/existe");
+        let l = plan(&cfg, &["htop".into()], "/not/there");
         assert_eq!((l.argv, l.shell, l.cwd), (vec!["htop".to_string()], false, xdg::home()));
         let l = plan(&cfg, &[], "/usr");
         assert!(l.shell && l.cwd == Path::new("/usr") && Path::new(&l.argv[0]).is_file());
         let mut own = Config::default();
-        own.r#use.shell = "/no/esta".into();
-        assert_ne!(plan(&own, &[], "").argv[0], "/no/esta", "si no existe, el de siempre");
+        own.r#use.shell = "/not/here".into();
+        assert_ne!(plan(&own, &[], "").argv[0], "/not/here", "if it is not there, the usual one");
         own.r#use.shell = "/bin/sh -i".into();
         assert_eq!(plan(&own, &[], "").argv, ["/bin/sh", "-i"]);
     }
 
-    /// Quien exporta PROMPT_COMMAND o PS1 se los deja a los intérpretes que abra adentro (tmux, por
-    /// ejemplo), que no tienen las funciones de Termkyn: no se tienen que quejar.
+    /// Whoever exports PROMPT_COMMAND or PS1 passes them on to the shells opened inside (tmux, for
+    /// example), which do not have Termkyn's functions: they must not complain.
     #[test]
-    fn bash_adentro_de_bash() {
+    fn bash_inside_bash() {
         use std::io::Write;
         use std::process::{Command, Stdio};
         let d = std::env::temp_dir().join(format!("termkyn-bash-{}", std::process::id()));
-        std::fs::create_dir_all(&d).expect("carpeta");
+        std::fs::create_dir_all(&d).expect("folder");
         std::fs::write(
             d.join(".bashrc"),
-            "export PS1='$ '\nexport PROMPT_COMMAND='echo \"propio $? ${mio-no}\"'\nmio=si\n",
+            "export PS1='$ '\nexport PROMPT_COMMAND='echo \"own $? ${mine-no}\"'\nmine=yes\n",
         )
         .and_then(|()| std::fs::write(d.join("rc"), BASH))
-        .expect("archivos");
+        .expect("files");
         let child = Command::new("bash")
             .args(["--rcfile"])
             .arg(d.join("rc"))
@@ -201,13 +228,177 @@ mod tests {
             .spawn();
         let Ok(mut child) = child else { return };
         let orders = "(exit 3)\nbash --norc -i\n(exit 4)\nexit 0\nexit 0\n";
-        child.stdin.take().expect("entrada").write_all(orders.as_bytes()).expect("escribir");
-        let o = child.wait_with_output().expect("terminar");
+        child.stdin.take().expect("input").write_all(orders.as_bytes()).expect("write");
+        let o = child.wait_with_output().expect("finish");
         let (out, err) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         let _ = std::fs::remove_dir_all(&d);
         assert!(!err.contains("__termkyn") && !err.contains("command not found"), "{err}");
-        for want in ["propio 0 si", "propio 3 si", "propio 4 no", "\x1b]133;D;3\x07"] {
-            assert!(out.contains(want), "falta {want:?} en {out:?}\n{err:?}");
+        for want in ["own 0 yes", "own 3 yes", "own 4 no", "\x1b]133;D;3\x07"] {
+            assert!(out.contains(want), "missing {want:?} in {out:?}\n{err:?}");
         }
+    }
+
+    /// All the styles, with different options: the row the shell builds has to be the
+    /// same one shown in the settings.
+    fn cases() -> Vec<termkyn_core::config::Prompt> {
+        use termkyn_core::config::{Prompt, PromptColors, PromptStyle};
+        let mut out = Vec::new();
+        for (i, style) in PromptStyle::ALL.iter().copied().filter(|s| *s != PromptStyle::Own).enumerate() {
+            let colors = PromptColors::ALL[i % PromptColors::ALL.len()];
+            out.push(Prompt { style, colors, ..Prompt::default() });
+            out.push(Prompt { style, colors, user: false, own_line: true, space: true, ..Prompt::default() });
+            out.push(Prompt { style, colors, git: false, ..Prompt::default() });
+        }
+        out
+    }
+
+    /// A folder with a malicious repository: the branch name tries to run something.
+    const TRAP: &str = "x$(touch TRAPPED)`touch TRAPPED`%n\\u%{";
+
+    /// Runs `orders` in a shell with a fake home. Returns what it wrote.
+    fn talk(name: &str, args: &[&str], rc: &[(&str, &str)], orders: &str) -> Option<(PathBuf, String, String)> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let d = std::env::temp_dir().join(format!("termkyn-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let deep = d.join("one/two/three/four");
+        std::fs::create_dir_all(deep.join(".git")).expect("folder");
+        std::fs::write(deep.join(".git/HEAD"), format!("ref: refs/heads/{TRAP}\n")).expect("branch");
+        for (p, t) in rc {
+            let p = d.join(p);
+            std::fs::create_dir_all(p.parent().expect("folder")).and_then(|()| std::fs::write(p, t)).expect("file");
+        }
+        for (i, c) in cases().iter().enumerate() {
+            std::fs::write(d.join(format!("case{i}")), prompt::line(c, Some('L'))).expect("case");
+        }
+        let args: Vec<String> = args.iter().map(|a| a.replace("HOME_DIR", &d.to_string_lossy())).collect();
+        let child = Command::new(&args[0])
+            .args(&args[1..])
+            .env_clear()
+            .envs([("HOME", d.as_os_str()), ("USER", "ana".as_ref()), ("LANG", "C.UTF-8".as_ref())])
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("ZDOTDIR", d.join("zsh"))
+            .env("TERM", "xterm-256color")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        // Not installed: nothing to test.
+        let mut child = child.ok()?;
+        child.stdin.take().expect("input").write_all(orders.as_bytes()).expect("write");
+        let o = child.wait_with_output().expect("finish");
+        let (out, err) =
+            (String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned());
+        let trapped = d.join("TRAPPED").exists() || deep.join("TRAPPED").exists();
+        assert!(!trapped, "{name}: something that came from a folder was run\n{err}");
+        Some((d, out, err))
+    }
+
+    /// Compares each prompt the shell printed with the one in the settings.
+    fn compare(name: &str, out: &str, who: &str) {
+        let clean = |s: &str| {
+            let s = s.replace(['\u{1}', '\u{2}'], "").replace("\r\n", "\n");
+            s.replace("\x1b]133;A;redraw=last\x07", "").replace("\x1b]133;A\x07", "").replace("\x1b]133;B\x07", "")
+        };
+        let got: Vec<&str> = out.split('\u{1e}').collect();
+        let all = cases();
+        assert_eq!(got.len(), all.len() * 2 + 1, "{name}: {out:?}");
+        for (i, c) in all.iter().enumerate() {
+            for failed in [false, true] {
+                let now =
+                    prompt::Now { user: who, dir: "…/two/three/four", branch: TRAP, failed, ..Default::default() };
+                let want = prompt::render(c, Some('L'), &now).expect("with a style");
+                let said = got[i * 2 + usize::from(failed)];
+                assert_eq!(clean(said), clean(&want), "{name}: {c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn prompt_in_bash() {
+        let n = cases().len();
+        let orders = format!(
+            "cd ~/one/two/three/four\nfor i in {{0..{}}}; do cp ~/case$i ~/style; for r in 0 1; do \
+             __termkyn_prompt $r; printf '%s\\x1e' \"${{PS1@P}}\"; done; done > ~/said\n\
+             printf '%s\\x1e' \"$(id -un)@${{HOSTNAME%%.*}}\" > ~/who\n\
+             printf '1\\x1fown\\x1f.\\n' > ~/style\n__termkyn_prompt 0; printf 'once more %s\\n' \"$PS1\"\nexit\n",
+            n - 1
+        );
+        let rc = [(".bashrc", "PS1='mine> '\n"), ("rc", BASH)];
+        let Some((d, out, err)) = talk("prompt", &["bash", "--rcfile", "HOME_DIR/rc", "-i"], &rc, &orders) else {
+            return;
+        };
+        let said = std::fs::read_to_string(d.join("said")).unwrap_or_default();
+        let who = std::fs::read_to_string(d.join("who")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&d);
+        let who = who.trim_end_matches('\u{1e}');
+        let (user, host) = who.split_once('@').expect("who");
+        let named = host != "localhost" && host.contains(|c: char| !c.is_ascii_digit());
+        let who = if named { who } else { user };
+        compare("bash", &said, who);
+        assert!(out.contains("mine> "), "their own comes back: {out:?}\n{err}");
+        assert!(!err.contains("rc: "), "no complaints: {err}");
+    }
+
+    /// Which one to use: the machine's, or the one the variable says (to test one not installed).
+    fn which(var: &str, name: &str) -> String {
+        std::env::var(var).unwrap_or_else(|_| name.into())
+    }
+
+    fn me(host_in: &str) -> String {
+        let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default().trim().to_string();
+        let full = std::env::var("HOSTNAME").unwrap_or_else(|_| read("/proc/sys/kernel/hostname"));
+        let short = full.split('.').next().unwrap_or_default();
+        let named = short != "localhost" && short.contains(|c: char| !c.is_ascii_digit());
+        if named { format!("{host_in}@{short}") } else { host_in.into() }
+    }
+
+    /// `TERMKYN_ZSH=… cargo test prompt_in`
+    #[test]
+    fn prompt_in_zsh() {
+        let zsh = which("TERMKYN_ZSH", "zsh");
+        let n = cases().len() - 1;
+        let orders = format!(
+            "cd ~/one/two/three/four\nfor i in {{0..{n}}}; do cp ~/case$i ~/style; for r in 0 1; do \
+             __termkyn_prompt $r; print -rn -- \"${{(%)PS1}}\"$'\\x1e'; done; done > ~/said\n\
+             print -r -- \"${{(%):-%n}}\" > ~/who\n\
+             print -r -- $'1\\x1fown\\x1f.' > ~/style\n__termkyn_prompt 0; print -r -- \"once more $PS1\"\nexit\n"
+        );
+        // With the options that most change how a text is understood.
+        let rc = [
+            ("zsh/.zshrc", "PS1='mine> '\nsetopt prompt_subst ksh_arrays sh_word_split\nsource ~/zsh/termkyn.zsh\n"),
+            ("zsh/termkyn.zsh", ZSH),
+        ];
+        let Some((d, out, err)) = talk("prompt-zsh", &[&zsh, "-i"], &rc, &orders) else { return };
+        let said = std::fs::read_to_string(d.join("said")).unwrap_or_default();
+        let who = std::fs::read_to_string(d.join("who")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(!said.is_empty(), "{out:?}\n{err}");
+        compare("zsh", &said, &me(who.trim()));
+        assert!(out.contains("once more") && out.contains("mine> "), "their own comes back: {out:?}\n{err}");
+        assert!(!err.contains("termkyn"), "no complaints: {err}");
+    }
+
+    /// `TERMKYN_FISH=… cargo test prompt_in`
+    #[test]
+    fn prompt_in_fish() {
+        let fish = which("TERMKYN_FISH", "fish");
+        let n = cases().len() - 1;
+        let orders = format!(
+            "cd ~/one/two/three/four\nset -g TERMKYN_DATA ~/data\nsource ~/data/rc.fish\n\
+             function fish_prompt; echo -n 'mine> '; end\n\
+             for i in (seq 0 {n}); cp ~/case$i ~/style; __termkyn_choose; for r in 0 1; \
+             if test $r = 0; true; else; false; end; fish_prompt; printf '\\x1e'; end; end > ~/said\necho $USER > ~/who\n\
+             printf '1\\x1fown\\x1f.\\n' > ~/style\n__termkyn_choose; echo once more (fish_prompt)\n"
+        );
+        let rc = [("data/rc.fish", FISH)];
+        let Some((d, out, err)) = talk("prompt-fish", &[&fish, "-i", "-c", &orders], &rc, "") else { return };
+        let said = std::fs::read_to_string(d.join("said")).unwrap_or_default();
+        let who = std::fs::read_to_string(d.join("who")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(!said.is_empty(), "{out:?}\n{err}");
+        compare("fish", &said, &me(who.trim()));
+        assert!(out.contains("once more mine> "), "their own comes back: {out:?}\n{err}");
+        assert!(err.trim().is_empty(), "no complaints: {err}");
     }
 }

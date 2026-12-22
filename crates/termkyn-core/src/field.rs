@@ -1,4 +1,4 @@
-//! Un renglón para escribir: en la búsqueda, la paleta y los nombres.
+//! A row to type in: in the search, the palette and the names.
 
 use crate::geom::Rect;
 use crate::gfx::{HAlign, Painter};
@@ -9,9 +9,9 @@ use crate::ui::{Key, Typed, note_control};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Field {
     pub text: String,
-    /// Dónde está el cursor, en bytes.
+    /// Where the cursor is, in bytes.
     at: usize,
-    /// Todo elegido: lo primero que se escribe lo reemplaza.
+    /// Everything selected: the first thing typed replaces it.
     all: bool,
 }
 
@@ -20,7 +20,7 @@ impl Field {
         Field { text: text.into(), at: text.len(), all: !text.is_empty() }
     }
 
-    /// Aplica lo escrito. Devuelve si cambió el texto.
+    /// Applies what was typed. Returns whether the text changed.
     pub fn edit(&mut self, typed: &[Typed]) -> bool {
         let before = self.text.clone();
         for t in typed {
@@ -84,9 +84,9 @@ impl Field {
         }
     }
 
-    /// Dibuja el texto (o `hint` si está vacío) con su cursor, corrido para que se vea siempre.
+    /// Draws the text (or `hint` if it is empty) with its cursor, shifted so it is always in view.
     pub fn draw(&self, p: &mut Painter, pal: &Palette, r: Rect, size: f32, hint: &str, caret: bool) {
-        note_control("campo", hint, r, true);
+        note_control("field", hint, r, true);
         let clip = p.clip();
         p.set_clip(Some(clip.and_then(|c| c.intersect(&r)).unwrap_or(r)));
         let head = p.measure(&self.text[..self.at], size, Weight::Regular);
@@ -118,20 +118,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn escribir_y_borrar() {
+    fn type_and_delete() {
         let keys = |s: &str| s.chars().map(Typed::Char).collect::<Vec<_>>();
         let k = |k| [Typed::Key(k)];
-        let mut f = Field::new("viejo");
-        assert!(f.edit(&keys("año nuevo")));
-        assert_eq!(f.text, "año nuevo");
+        let mut f = Field::new("old");
+        assert!(f.edit(&keys("née Smith")));
+        assert_eq!(f.text, "née Smith");
         f.edit(&k(Key::WordBackspace));
         f.edit(&k(Key::Backspace));
         f.edit(&k(Key::Backspace));
-        assert_eq!(f.text, "añ");
+        assert_eq!(f.text, "né");
         f.edit(&k(Key::Left));
         f.edit(&keys("x"));
         f.edit(&k(Key::Delete));
-        assert_eq!(f.text, "ax");
+        assert_eq!(f.text, "nx");
         f.edit(&k(Key::Home));
         assert!(!f.edit(&k(Key::Backspace)));
     }

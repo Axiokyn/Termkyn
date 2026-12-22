@@ -1,6 +1,6 @@
-//! Desenfoque de lo que hay detrás de una superficie. Lo hace el compositor, con uno de dos
-//! protocolos: `ext-background-effect` (el estándar, el único desde Plasma 6.8) o el propio de
-//! KWin que usaban los Plasma anteriores.
+//! Blur of what is behind a surface. The compositor does it, with one of two protocols:
+//! `ext-background-effect` (the standard, the only one since Plasma 6.8) or KWin's own, which
+//! earlier Plasma versions used.
 
 use smithay_client_toolkit::compositor::{CompositorState, Region};
 use wayland_client::globals::GlobalList;
@@ -15,16 +15,16 @@ use wayland_protocols_plasma::blur::client::org_kde_kwin_blur_manager::OrgKdeKwi
 
 use super::State;
 
-/// x, y, ancho, alto y radio de las esquinas.
+/// x, y, width, height and corner radius.
 pub type BlurRect = (i32, i32, i32, i32, i32);
 
 enum Manager {
-    /// Avisa si el desenfoque está prendido, y cada vez que cambia.
+    /// Tells whether the blur is on, and every time that changes.
     Ext(ExtBackgroundEffectManagerV1, bool),
     Kwin(OrgKdeKwinBlurManager),
 }
 
-/// Lo que ofrece el compositor.
+/// What the compositor offers.
 pub struct BlurManager(Option<Manager>);
 
 impl BlurManager {
@@ -36,7 +36,7 @@ impl BlurManager {
         })
     }
 
-    /// ¿Se está desenfocando?
+    /// Is it being blurred?
     pub fn active(&self) -> bool {
         match &self.0 {
             Some(Manager::Ext(_, on)) => *on,
@@ -51,8 +51,8 @@ enum Effect {
     Kwin(OrgKdeKwinBlur),
 }
 
-/// El desenfoque de una superficie. Es un objeto aparte: si no se suelta, queda vivo en el
-/// compositor (uno por cada menú que se abrió).
+/// The blur of a surface. It is a separate object: if it is not released, it stays alive in the
+/// compositor (one for each menu that was opened).
 #[derive(Default)]
 pub struct Blur {
     effect: Option<Effect>,
@@ -60,7 +60,7 @@ pub struct Blur {
 }
 
 impl Blur {
-    /// Pide (o quita) el desenfoque. Se aplica con el próximo cuadro de la superficie.
+    /// Requests (or removes) the blur. It is applied with the surface's next frame.
     pub fn set(
         &mut self,
         mgr: &BlurManager,
@@ -114,12 +114,12 @@ impl Drop for Blur {
     }
 }
 
-/// Un rectángulo con las esquinas redondeadas, en franjas.
+/// A rectangle with rounded corners, in strips.
 pub fn rounded_strips((x, y, w, h, r): BlurRect) -> Vec<(i32, i32, i32, i32)> {
     let r = r.clamp(0, (w.min(h) / 2).max(0));
     let mut v = vec![(x, y + r, w, (h - 2 * r).max(0))];
     for i in 0..r {
-        // Ancho de la franja según el círculo de la esquina.
+        // Width of the strip according to the circle of the corner.
         let dy = r as f32 - i as f32 - 0.5;
         let inset = (r as f32 - (r as f32 * r as f32 - dy * dy).max(0.0).sqrt()).round() as i32;
         v.push((x + inset, y + i, w - 2 * inset, 1));
@@ -146,7 +146,7 @@ impl Dispatch<ExtBackgroundEffectManagerV1, ()> for State {
     }
 }
 
-// Sin eventos que importen.
+// No events that matter.
 macro_rules! silent {
     ($($t:ty),*) => {$(
         impl Dispatch<$t, ()> for State {
@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn franjas_adentro_y_sin_pisarse() {
+    fn strips_inside_without_overlap() {
         for rect in [(8, 8, 300, 60, 20), (0, 0, 1707, 960, 0), (5, 5, 10, 10, 40), (0, 0, 1, 1, 12)] {
             let (x, y, w, h, _) = rect;
             let mut rows = vec![0; h as usize];
@@ -180,7 +180,7 @@ mod tests {
                     rows[(r - y) as usize] += 1;
                 }
             }
-            // Cada renglón, una sola vez.
+            // Each row, only once.
             assert!(rows.iter().all(|n| *n == 1), "{rect:?}: {rows:?}");
         }
     }

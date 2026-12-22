@@ -1,5 +1,5 @@
-//! Qué se puede abrir desde un enlace. Lo que muestra una terminal lo pone cualquiera (una página,
-//! otro equipo, un archivo bajado): nada de lo que se toque tiene que poder correr un programa.
+//! What can be opened from a link. What a terminal shows can come from anyone (a page,
+//! another machine, a downloaded file): nothing that gets clicked may be able to run a program.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -7,21 +7,21 @@ use termkyn_vt::term::percent_decode;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
-    /// Va tal cual al programa del escritorio que corresponda.
+    /// Goes as is to whichever desktop program handles it.
     Open(String),
-    /// Es un programa: se abre la carpeta donde está.
+    /// It is a program: the folder it is in gets opened.
     Folder(String),
     No,
 }
 
-/// Los que abren una página, un mensaje o una carpeta de otro equipo.
+/// The ones that open a page, a message or a folder on another machine.
 const SCHEMES: [&str; 14] =
     ["http", "https", "ftp", "ftps", "sftp", "ssh", "git", "mailto", "tel", "gemini", "gopher", "news", "irc", "ircs"];
 
-/// Terminaciones de lo que se ejecuta al abrirlo.
+/// Extensions of things that run when opened.
 const RUNS: [&str; 11] = ["desktop", "jar", "jnlp", "exe", "msi", "bat", "com", "scr", "appimage", "run", "vbs"];
 
-/// Un enlace de los que escribe un programa o de los que se reconocen en el texto.
+/// A link, either written by a program or recognized in the text.
 pub fn url(link: &str) -> Target {
     if link.starts_with("www.") {
         return Target::Open(format!("https://{link}"));
@@ -34,14 +34,14 @@ pub fn url(link: &str) -> Target {
     if scheme == "file" {
         let Some(rest) = rest.strip_prefix("//") else { return Target::No };
         let Some(at) = rest.find('/') else { return Target::No };
-        // En otro equipo no es el mismo archivo.
+        // On another machine it is not the same file.
         if !(at == 0 || rest[..at].eq_ignore_ascii_case("localhost") || rest[..at] == host()) {
             return Target::No;
         }
         let path = rest[at..].split(['?', '#']).next().unwrap_or_default();
         return file(Path::new(&percent_decode(path.as_bytes())));
     }
-    // «ssh://-oAlgo» sería una opción del programa que lo abre.
+    // “ssh://-oSomething” would be an option of the program that opens it.
     let host = rest.trim_start_matches('/');
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
     if SCHEMES.contains(&scheme.as_str()) && !rest.trim_start_matches('/').starts_with('-') && !host.starts_with('-') {
@@ -51,10 +51,10 @@ pub fn url(link: &str) -> Target {
     }
 }
 
-/// Un archivo o una carpeta de este equipo.
+/// A file or a folder on this machine.
 pub fn file(path: &Path) -> Target {
     let text = |p: &Path| p.to_string_lossy().into_owned();
-    // Que el nombre no engañe: se mira a dónde lleva.
+    // Do not let the name deceive: look at where it leads.
     let Ok(real) = std::fs::canonicalize(path) else { return Target::No };
     if !path.is_absolute() || !runs(&real) && !runs_name(path) {
         return if path.is_absolute() { Target::Open(text(path)) } else { Target::No };
@@ -73,7 +73,7 @@ fn runs(p: &Path) -> bool {
     if m.is_dir() {
         return false;
     }
-    // Ni tuberías ni dispositivos: abrirlos para mirar podría quedarse esperando.
+    // No pipes or devices: opening them to look could end up waiting forever.
     if !m.is_file() || runs_name(p) {
         return true;
     }
@@ -87,7 +87,7 @@ fn host() -> String {
     rustix::system::uname().nodename().to_string_lossy().into_owned()
 }
 
-/// El archivo que nombra un texto («src/main.rs:12»), si existe.
+/// The file a text names (“src/main.rs:12”), if it exists.
 pub fn existing(text: &str, cwd: &str, home: &Path) -> Option<PathBuf> {
     let find = |t: &str| {
         let p = match t.strip_prefix("~/") {
@@ -112,9 +112,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn enlaces() {
+    fn links() {
         let open = |s: &str| assert_eq!(url(s), Target::Open(s.into()));
-        for s in ["https://a.com/b?c=1#d", "HTTP://a.com", "mailto:ana@a.com", "ssh://ana@casa", "ftp://a.com/x"] {
+        for s in ["https://a.com/b?c=1#d", "HTTP://a.com", "mailto:ana@a.com", "ssh://ana@home", "ftp://a.com/x"] {
             open(s);
         }
         assert_eq!(url("www.a.com"), Target::Open("https://www.a.com".into()));
@@ -128,21 +128,21 @@ mod tests {
             "-x",
             "",
             "https://a.com/\nb",
-            "file://otro-equipo/etc/passwd",
+            "file://other-host/etc/passwd",
             "file:/etc/passwd",
             "file://localhost",
             "smb://a/b",
             "steam://run/1",
-            "file:///no/existe",
+            "file:///not/there",
         ] {
             assert_eq!(url(s), Target::No, "{s}");
         }
     }
 
     #[test]
-    fn archivos() {
+    fn files() {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        let d = std::env::temp_dir().join(format!("termkyn-enlaces-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("termkyn-links-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let d = d.canonicalize().unwrap();
@@ -155,23 +155,23 @@ mod tests {
         let dir = Target::Folder(d.display().to_string());
         let ok = |p: &Path| assert_eq!(file(p), Target::Open(p.display().to_string()));
         ok(&d);
-        ok(&put("mi nota.txt", b"hola", 0o644));
-        ok(&put("todo-ejecutable.txt", b"hola", 0o777));
-        ok(&put("guion.sh", b"#!/bin/sh\n", 0o644));
+        ok(&put("my note.txt", b"hello", 0o644));
+        ok(&put("all-runnable.txt", b"hello", 0o777));
+        ok(&put("script.sh", b"#!/bin/sh\n", 0o644));
         assert_eq!(
-            url(&format!("file://{}/mi%20nota.txt", d.display())),
-            Target::Open(format!("{}/mi nota.txt", d.display()))
+            url(&format!("file://{}/my%20note.txt", d.display())),
+            Target::Open(format!("{}/my note.txt", d.display()))
         );
         for p in [
-            put("guion", b"#!/bin/sh\n", 0o755),
-            put("programa", b"\x7fELF...", 0o644),
-            put("foto.Desktop", b"[Desktop Entry]", 0o644),
+            put("script", b"#!/bin/sh\n", 0o755),
+            put("program", b"\x7fELF...", 0o644),
+            put("photo.Desktop", b"[Desktop Entry]", 0o644),
             put("x.jar", b"PK", 0o644),
         ] {
             assert_eq!(file(&p), dir, "{p:?}");
         }
-        symlink(d.join("programa"), d.join("foto.png")).unwrap();
-        assert_eq!(file(&d.join("foto.png")), dir);
+        symlink(d.join("program"), d.join("photo.png")).unwrap();
+        assert_eq!(file(&d.join("photo.png")), dir);
         assert_eq!(file(Path::new("/dev/null")), Target::Folder("/dev".into()));
         std::fs::remove_dir_all(&d).unwrap();
     }

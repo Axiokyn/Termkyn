@@ -1,4 +1,4 @@
-//! Respuestas a los avisos de Wayland.
+//! Responses to Wayland events.
 
 use super::{Role, State};
 use crate::screen::Ev;
@@ -81,7 +81,7 @@ impl WindowHandler for State {
         w.state.fullscreen = c.is_fullscreen();
         w.state.csd = c.decoration_mode == DecorationMode::Client;
         w.configured = true;
-        // Un tamaño nuevo se muestra ya, sin esperar el cuadro pedido.
+        // A new size is shown right away, without waiting for the requested frame.
         w.waiting = None;
         let id = w.id;
         self.conf(id);
@@ -193,7 +193,7 @@ impl Dispatch<WlKeyboard, ()> for State {
         use wl_keyboard::Event;
         match event {
             Event::Keymap { format: WEnum::Value(KeymapFormat::XkbV1), fd, size } => {
-                // Es memoria compartida: se lee desde el principio, sin mover nada.
+                // It is shared memory: it is read from the start, without moving anything.
                 let mut text = vec![0u8; size as usize];
                 let mut at = 0;
                 while at < text.len() {
@@ -203,7 +203,7 @@ impl Dispatch<WlKeyboard, ()> for State {
                     }
                 }
                 if !s.kbd.keymap_text(&text[..at]) {
-                    eprintln!("termkyn: el mapa del teclado no se entiende");
+                    eprintln!("termkyn: the keyboard map makes no sense");
                 }
             }
             Event::Enter { serial, surface, .. } => {
@@ -219,10 +219,8 @@ impl Dispatch<WlKeyboard, ()> for State {
             }
             Event::Key { serial, key, state, .. } => {
                 s.serial = serial;
-                match state {
-                    WEnum::Value(KeyState::Pressed) => s.key(key, Kind::Press),
-                    WEnum::Value(KeyState::Released) => s.key(key, Kind::Release),
-                    _ => {}
+                if let Some(kind) = key_kind(state) {
+                    s.key(key, kind);
                 }
             }
             Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
@@ -230,9 +228,22 @@ impl Dispatch<WlKeyboard, ()> for State {
             }
             Event::RepeatInfo { rate, delay } => {
                 s.repeat = (f64::from(delay.max(50)) / 1000.0, if rate > 0 { 1.0 / f64::from(rate) } else { 0.0 });
+                if rate <= 0 {
+                    s.held = None;
+                }
             }
             _ => {}
         }
+    }
+}
+
+fn key_kind(state: WEnum<KeyState>) -> Option<Kind> {
+    match state {
+        WEnum::Value(KeyState::Pressed) => Some(Kind::Press),
+        WEnum::Value(KeyState::Released) => Some(Kind::Release),
+        // Since version 10 the compositor may do the repeating itself; it announces it with rate 0.
+        WEnum::Value(KeyState::Repeated) => Some(Kind::Repeat),
+        _ => None,
     }
 }
 
@@ -268,7 +279,7 @@ impl PointerHandler for State {
                     self.evs.push(Ev::Leave(id));
                 }
                 PointerEventKind::Motion { .. } => {
-                    // Varios movimientos juntos son uno.
+                    // Several movements together are one.
                     if let Some(Ev::Motion(w, a, b)) = self.evs.last_mut()
                         && *w == id
                     {
@@ -308,7 +319,7 @@ impl PointerHandler for State {
     }
 }
 
-/// Los dedos: tocar es un clic, arrastrar corre el texto y dejar apretado es el clic derecho.
+/// Fingers: a tap is a click, dragging scrolls the text and a long press is the right click.
 #[derive(Default)]
 pub struct Touching {
     pub device: Option<WlTouch>,
@@ -433,3 +444,16 @@ delegate_xdg_window!(State);
 delegate_layer!(State);
 delegate_activation!(State);
 delegate_registry!(State);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A held key keeps going also when it is the compositor (KWin 6.8, for one) that repeats it.
+    #[test]
+    fn every_key_state_counts() {
+        let kinds = [0, 1, 2].map(|n| key_kind(KeyState::try_from(n).map_or(WEnum::Unknown(n), WEnum::Value)));
+        assert_eq!(kinds, [Some(Kind::Release), Some(Kind::Press), Some(Kind::Repeat)]);
+        assert_eq!(key_kind(WEnum::Unknown(9)), None);
+    }
+}

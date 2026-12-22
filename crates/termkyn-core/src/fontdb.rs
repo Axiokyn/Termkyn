@@ -1,5 +1,5 @@
-//! Encontrar fuentes en cualquier sistema: con las herramientas de fontconfig si están y, si no,
-//! recorriendo las carpetas de siempre.
+//! Finding fonts on any system: with the fontconfig tools if they are there and, if not, by
+//! walking the usual folders.
 
 use crate::xdg;
 use skrifa::raw::TableProvider;
@@ -10,14 +10,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
-/// Una fuente dentro de un archivo.
+/// A font inside a file.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Found {
     pub path: PathBuf,
     pub index: u32,
 }
 
-/// Las dos variantes que se buscan por separado.
+/// The two variants that are looked up separately.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Style {
     pub bold: bool,
@@ -37,7 +37,7 @@ impl Style {
     }
 }
 
-/// Los bytes de un archivo, para siempre: una fuente abierta se usa hasta que se cierra la app.
+/// The bytes of a file, forever: an open font is used until the app closes.
 pub fn data(path: &Path) -> Option<&'static [u8]> {
     static OPEN: OnceLock<Mutex<HashMap<PathBuf, &'static [u8]>>> = OnceLock::new();
     let mut open = OPEN.get_or_init(Mutex::default).lock().ok()?;
@@ -49,8 +49,8 @@ pub fn data(path: &Path) -> Option<&'static [u8]> {
     Some(d)
 }
 
-/// Se lee entero en memoria propia: un archivo de fuente que se actualiza con la app abierta no
-/// puede cambiarle los bytes por abajo.
+/// It is read whole into our own memory: a font file updated while the app is open cannot
+/// change the bytes underneath it.
 fn map(path: &Path) -> Option<Box<[u8]>> {
     let len = std::fs::metadata(path).ok()?.len();
     (len < 96 * 1024 * 1024).then(|| std::fs::read(path).ok().map(Vec::into_boxed_slice))?
@@ -69,22 +69,22 @@ fn fc_match(pattern: &str) -> Option<(Found, String)> {
     let out = fc("fc-match", &["-f", "%{file}\n%{index}\n%{family}", pattern])?;
     let mut l = out.lines();
     let path = PathBuf::from(l.next()?);
-    // Los 16 bits de arriba dicen qué variante con nombre es: acá no hacen falta.
+    // The top 16 bits say which named variant it is: they are not needed here.
     let index = l.next()?.trim().parse::<u32>().unwrap_or(0) & 0xffff;
     path.is_file().then(|| (Found { path, index }, l.next().unwrap_or_default().to_string()))
 }
 
-/// Lo que Fontconfig entiende como parte del pedido y en un nombre va con una barra adelante.
+/// What Fontconfig reads as part of the query and in a name takes a backslash in front.
 fn escape(name: &str) -> String {
     name.chars().flat_map(|c| ['\\'].into_iter().filter(move |_| "-:,=\\".contains(c)).chain([c])).collect()
 }
 
-/// La fuente de ese nombre, en esa variante.
+/// The font with that name, in that variant.
 pub fn family(name: &str, style: Style) -> Option<Found> {
     let weight = if style.bold { "bold" } else { "regular" };
     let slant = if style.italic { "italic" } else { "roman" };
     if let Some((f, names)) = fc_match(&format!("{}:{weight}:{slant}", escape(name))) {
-        // Sin una con ese nombre contesta con cualquiera.
+        // Without one by that name it answers with any other.
         if names.split(',').any(|n| n.trim().eq_ignore_ascii_case(name.trim())) {
             return Some(f);
         }
@@ -95,7 +95,7 @@ pub fn family(name: &str, style: Style) -> Option<Found> {
     list.iter().min_by_key(|e| score(e)).map(|e| e.found.clone())
 }
 
-/// Una fuente que tenga ese carácter.
+/// A font that has that character.
 pub fn covering(c: char, color: bool) -> Option<Found> {
     let has = |f: &Found| open(f).is_some_and(|r| r.charmap().map(c).is_some_and(|g| g.to_u32() != 0));
     let base = if color { "emoji" } else { "monospace" };
@@ -111,7 +111,7 @@ pub fn covering(c: char, color: bool) -> Option<Found> {
     list.into_iter().map(|(_, e)| &e.found).find(|f| has(f)).cloned()
 }
 
-/// La de los textos de la interfaz.
+/// The one for the interface texts.
 pub fn sans(bold: bool) -> Option<PathBuf> {
     let pattern = if bold { "sans-serif:bold" } else { "sans-serif" };
     if let Some((f, _)) = fc_match(pattern).filter(|(f, _)| f.index == 0) {
@@ -136,14 +136,14 @@ pub struct Entry {
     variable: bool,
 }
 
-/// Todo lo instalado, por nombre. Se arma una sola vez, la primera que hace falta.
+/// Everything installed, by name. It is built only once, the first time it is needed.
 pub fn installed() -> &'static BTreeMap<String, Vec<Entry>> {
     static ALL: OnceLock<BTreeMap<String, Vec<Entry>>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut dirs: Vec<PathBuf> = xdg::data_dirs().iter().map(|d| d.join("fonts")).collect();
         dirs.extend([xdg::data_home().join("fonts"), xdg::home().join(".fonts")]);
         dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts", "/run/host/fonts"].map(PathBuf::from));
-        // Donde las guarda Fontconfig en sistemas que no usan esas carpetas.
+        // Where Fontconfig keeps them on systems that do not use those folders.
         if let Some(list) = fc("fc-list", &["--format", "%{file}\n"]) {
             let mut more: Vec<PathBuf> =
                 list.lines().filter_map(|l| Path::new(l).parent().map(Path::to_path_buf)).collect();
@@ -174,7 +174,7 @@ fn scan(dirs: &[PathBuf]) -> BTreeMap<String, Vec<Entry>> {
         for index in 0..count {
             let Ok(f) = FontRef::from_index(&bytes, index) else { continue };
             let name = |id| f.localized_strings(id).english_or_first().map(|s| s.to_string());
-            // La familia como la agrupa quien la hizo («JetBrains Mono», y no «JetBrains Mono Light»).
+            // The family as its author groups it (“JetBrains Mono”, and not “JetBrains Mono Light”).
             let Some(family) = name(StringId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| name(StringId::FAMILY_NAME)) else {
                 continue;
             };
@@ -220,7 +220,7 @@ fn walk(dir: &Path, depth: usize, seen: &mut std::collections::HashSet<PathBuf>,
     }
 }
 
-/// Los nombres de las que sirven para una terminal (todas las letras del mismo ancho).
+/// The names of the ones that suit a terminal (all letters of the same width).
 pub fn monospaced() -> Vec<String> {
     let list = installed().iter().filter(|(_, l)| l.iter().any(|e| e.mono && !e.color && !e.style.italic));
     list.map(|(n, _)| n.clone()).filter(|n| !n.starts_with('.')).collect()
@@ -231,14 +231,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recorre_carpetas() {
-        let dir = std::env::temp_dir().join(format!("termkyn-fuentes-{}", std::process::id()));
+    fn walks_folders() {
+        let dir = std::env::temp_dir().join(format!("termkyn-fonts-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("a/b")).unwrap();
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("fuentes");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
         for f in ["JetBrainsMono.ttf", "JetBrainsMono-Italic.ttf", "SymbolsNerdFontMono.ttf"] {
             std::fs::copy(src.join(f), dir.join("a/b").join(f)).unwrap();
         }
-        std::fs::write(dir.join("rota.ttf"), b"nada").unwrap();
+        std::fs::write(dir.join("broken.ttf"), b"nothing").unwrap();
         let all = scan(&[dir.clone(), dir.join("a")]);
         let jb = &all["JetBrains Mono"];
         assert_eq!(jb.len(), 2);

@@ -1,4 +1,5 @@
-//! La ventana de ajustes para el programa: recibe el mouse y el teclado, se dibuja y pide cosas.
+//! The settings window for the program: it receives the mouse and the keyboard, draws itself
+//! and asks for things.
 
 use super::*;
 use crate::app::{Edge as Side, Pointer};
@@ -10,7 +11,7 @@ use crate::view::Area;
 use termkyn_vt::keys::{self as vt, Button, Kind};
 use tiny_skia::Pixmap;
 
-/// Lo que mide al abrirse, y lo mínimo (sin la sombra).
+/// Its size when opened, and the minimum (without the shadow).
 pub const SIZE: (f32, f32) = (980.0, 700.0);
 pub const MIN: (f32, f32) = (640.0, 420.0);
 
@@ -27,7 +28,7 @@ pub struct SettingsWin {
     damage: Vec<Area>,
     pub cmds: Vec<Cmd>,
     pointer: Pointer,
-    /// Se apretó la barra de arriba: si se mueve, se arrastra la ventana.
+    /// The top bar was pressed: if it moves, the window is dragged.
     grab: Option<(f32, f32)>,
     last_click: (f64, f32, f32),
 }
@@ -63,12 +64,23 @@ impl SettingsWin {
         (self.cfg, self.sys) = (cfg, sys);
     }
 
+    /// A slider is being held.
+    pub fn dragging(&self) -> bool {
+        self.ui.dragging() && self.ui.input.down
+    }
+
     pub fn set_info(&mut self, info: Info) {
         self.dirty |= self.info != info;
         self.info = info;
     }
 
-    /// Las teclas nuevas de una acción.
+    /// The machine's data arrived: the previews of the welcome are of this one.
+    pub fn renew(&mut self) {
+        self.ui.thumbs.renew();
+        self.dirty = true;
+    }
+
+    /// The new keys of an action.
     fn record(&mut self, a: Action, i: &vt::Input) {
         use vt::Key as K;
         let plain = !(i.mods.ctrl || i.mods.alt || i.mods.logo);
@@ -85,10 +97,10 @@ impl SettingsWin {
                 self.changed();
                 return;
             }
-            // Sola, o con Mayús, es para escribir.
+            // Alone, or with Shift, it is for typing.
             K::F(_) | K::Insert | K::PageUp | K::PageDown | K::Pause | K::PrintScreen | K::Menu => {}
             _ if plain => {
-                k.note = Some((a, tr("Esa tecla sirve para escribir: sumale Ctrl o Alt").into()));
+                k.note = Some((a, tr("That key is for typing: add Ctrl or Alt").into()));
                 return;
             }
             _ => {}
@@ -96,7 +108,7 @@ impl SettingsWin {
         let Some(c) = Combo::of(i) else { return };
         let owner = Keymap::new(&self.cfg).owner(&c).filter(|o| *o != a);
         if let Some(o) = owner {
-            // Se le saca al que lo tenía; si le quedaba otro, ese sigue.
+            // It is taken from the one that had it; if that one had another left, it keeps it.
             let keep = self.combos(o).into_iter().filter(|x| *x != c).map(|x| x.text()).collect::<Vec<_>>().join(" ");
             self.cfg.keys.insert(o.id().into(), keep);
         }
@@ -106,11 +118,11 @@ impl SettingsWin {
         }
         let k = &mut self.ui.keys_ui;
         k.waiting = None;
-        k.note = owner.map(|o| (a, trf!("Antes era de «{}», que quedó sin ese atajo", o.label())));
+        k.note = owner.map(|o| (a, trf!("It belonged to “{}”, which no longer has it", o.label())));
         self.changed();
     }
 
-    /// Todos los atajos que tiene una acción.
+    /// All the shortcuts an action has.
     fn combos(&self, a: Action) -> Vec<Combo> {
         match self.cfg.keys.get(a.id()) {
             Some(s) => s.split_whitespace().filter_map(Combo::parse).collect(),
@@ -128,7 +140,7 @@ impl SettingsWin {
     }
 }
 
-/// Cuánto pasa entre los dos clics de un doble clic.
+/// How long passes between the two clicks of a double click.
 const DOUBLE_S: f64 = 0.4;
 
 fn side(e: ResizeEdge) -> Side {
@@ -244,7 +256,7 @@ impl Face for SettingsWin {
             }
             _ => {}
         }
-        // Un clic en cualquier otro lado deja el atajo como estaba.
+        // A click anywhere else leaves the shortcut as it was.
         let input = &mut self.ui.input;
         (input.pos, input.press_pos) = (Some((x, y)), Some((x, y)));
         (input.down, input.just_pressed) = (true, true);
@@ -258,8 +270,7 @@ impl Face for SettingsWin {
         self.grab = None;
         let input = &mut self.ui.input;
         input.pos = Some((x, y));
-        input.just_released = input.down;
-        input.down = false;
+        input.release((x, y));
     }
 
     fn wheel(&mut self, _: f32, dy: f32, exact: bool, _: f64) {

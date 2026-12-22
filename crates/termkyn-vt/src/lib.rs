@@ -1,5 +1,5 @@
-//! Motor de terminal: interpreta lo que escribe un programa y lleva la pantalla, el historial,
-//! los comandos, los enlaces y las imágenes. No dibuja ni sabe de ventanas.
+//! Terminal engine: interprets what a program writes and keeps the screen, the history, the
+//! commands, the links and the images. It does not draw and knows nothing about windows.
 
 pub mod cell;
 pub mod grid;

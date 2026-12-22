@@ -1,8 +1,8 @@
-//! Órdenes OSC: título, carpeta, colores, enlaces, portapapeles, avisos y marcas de comandos.
+//! OSC commands: title, folder, colors, links, clipboard, notifications and command marks.
 
 use super::*;
 
-/// `#rgb`, `#rrggbb` o `rgb:r/g/b` con 1 a 4 cifras cada uno.
+/// `#rgb`, `#rrggbb` or `rgb:r/g/b` with 1 to 4 digits each.
 pub fn parse_color(s: &str) -> Option<[u8; 3]> {
     let part = |h: &str| {
         let v = u32::from_str_radix(h, 16).ok()?;
@@ -24,7 +24,7 @@ pub fn parse_color(s: &str) -> Option<[u8; 3]> {
     }
 }
 
-/// `%41` pasa a ser `A`.
+/// `%41` becomes `A`.
 pub fn percent_decode(s: &[u8]) -> String {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
@@ -44,7 +44,7 @@ pub fn percent_decode(s: &[u8]) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Un texto que viene del programa, sin controles y hasta un largo razonable.
+/// A text that comes from the program, without controls and up to a reasonable length.
 fn clean(s: &[u8]) -> String {
     String::from_utf8_lossy(s).chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect()
 }
@@ -116,7 +116,7 @@ impl Core {
                 self.colors_changed();
             }
             7 => {
-                // file://equipo/carpeta
+                // file://host/folder
                 if let Some(u) = rest.strip_prefix(b"file://") {
                     let at = u.iter().position(|b| *b == b'/').unwrap_or(u.len());
                     self.set_cwd(percent_decode(&u[at..]));
@@ -162,7 +162,7 @@ impl Core {
                 }
             }
             52 => {
-                // Solo escribir: que un programa lea el portapapeles no se permite.
+                // Write only: a program reading the clipboard is not allowed.
                 let mut it = rest.splitn(2, |b| *b == b';');
                 let which = it.next().unwrap_or(&[]);
                 match it.next() {
@@ -211,7 +211,8 @@ impl Core {
         self.events.push(Event::Progress(self.progress));
     }
 
-    /// OSC 133: dónde empieza el aviso, dónde se escribe, dónde empieza la salida y cómo terminó.
+    /// OSC 133: where the prompt starts, where typing goes, where the output starts and how it
+    /// ended.
     fn shell_mark(&mut self, rest: &[u8]) {
         if self.in_alt() {
             return;
@@ -221,17 +222,17 @@ impl Core {
         let opts: Vec<&[u8]> = it.collect();
         let opt = |k: &[u8]| opts.iter().find_map(|o| o.strip_prefix(k));
         let y = self.y;
-        // El «>» de un comando que sigue en otro renglón: no es un aviso nuevo.
+        // The “>” of a command that continues on another row: it is not a new prompt.
         self.secondary = (what == b'P' && opt(b"k=") == Some(b"s")).then(|| self.grid.top() + y);
         match what {
             b'A' => {
-                // Si el programa no terminó el renglón, el aviso va en uno nuevo.
+                // If the program did not finish the row, the prompt goes on a new one.
                 if self.x > 0 {
                     self.linefeed();
                     self.x = 0;
                     self.pending = false;
                 }
-                // El mismo aviso dibujado otra vez no es uno nuevo.
+                // The same prompt drawn again is not a new one.
                 let again = matches!(self.shell, Shell::Prompt | Shell::Input(..))
                     && self.grid.row(self.y).prompt == self.prompt_id;
                 if !again {
@@ -259,6 +260,7 @@ impl Core {
                 self.commands.push_back(Command {
                     id,
                     text: text.trim().to_string(),
+                    private: text.starts_with(' '),
                     cwd: self.cwd.clone(),
                     started: Instant::now(),
                     took: None,
@@ -285,14 +287,34 @@ impl Core {
         }
     }
 
-    /// Lo que se escribió después del aviso.
+    /// What was typed after the prompt.
     fn typed_text(&self) -> String {
         let Shell::Input(x, line) = self.shell else { return String::new() };
         let end = self.grid.top() + self.y;
         self.text(line, x, end, 0).trim_end().to_string()
     }
 
-    /// Lo de iTerm2: imágenes y carpeta.
+    /// What has been typed so far of a command, and how many free cells are left after the cursor.
+    /// `None`: nothing is being typed at the end of a command.
+    pub fn typing(&self) -> Option<(String, usize)> {
+        let Shell::Input(x, line) = self.shell else { return None };
+        let here = self.grid.top() + self.y;
+        if self.in_alt() || self.pending || self.secondary.is_some() || here < line {
+            return None;
+        }
+        let row = self.grid.row(self.y);
+        let free = (self.x..self.cols()).take_while(|x| row.at(*x).is_blank()).count();
+        // Whatever is further to the right has to be the prompt's (the time, the branch), not the
+        // command's.
+        let room = match self.x + free >= self.cols() {
+            true => free,
+            false if free >= 10 => free - 2,
+            false => return None,
+        };
+        Some((self.text(line, x, here, self.x), room))
+    }
+
+    /// The iTerm2 ones: images and folder.
     fn iterm(&mut self, rest: &[u8]) {
         if let Some(d) = rest.strip_prefix(b"CurrentDir=") {
             return self.set_cwd(String::from_utf8_lossy(d).into_owned());
@@ -306,7 +328,7 @@ impl Core {
         }
         let Some(im) = self.decoders.and_then(|d| (d.image)(&image::base64(data))) else { return };
         let (cw, ch) = (u32::from(self.cell_px.0.max(1)), u32::from(self.cell_px.1.max(1)));
-        // Números solos son celdas; también px, % o auto.
+        // Bare numbers are cells; also px, % or auto.
         let side = |v: Option<&[u8]>, cell: u32, total: usize| {
             let s = std::str::from_utf8(v?).ok()?;
             let n = |t: &str| t.parse::<f32>().ok().filter(|v| *v > 0.0 && *v < 1.0e5);

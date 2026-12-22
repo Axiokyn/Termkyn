@@ -1,11 +1,11 @@
-//! Todo lo que se puede hacer desde el teclado, los menús y la paleta, con sus atajos.
+//! Everything that can be done from the keyboard, menus and palette, with its shortcuts.
 
 use crate::config::Config;
 use crate::i18n::{Lang, current, tr};
 use std::collections::BTreeMap;
 use termkyn_vt::keys::{Input, Key, Mods};
 
-/// Cada cosa: nombre para el archivo, para la pantalla, ícono y atajos de fábrica.
+/// Each thing: name for the file, name for the screen, icon and factory shortcuts.
 macro_rules! actions {
     ($($var:ident, $id:literal, $label:expr, $glyph:literal, [$($key:literal),*];)+) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -34,58 +34,58 @@ macro_rules! actions {
 }
 
 actions! {
-    NewTab, "tab.new", "Pestaña nueva", "plus", ["ctrl+shift+t"];
-    NewWindow, "window.new", "Ventana nueva", "window", ["ctrl+shift+n"];
-    SplitRight, "pane.right", "Dividir a la derecha", "split-right", ["ctrl+shift+d"];
-    SplitDown, "pane.down", "Dividir abajo", "split-down", ["ctrl+shift+e"];
-    Close, "pane.close", "Cerrar", "close", ["ctrl+shift+w"];
-    Copy, "copy", "Copiar", "copy", ["ctrl+shift+c", "ctrl+insert"];
-    Paste, "paste", "Pegar", "paste", ["ctrl+shift+v"];
-    PastePrimary, "paste.selection", "Pegar lo último que se seleccionó", "paste", ["shift+insert"];
-    SelectAll, "select.all", "Seleccionar todo", "select", ["ctrl+shift+a"];
-    Find, "find", "Buscar", "search", ["ctrl+shift+f"];
-    Palette, "palette", "Buscar una acción o un comando", "bolt", ["ctrl+shift+p"];
-    CopyOutput, "output.copy", "Copiar la última salida", "copy-out", ["ctrl+shift+o"];
-    Links, "links", "Abrir un enlace con el teclado", "link", ["ctrl+shift+l"];
-    PrevCommand, "command.prev", "Ir al comando anterior", "chevron-up", ["ctrl+shift+up"];
-    NextCommand, "command.next", "Ir al comando siguiente", "chevron-down", ["ctrl+shift+down"];
-    Clear, "clear", "Limpiar la pantalla", "broom", ["ctrl+shift+k"];
-    Reset, "reset", "Reiniciar la terminal", "restart", [];
-    ZoomPane, "pane.zoom", "Agrandar o achicar el panel", "expand", ["ctrl+shift+z"];
-    Broadcast, "pane.all", "Escribir en todos los paneles", "broadcast", ["ctrl+shift+b"];
-    FocusLeft, "focus.left", "Ir al panel de la izquierda", "arrow-left", ["alt+left"];
-    FocusRight, "focus.right", "Ir al panel de la derecha", "arrow-right", ["alt+right"];
-    FocusUp, "focus.up", "Ir al panel de arriba", "arrow-up", ["alt+up"];
-    FocusDown, "focus.down", "Ir al panel de abajo", "arrow-down", ["alt+down"];
-    GrowLeft, "grow.left", "Correr la división a la izquierda", "arrow-left", ["alt+shift+left"];
-    GrowRight, "grow.right", "Correr la división a la derecha", "arrow-right", ["alt+shift+right"];
-    GrowUp, "grow.up", "Correr la división para arriba", "arrow-up", ["alt+shift+up"];
-    GrowDown, "grow.down", "Correr la división para abajo", "arrow-down", ["alt+shift+down"];
-    NextTab, "tab.next", "Pestaña siguiente", "chevron-right", ["ctrl+tab", "ctrl+pagedown"];
-    PrevTab, "tab.prev", "Pestaña anterior", "chevron-left", ["ctrl+shift+tab", "ctrl+pageup"];
-    MoveTabRight, "tab.right", "Correr la pestaña a la derecha", "arrow-right", ["ctrl+shift+pagedown"];
-    MoveTabLeft, "tab.left", "Correr la pestaña a la izquierda", "arrow-left", ["ctrl+shift+pageup"];
-    RenameTab, "tab.rename", "Ponerle nombre a la pestaña", "edit", [];
-    Tab1, "tab.1", "Ir a la pestaña 1", "tab", ["alt+1"];
-    Tab2, "tab.2", "Ir a la pestaña 2", "tab", ["alt+2"];
-    Tab3, "tab.3", "Ir a la pestaña 3", "tab", ["alt+3"];
-    Tab4, "tab.4", "Ir a la pestaña 4", "tab", ["alt+4"];
-    Tab5, "tab.5", "Ir a la pestaña 5", "tab", ["alt+5"];
-    Tab6, "tab.6", "Ir a la pestaña 6", "tab", ["alt+6"];
-    Tab7, "tab.7", "Ir a la pestaña 7", "tab", ["alt+7"];
-    Tab8, "tab.8", "Ir a la pestaña 8", "tab", ["alt+8"];
-    LastTab, "tab.last", "Ir a la última pestaña", "tab", ["alt+9"];
-    PageUp, "scroll.pageup", "Subir una página", "chevron-up", ["shift+pageup"];
-    PageDown, "scroll.pagedown", "Bajar una página", "chevron-down", ["shift+pagedown"];
-    Top, "scroll.top", "Ir al principio", "chevron-up", ["shift+home"];
-    Bottom, "scroll.bottom", "Ir al final", "chevron-down", ["shift+end"];
-    Bigger, "text.bigger", "Letra más grande", "zoom-in", ["ctrl++", "ctrl+="];
-    Smaller, "text.smaller", "Letra más chica", "zoom-out", ["ctrl+-"];
-    NormalSize, "text.normal", "Tamaño normal de la letra", "text", ["ctrl+0"];
-    Fullscreen, "window.full", "Pantalla completa", "fullscreen", ["f11"];
-    OpenFolder, "folder", "Abrir la carpeta en el explorador", "folder", [];
-    SaveText, "save", "Guardar el texto en un archivo", "download", ["ctrl+shift+s"];
-    Settings, "settings", "Ajustes", "settings", ["ctrl+,"];
+    NewTab, "tab.new", "New tab", "plus", ["ctrl+shift+t"];
+    NewWindow, "window.new", "New window", "window", ["ctrl+shift+n"];
+    SplitRight, "pane.right", "Split right", "split-right", ["ctrl+shift+d"];
+    SplitDown, "pane.down", "Split down", "split-down", ["ctrl+shift+e"];
+    Close, "pane.close", "Close", "close", ["ctrl+shift+w"];
+    Copy, "copy", "Copy", "copy", ["ctrl+shift+c", "ctrl+insert"];
+    Paste, "paste", "Paste", "paste", ["ctrl+shift+v"];
+    PastePrimary, "paste.selection", "Paste the last selection", "paste", ["shift+insert"];
+    SelectAll, "select.all", "Select all", "select", ["ctrl+shift+a"];
+    Find, "find", "Search", "search", ["ctrl+shift+f"];
+    Palette, "palette", "Find an action or a command", "bolt", ["ctrl+shift+p"];
+    CopyOutput, "output.copy", "Copy the last output", "copy-out", ["ctrl+shift+o"];
+    Links, "links", "Open a link with the keyboard", "link", ["ctrl+shift+l"];
+    PrevCommand, "command.prev", "Go to the previous command", "chevron-up", ["ctrl+shift+up"];
+    NextCommand, "command.next", "Go to the next command", "chevron-down", ["ctrl+shift+down"];
+    Clear, "clear", "Clear the screen", "broom", ["ctrl+shift+k"];
+    Reset, "reset", "Restart the terminal", "restart", [];
+    ZoomPane, "pane.zoom", "Enlarge or restore the pane", "expand", ["ctrl+shift+z"];
+    Broadcast, "pane.all", "Type in every pane", "broadcast", ["ctrl+shift+b"];
+    FocusLeft, "focus.left", "Go to the pane on the left", "arrow-left", ["alt+left"];
+    FocusRight, "focus.right", "Go to the pane on the right", "arrow-right", ["alt+right"];
+    FocusUp, "focus.up", "Go to the pane above", "arrow-up", ["alt+up"];
+    FocusDown, "focus.down", "Go to the pane below", "arrow-down", ["alt+down"];
+    GrowLeft, "grow.left", "Move the divider left", "arrow-left", ["alt+shift+left"];
+    GrowRight, "grow.right", "Move the divider right", "arrow-right", ["alt+shift+right"];
+    GrowUp, "grow.up", "Move the divider up", "arrow-up", ["alt+shift+up"];
+    GrowDown, "grow.down", "Move the divider down", "arrow-down", ["alt+shift+down"];
+    NextTab, "tab.next", "Next tab", "chevron-right", ["ctrl+tab", "ctrl+pagedown"];
+    PrevTab, "tab.prev", "Previous tab", "chevron-left", ["ctrl+shift+tab", "ctrl+pageup"];
+    MoveTabRight, "tab.right", "Move the tab right", "arrow-right", ["ctrl+shift+pagedown"];
+    MoveTabLeft, "tab.left", "Move the tab left", "arrow-left", ["ctrl+shift+pageup"];
+    RenameTab, "tab.rename", "Rename the tab", "edit", [];
+    Tab1, "tab.1", "Go to tab 1", "tab", ["alt+1"];
+    Tab2, "tab.2", "Go to tab 2", "tab", ["alt+2"];
+    Tab3, "tab.3", "Go to tab 3", "tab", ["alt+3"];
+    Tab4, "tab.4", "Go to tab 4", "tab", ["alt+4"];
+    Tab5, "tab.5", "Go to tab 5", "tab", ["alt+5"];
+    Tab6, "tab.6", "Go to tab 6", "tab", ["alt+6"];
+    Tab7, "tab.7", "Go to tab 7", "tab", ["alt+7"];
+    Tab8, "tab.8", "Go to tab 8", "tab", ["alt+8"];
+    LastTab, "tab.last", "Go to the last tab", "tab", ["alt+9"];
+    PageUp, "scroll.pageup", "Page up", "chevron-up", ["shift+pageup"];
+    PageDown, "scroll.pagedown", "Page down", "chevron-down", ["shift+pagedown"];
+    Top, "scroll.top", "Go to the top", "chevron-up", ["shift+home"];
+    Bottom, "scroll.bottom", "Go to the bottom", "chevron-down", ["shift+end"];
+    Bigger, "text.bigger", "Larger text", "zoom-in", ["ctrl++", "ctrl+="];
+    Smaller, "text.smaller", "Smaller text", "zoom-out", ["ctrl+-"];
+    NormalSize, "text.normal", "Normal text size", "text", ["ctrl+0"];
+    Fullscreen, "window.full", "Full screen", "fullscreen", ["f11"];
+    OpenFolder, "folder", "Open the folder in the file manager", "folder", [];
+    SaveText, "save", "Save the text to a file", "download", ["ctrl+shift+s"];
+    Settings, "settings", "Settings", "settings", ["ctrl+,"];
 }
 
 impl Action {
@@ -93,7 +93,7 @@ impl Action {
         Action::ALL.iter().copied().find(|a| a.id() == id)
     }
 
-    /// A qué pestaña lleva (contando desde 0).
+    /// Which tab it goes to (counting from 0).
     pub fn tab(self) -> Option<usize> {
         let n = Action::ALL.iter().position(|a| *a == self)? as isize;
         let first = Action::ALL.iter().position(|a| *a == Action::Tab1)? as isize;
@@ -101,7 +101,7 @@ impl Action {
     }
 }
 
-/// Una tecla con sus modificadoras.
+/// A key with its modifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Combo {
     pub mods: Mods,
@@ -130,7 +130,7 @@ const NAMED: &[(&str, Key)] = &[
 impl Combo {
     pub fn parse(s: &str) -> Option<Combo> {
         let s = s.trim().to_lowercase();
-        // El signo «+» también puede ser la tecla: «ctrl++».
+        // The “+” sign can also be the key: “ctrl++”.
         let (mods, key) = match s.strip_suffix("++") {
             Some(m) => (m, "+"),
             None => s.rsplit_once('+').filter(|(_, k)| !k.is_empty()).unwrap_or(("", &s)),
@@ -157,7 +157,7 @@ impl Combo {
         Some(Combo { mods: m, key })
     }
 
-    /// Como va en el archivo.
+    /// As it goes in the file.
     pub fn text(&self) -> String {
         let mut out = String::new();
         for (on, n) in [
@@ -182,10 +182,10 @@ impl Combo {
         out
     }
 
-    /// Como está escrito en los teclados de cada idioma.
+    /// As it is written on the keyboards of each language.
     pub fn label(&self) -> String {
         let (ctrl, shift) = match current() {
-            Lang::Es => ("Ctrl", "Mayús"),
+            Lang::Es => ("Ctrl", "Shift"),
             Lang::En | Lang::Pt => ("Ctrl", "Shift"),
             Lang::Fr => ("Ctrl", "Maj"),
             Lang::De => ("Strg", "Umschalt"),
@@ -200,30 +200,30 @@ impl Combo {
             }
         }
         out.push(match self.key {
-            Key::Char(' ') => tr("Espacio##tecla").into(),
+            Key::Char(' ') => tr("Space##key").into(),
             Key::Char(c) => c.to_uppercase().collect(),
             Key::F(n) => format!("F{n}"),
-            Key::Enter => tr("Entrar").into(),
+            Key::Enter => tr("Enter").into(),
             Key::Tab => "Tab".into(),
-            Key::Backspace => tr("Retroceso").into(),
+            Key::Backspace => tr("Backspace").into(),
             Key::Escape => "Esc".into(),
             Key::Up => "↑".into(),
             Key::Down => "↓".into(),
             Key::Left => "←".into(),
             Key::Right => "→".into(),
-            Key::Home => tr("Inicio##tecla").into(),
-            Key::End => tr("Fin").into(),
-            Key::PageUp => tr("RePág").into(),
-            Key::PageDown => tr("AvPág").into(),
+            Key::Home => tr("Home##key").into(),
+            Key::End => tr("End").into(),
+            Key::PageUp => tr("PgUp").into(),
+            Key::PageDown => tr("PgDn").into(),
             Key::Insert => tr("Insert").into(),
-            Key::Delete => tr("Supr").into(),
-            Key::Menu => tr("Menú##tecla").into(),
+            Key::Delete => tr("Del").into(),
+            Key::Menu => tr("Menu").into(),
             _ => "?".into(),
         });
         out.join("+")
     }
 
-    /// Lo que se apretó, como atajo. `None`: una modificadora sola o algo que escribe.
+    /// What was pressed, as a shortcut. `None`: a lone modifier or something that types.
     pub fn of(i: &Input) -> Option<Combo> {
         if matches!(i.key, Key::Modifier(_)) {
             return None;
@@ -244,12 +244,12 @@ impl Combo {
                 if m == self.mods && same(Some(c)) {
                     return true;
                 }
-                // Los signos y números que en este teclado van con Mayús.
+                // The signs and numbers that take Shift on this keyboard.
                 let up = Mods { shift: false, ..m };
                 if !want.is_alphabetic() && m.shift && up == self.mods && same(i.shifted) {
                     return true;
                 }
-                // En un teclado con otro alfabeto, la tecla del mismo lugar.
+                // On a keyboard with another alphabet, the key in the same place.
                 m == self.mods && !c.is_ascii() && !c.is_lowercase_latin() && same(i.base)
                     || m == self.mods && want.is_ascii_digit() && same(i.base)
             }
@@ -268,7 +268,7 @@ impl Latin for char {
     }
 }
 
-/// Los atajos en uso.
+/// The shortcuts in use.
 #[derive(Clone, Debug, Default)]
 pub struct Keymap(Vec<(Combo, Action)>);
 
@@ -285,7 +285,7 @@ impl Keymap {
                 None => out.extend(a.defaults().iter().filter_map(|s| Combo::parse(s)).map(|c| (c, a))),
             }
         }
-        // Lo elegido gana sobre lo de fábrica.
+        // What was chosen wins over the factory ones.
         out.sort_by_key(|(_, a)| !own.contains_key(a.id()));
         Keymap(out)
     }
@@ -294,12 +294,12 @@ impl Keymap {
         self.0.iter().find(|(c, _)| c.matches(i)).map(|(_, a)| *a)
     }
 
-    /// El atajo de una acción, para mostrarlo.
+    /// The shortcut of an action, to show it.
     pub fn of(&self, a: Action) -> Option<Combo> {
         self.0.iter().find(|(_, x)| *x == a).map(|(c, _)| *c)
     }
 
-    /// Quién usa ese atajo.
+    /// Who uses that shortcut.
     pub fn owner(&self, c: &Combo) -> Option<Action> {
         self.0.iter().find(|(x, _)| x == c).map(|(_, a)| *a)
     }
@@ -316,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn ida_y_vuelta_y_sin_choques() {
+    fn round_trip_without_clashes() {
         let mut seen: Vec<(Combo, Action)> = Vec::new();
         let mut ids = std::collections::HashSet::new();
         for &a in Action::ALL {
@@ -326,33 +326,33 @@ mod tests {
                 let c = Combo::parse(d).unwrap_or_else(|| panic!("{d}"));
                 assert_eq!(c.text(), *d);
                 if let Some((_, b)) = seen.iter().find(|(x, _)| *x == c) {
-                    panic!("{d}: {a:?} y {b:?}");
+                    panic!("{d}: {a:?} and {b:?}");
                 }
                 seen.push((c, a));
             }
         }
-        assert_eq!(Combo::parse("ctrl+nada"), None);
+        assert_eq!(Combo::parse("ctrl+nothing"), None);
         assert_eq!((Action::Tab1.tab(), Action::Tab8.tab(), Action::LastTab.tab()), (Some(0), Some(7), None));
     }
 
     #[test]
-    fn teclados_de_todas_partes() {
+    fn keyboards_from_everywhere() {
         let k = Keymap::new(&Config::default());
         let a = |i: &Input| k.find(i);
         assert_eq!(a(&press(Key::Char('t'), "ctrl+shift+", Some('T'), Some('t'))), Some(Action::NewTab));
-        // «+» con Mayús (EE. UU.) y solo (España); «1» con Mayús (Francia).
+        // “+” with Shift (US) and alone (Spain); “1” with Shift (France).
         assert_eq!(a(&press(Key::Char('='), "ctrl+shift+", Some('+'), Some('='))), Some(Action::Bigger));
         assert_eq!(a(&press(Key::Char('+'), "ctrl+", Some('*'), Some(']'))), Some(Action::Bigger));
         assert_eq!(a(&press(Key::Char('&'), "alt+", Some('1'), Some('1'))), Some(Action::Tab1));
-        // Ruso: la tecla de la «c».
+        // Russian: the “c” key.
         assert_eq!(a(&press(Key::Char('с'), "ctrl+shift+", Some('С'), Some('c'))), Some(Action::Copy));
-        // Dvorak: manda la letra, no el lugar.
+        // Dvorak: the letter rules, not the place.
         assert_eq!(a(&press(Key::Char('j'), "ctrl+shift+", Some('J'), Some('c'))), None);
         assert_eq!(a(&press(Key::Char('c'), "ctrl+", Some('C'), Some('c'))), None);
     }
 
     #[test]
-    fn los_propios_ganan() {
+    fn own_shortcuts_win() {
         let mut c = Config::default();
         c.keys.insert("find".into(), "ctrl+shift+t ctrl+g".into());
         c.keys.insert("copy".into(), String::new());

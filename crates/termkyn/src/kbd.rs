@@ -1,5 +1,5 @@
-//! El teclado: de los códigos de las teclas a letras, con teclas muertas y trabas. Igual en
-//! Wayland y en X11, y sin libxkbcommon.
+//! The keyboard: from key codes to letters, with dead keys and locks. The same on Wayland and
+//! on X11, and without libxkbcommon.
 
 use kbvm::lookup::LookupTable;
 use kbvm::xkb::compose::{ComposeTable, FeedResult, State};
@@ -8,7 +8,7 @@ use kbvm::xkb::{Context, Keymap};
 use kbvm::{Components, GroupIndex, Keycode, Keysym, ModifierMask, syms};
 use termkyn_vt::keys::{Input, Key, Kind, Mods};
 
-/// Los mapas del sistema traen avisos que no le sirven a nadie.
+/// The system keymaps come with warnings that are of no use to anyone.
 struct Quiet;
 
 impl DiagnosticHandler for Quiet {
@@ -19,12 +19,12 @@ impl DiagnosticHandler for Quiet {
     }
 }
 
-/// Una tecla, ya entendida.
+/// A key, already understood.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     pub key: Key,
     pub mods: Mods,
-    /// Lo que escribe.
+    /// What it types.
     pub text: String,
     pub shifted: Option<char>,
     pub base: Option<char>,
@@ -41,24 +41,24 @@ impl Stroke {
 pub struct Kbd {
     table: Option<LookupTable>,
     comps: Components,
-    /// La tabla de composición del sistema. Se lee recién con la primera tecla muerta.
+    /// The system's compose table. It is only read on the first dead key.
     compose: Option<Option<ComposeTable>>,
     state: Option<State>,
-    /// Sin esa tabla: la tecla muerta que espera.
+    /// Without that table: the dead key that is waiting.
     dead: Option<char>,
 }
 
-/// Qué hizo la composición con una tecla.
+/// What composition did with a key.
 enum Fed {
-    /// No tiene que ver.
+    /// Nothing to do with it.
     Plain,
-    /// Se la guardó.
+    /// It kept it.
     Waiting,
     Text(String),
 }
 
 impl Kbd {
-    /// El mapa de teclas, como lo manda Wayland.
+    /// The keymap, as Wayland sends it.
     pub fn keymap_text(&mut self, text: &[u8]) -> bool {
         let text = text.split(|b| *b == 0).next().unwrap_or(text);
         let map = Context::default().keymap_from_bytes(Quiet, None, text);
@@ -80,7 +80,7 @@ impl Kbd {
         self.comps.update_effective();
     }
 
-    /// Lo mismo, ya todo junto (X11 lo manda así con cada tecla).
+    /// The same, already all together (X11 sends it like this with each key).
     pub fn set_state(&mut self, mods: u32, group: u32) {
         self.comps.mods = ModifierMask(mods);
         self.comps.group = GroupIndex(group);
@@ -108,13 +108,13 @@ impl Kbd {
         self.table.as_ref().is_some_and(|t| t.repeats(Keycode::from_evdev(code)))
     }
 
-    /// La tecla `code` (de evdev). `None`: no significa nada, o espera la que sigue.
+    /// Key `code` (from evdev). `None`: it means nothing, or waits for the next one.
     pub fn stroke(&mut self, code: u32, kind: Kind) -> Option<Stroke> {
         let (sym, char) = self.look(code, self.comps.mods)?;
         let mods = self.mods();
         let plain = |c: Option<char>| c.filter(|c| !c.is_control());
         let mut text = plain(char).map(String::from).unwrap_or_default();
-        // Con Control o Super no escribe nada.
+        // With Control or Super it types nothing.
         if mods.ctrl || mods.logo {
             text.clear();
         }
@@ -124,7 +124,7 @@ impl Kbd {
                 k
             }
             None => {
-                // La tecla sola: sin Mayús ni nada.
+                // The key alone: without Shift or anything.
                 let (bare_sym, bare) = self.look(code, ModifierMask::NONE)?;
                 match plain(bare).or(dead_char(bare_sym)).or(plain(char)) {
                     Some(c) => Key::Char(c.to_lowercase().next().unwrap_or(c)),
@@ -158,7 +158,7 @@ impl Kbd {
         Some(Stroke { key, mods, text, shifted, base: us_key(code) })
     }
 
-    /// ¿Hay una tecla muerta esperando?
+    /// Is there a dead key waiting?
     pub fn composing(&self) -> bool {
         self.state.is_some() || self.dead.is_some()
     }
@@ -187,7 +187,7 @@ impl Kbd {
                     let s = string.map(String::from).or_else(|| keysym?.char().map(String::from));
                     return Fed::Text(s.unwrap_or_default());
                 }
-                // Esa combinación no existe: la letra, como si nada.
+                // That combination does not exist: the letter, as if nothing had happened.
                 Some(FeedResult::Aborted) => return if starts { Fed::Waiting } else { Fed::Plain },
             }
         }
@@ -215,15 +215,15 @@ fn first_char(t: &str) -> Key {
 fn compose_table() -> Option<ComposeTable> {
     let cx = Context::default();
     let mut b = cx.compose_table_builder();
-    // Sin idioma puesto, la tabla de siempre.
+    // With no language set, the usual table.
     if matches!(cx.locale(), "" | "C" | "POSIX" | "C.UTF-8" | "C.utf8") {
         b.locale("en_US.UTF-8");
     }
     b.build(Quiet)
 }
 
-/// Las teclas que no escriben.
-#[allow(non_upper_case_globals)] // Los nombres son los de X11.
+/// The keys that do not type.
+#[allow(non_upper_case_globals)] // The names are the X11 ones.
 fn special(sym: Keysym) -> Option<Key> {
     use syms::*;
     if (F1.0..=F35.0).contains(&sym.0) {
@@ -268,8 +268,8 @@ fn special(sym: Keysym) -> Option<Key> {
     })
 }
 
-/// Lo que escribe sola una tecla muerta.
-#[allow(non_upper_case_globals)] // Los nombres son los de X11.
+/// What a dead key types on its own.
+#[allow(non_upper_case_globals)] // The names are the X11 ones.
 fn dead_char(sym: Keysym) -> Option<char> {
     use syms::*;
     Some(match sym {
@@ -291,7 +291,7 @@ fn dead_char(sym: Keysym) -> Option<char> {
     })
 }
 
-/// La letra con ese acento.
+/// The letter with that accent.
 fn accent(dead: char, c: char) -> Option<char> {
     let row = match dead {
         '´' => "aáeéiíoóuúyýcćnńsśzźlĺrŕ'´",
@@ -320,7 +320,7 @@ fn accent(dead: char, c: char) -> Option<char> {
     None
 }
 
-/// La tecla que está en ese lugar en un teclado de EE. UU.
+/// The key in that place on a US keyboard.
 fn us_key(code: u32) -> Option<char> {
     let row = |first: u32, keys: &str| keys.chars().nth(code.checked_sub(first)? as usize);
     match code {
@@ -337,7 +337,7 @@ fn us_key(code: u32) -> Option<char> {
 mod tests {
     use super::*;
 
-    /// Un teclado chico, con lo justo: letras, acento muerto, AltGr y las trabas.
+    /// A small keyboard, with just enough: letters, a dead accent, AltGr and the locks.
     const MAP: &str = r#"xkb_keymap {
 xkb_keycodes "t" { minimum = 8; maximum = 255;
  <ESC> = 9; <AD01> = 24; <AD11> = 34; <AC01> = 38; <AC10> = 47; <RTRN> = 36; <LFSH> = 50; <AE01> = 10; <LALT> = 64; <RALT> = 108; <LCTL> = 37; <F5> = 71; };
@@ -371,13 +371,13 @@ xkb_symbols "t" {
     }
 
     #[test]
-    fn letras_y_modificadoras() {
+    fn letters_and_modifiers() {
         let mut k = kbd();
         let q = at(&mut k, 0, 16).unwrap();
         assert_eq!((q.key, q.text.as_str(), q.shifted, q.base), (Key::Char('q'), "q", Some('Q'), Some('q')));
         let q = at(&mut k, 1, 16).unwrap();
         assert_eq!((q.key, q.text.as_str(), q.mods.shift), (Key::Char('q'), "Q", true));
-        // AltGr escribe otra cosa y no cuenta como Alt.
+        // AltGr types something else and does not count as Alt.
         let q = at(&mut k, 0x80, 16).unwrap();
         assert_eq!((q.key, q.text.as_str(), q.mods.alt), (Key::Char('q'), "@", false));
         let q = at(&mut k, 4, 16).unwrap();
@@ -394,7 +394,7 @@ xkb_symbols "t" {
     }
 
     #[test]
-    fn teclas_muertas_sin_la_tabla_del_sistema() {
+    fn dead_keys_without_the_system_table() {
         let mut k = kbd();
         let mut go = |keys: &[(u32, u32)]| {
             keys.iter().filter_map(|(m, c)| at(&mut k, *m, *c)).map(|s| s.text).collect::<String>()
@@ -405,7 +405,7 @@ xkb_symbols "t" {
         assert_eq!(go(&[(0, 26), (0, 26)]), "´");
         assert_eq!(go(&[(0, 26), (0, 16)]), "´q");
         assert_eq!(go(&[(0, 16)]), "q");
-        // Mayús en el medio no corta la composición.
+        // Shift in the middle does not break the composition.
         assert_eq!(go(&[(0, 26), (0, 42), (1, 30)]), "Á");
     }
 }

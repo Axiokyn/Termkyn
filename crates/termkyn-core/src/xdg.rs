@@ -1,4 +1,4 @@
-//! Rutas XDG, archivos INI sencillos (kdeglobals, os-release, user-dirs) y escritura atómica.
+//! XDG paths, simple INI files (kdeglobals, os-release, user-dirs) and atomic writing.
 
 use crate::trf;
 use std::collections::HashMap;
@@ -35,8 +35,8 @@ pub fn runtime_dir() -> PathBuf {
     }
 }
 
-/// `$XDG_DATA_HOME` seguido de `$XDG_DATA_DIRS`, más las exportaciones de Flatpak y Snap si
-/// existen y no estaban.
+/// `$XDG_DATA_HOME` followed by `$XDG_DATA_DIRS`, plus the Flatpak and Snap exports if they
+/// exist and were not there.
 pub fn data_dirs() -> Vec<PathBuf> {
     let mut out = vec![data_home()];
     let dirs = std::env::var("XDG_DATA_DIRS")
@@ -66,11 +66,11 @@ fn push_unique(v: &mut Vec<PathBuf>, p: PathBuf) {
     }
 }
 
-/// Escribe a un temporal en la misma carpeta, sincroniza y renombra.
+/// Writes to a temporary file in the same folder, syncs and renames.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
-    // Si es un enlace (gestores de dotfiles), se escribe en su destino y el enlace queda. Si
-    // el destino no se puede escribir (home-manager lo apunta a /nix/store), se reemplaza el
-    // enlace: mejor eso que no poder guardar nunca.
+    // If it is a link (dotfile managers), its target is written and the link stays. If the target
+    // cannot be written (home-manager points it to /nix/store), the link is replaced: better that
+    // than never being able to save.
     if path.is_symlink()
         && let Ok(target) = std::fs::canonicalize(path)
         && write_replacing(&target, data).is_ok()
@@ -80,10 +80,10 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     write_replacing(path, data)
 }
 
-/// Escribe a un temporal en la misma carpeta, sincroniza y renombra encima de `path`.
+/// Writes to a temporary file in the same folder, syncs and renames over `path`.
 fn write_replacing(path: &Path, data: &[u8]) -> Result<(), String> {
-    let dir = path.parent().ok_or_else(|| trf!("ruta sin carpeta: {}", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| trf!("no se pudo crear {}: {}", dir.display(), e))?;
+    let dir = path.parent().ok_or_else(|| trf!("path without a folder: {}", path.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| trf!("could not create {}: {}", dir.display(), e))?;
     let tmp = dir.join(format!(
         ".{}.tmp{}",
         path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -97,12 +97,12 @@ fn write_replacing(path: &Path, data: &[u8]) -> Result<(), String> {
     })();
     if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
-        return Err(trf!("no se pudo guardar {}: {}", path.display(), e));
+        return Err(trf!("could not save {}: {}", path.display(), e));
     }
     Ok(())
 }
 
-/// INI muy simple: `[grupo]` y `clave=valor`. Las claves repetidas se quedan con la última.
+/// Very simple INI: `[group]` and `key=value`. For repeated keys the last one wins.
 pub fn parse_ini(text: &str) -> HashMap<String, HashMap<String, String>> {
     let mut out: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut group = String::new();
@@ -126,7 +126,7 @@ pub fn read_ini(path: &Path) -> HashMap<String, HashMap<String, String>> {
     std::fs::read_to_string(path).map(|t| parse_ini(&t)).unwrap_or_default()
 }
 
-/// Carpetas de usuario (Documentos, Descargas...) según `user-dirs.dirs`.
+/// User folders (Documents, Downloads...) according to `user-dirs.dirs`.
 pub fn user_dir(key: &str) -> Option<PathBuf> {
     let text = std::fs::read_to_string(config_home().join("user-dirs.dirs")).ok()?;
     for line in text.lines() {
@@ -149,39 +149,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ini_basico() {
+    fn basic_ini() {
         let m = parse_ini("# c\n[General]\nAccentColor=1,2,3\n\n[Icons]\nTheme = breeze-dark\n");
         assert_eq!(m["General"]["AccentColor"], "1,2,3");
         assert_eq!(m["Icons"]["Theme"], "breeze-dark");
     }
 
     #[test]
-    fn escritura_atomica() {
+    fn atomic_write() {
         let dir = std::env::temp_dir().join(format!("dokyn-xdg-{}", std::process::id()));
         let p = dir.join("a/b.txt");
-        write_atomic(&p, b"hola").unwrap();
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "hola");
-        // Un archivo que es un enlace (gestores de dotfiles): se escribe en el destino y el
-        // enlace queda.
+        write_atomic(&p, b"text").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "text");
+        // A file that is a link (dotfile managers): the target is written and the link stays.
         let real = dir.join("real.txt");
         let link = dir.join("link.txt");
-        write_atomic(&real, b"viejo").unwrap();
+        write_atomic(&real, b"old").unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        write_atomic(&link, b"nuevo").unwrap();
-        assert!(link.is_symlink(), "el enlace se reemplazó por un archivo");
-        assert_eq!(std::fs::read_to_string(&real).unwrap(), "nuevo");
-        // Un enlace a un lugar de solo lectura (home-manager lo apunta a /nix/store): no se
-        // puede escribir ahí, así que se reemplaza el enlace y se guarda igual.
+        write_atomic(&link, b"new").unwrap();
+        assert!(link.is_symlink(), "the link was replaced by a file");
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+        // A link to a read-only place (home-manager points it to /nix/store): it cannot be written
+        // there, so the link is replaced and it is saved anyway.
         use std::os::unix::fs::PermissionsExt;
-        let ro = dir.join("solo-lectura");
-        write_atomic(&ro.join("c.txt"), b"fijo").unwrap();
+        let ro = dir.join("read-only");
+        write_atomic(&ro.join("c.txt"), b"fixed").unwrap();
         let link2 = dir.join("link2.txt");
         std::os::unix::fs::symlink(ro.join("c.txt"), &link2).unwrap();
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let r = write_atomic(&link2, b"mio");
+        let r = write_atomic(&link2, b"mine");
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(r, Ok(()));
-        assert_eq!(std::fs::read_to_string(&link2).unwrap(), "mio");
+        assert_eq!(std::fs::read_to_string(&link2).unwrap(), "mine");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

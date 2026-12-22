@@ -1,6 +1,6 @@
 [package]
 name = "termkyn-core"
-description = "Dibujo, configuración y lógica de Termkyn (sin ventanas)"
+description = "Drawing, configuration and logic of Termkyn (no windows)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

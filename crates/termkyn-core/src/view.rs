@@ -1,7 +1,7 @@
-//! La pantalla de una terminal: dibuja las celdas y vuelve a pintar solo los renglones que
-//! cambiaron.
+//! A terminal's screen: draws the cells and repaints only the rows that changed.
 
 use crate::color::Rgba;
+use crate::config::CursorStyle;
 use crate::fontdb::Style;
 use crate::i18n;
 use crate::termfont::{Drawn, Glyph, Ink, TermFont, joins};
@@ -10,10 +10,10 @@ use std::rc::Rc;
 use termkyn_vt::grid::Row;
 use termkyn_vt::image::Placement;
 use termkyn_vt::select::{Match, Selection};
-use termkyn_vt::term::{Core, CursorShape};
+use termkyn_vt::term::Core;
 use termkyn_vt::{Attr, Cell, Color, Underline};
 
-/// Un rectángulo en píxeles: desde, hasta (sin incluir).
+/// A rectangle in pixels: from, to (not included).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Area {
     pub x0: i32,
@@ -50,7 +50,7 @@ impl Area {
     }
 }
 
-/// Un dibujo de píxeles RGBA con la opacidad ya aplicada.
+/// A drawing of RGBA pixels with the opacity already applied.
 pub struct Canvas<'a> {
     pub data: &'a mut [u8],
     pub w: i32,
@@ -67,7 +67,7 @@ impl Canvas<'_> {
         self.data.get_mut(a..a + ((x1 - x0) * 4) as usize).unwrap_or_default()
     }
 
-    /// El fondo de la ventana: un color por fila de píxeles.
+    /// The window background: one color per row of pixels.
     fn backdrop(&mut self, r: Area, rows: &[[u8; 4]]) {
         let r = r.meet(&self.area());
         for y in r.y0..r.y1 {
@@ -83,6 +83,24 @@ impl Canvas<'_> {
         for y in r.y0..r.y1 {
             if r.x0 < r.x1 {
                 self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0.fill([c[0], c[1], c[2], 255]);
+            }
+        }
+    }
+
+    /// A rectangle with round corners, smoothed at the edges.
+    fn rounded(&mut self, r: Area, radius: f32, c: Rgba, clip: &Area) {
+        let k = radius.ceil() as i32;
+        for y in r.y0..r.y1 {
+            let dy = radius - ((y - r.y0).min(r.y1 - 1 - y) as f32 + 0.5);
+            if dy <= 0.0 {
+                self.blend(Area::new(r.x0, y, r.x1, y + 1).meet(clip), c);
+                continue;
+            }
+            self.blend(Area::new(r.x0 + k, y, r.x1 - k, y + 1).meet(clip), c);
+            for x in (r.x0..r.x0 + k).chain(r.x1 - k..r.x1) {
+                let dx = (radius - ((x - r.x0).min(r.x1 - 1 - x) as f32 + 0.5)).max(0.0);
+                let cover = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+                self.blend(Area::new(x, y, x + 1, y + 1).meet(clip), c.with_alpha(c.a * cover));
             }
         }
     }
@@ -141,7 +159,26 @@ impl Canvas<'_> {
         }
     }
 
-    /// Una imagen, estirada a `to`.
+    /// A drawing at its own size, with the opacity already applied.
+    fn stamp(&mut self, pm: &tiny_skia::Pixmap, (x, y): (i32, i32), show: f32, clip: &Area) {
+        let (w, h) = (pm.width() as i32, pm.height() as i32);
+        let r = Area::new(x, y, x + w, y + h).meet(clip).meet(&self.area());
+        let a = (show.clamp(0.0, 1.0) * 255.0).round() as u32;
+        if r.empty() || a == 0 {
+            return;
+        }
+        for py in r.y0..r.y1 {
+            let from = (((py - y) * w + r.x0 - x) * 4) as usize;
+            let row = &pm.data()[from..from + ((r.x1 - r.x0) * 4) as usize];
+            for (p, s) in self.span(r.x0, r.x1, py).as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks::<4>().0) {
+                let s = s.map(|v| div255(u32::from(v) * a));
+                for k in 0..4 {
+                    p[k] = (s[k] + div255(u32::from(p[k]) * (255 - s[3]))).min(255) as u8;
+                }
+            }
+        }
+    }
+
     fn picture(&mut self, p: &Placement, to: Area, clip: &Area) {
         let r = to.meet(clip).meet(&self.area());
         if r.empty() || p.image.w == 0 || p.image.h == 0 {
@@ -149,8 +186,31 @@ impl Canvas<'_> {
         }
         let (sx, sy, sw, sh) = p.src;
         let (tw, th) = ((to.x1 - to.x0) as u64, (to.y1 - to.y0) as u64);
+        // At its own size there is nothing to average: it is copied row by row.
+        if (u64::from(sw), u64::from(sh)) == (tw, th) {
+            let left = sx as usize + (r.x0 - to.x0) as usize;
+            let n = ((r.x1 - r.x0) as usize).min((p.image.w as usize).saturating_sub(left));
+            for y in r.y0..r.y1 {
+                let from = ((sy as usize + (y - to.y0) as usize) * p.image.w as usize + left) * 4;
+                let Some(row) = p.image.rgba.get(from..from + n * 4) else { return };
+                let out = self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0;
+                for (o, s) in out.iter_mut().zip(row.as_chunks::<4>().0) {
+                    match u32::from(s[3]) {
+                        0 => {}
+                        255 => *o = *s,
+                        a => {
+                            for c in 0..3 {
+                                o[c] = (div255(u32::from(s[c]) * a) + div255(u32::from(o[c]) * (255 - a))) as u8;
+                            }
+                            o[3] = (a + div255(u32::from(o[3]) * (255 - a))) as u8;
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let at = |v: i32, o: i32, n: u32, t: u64| (((v - o) as u64 * 2 + 1) * u64::from(n) / (2 * t)) as u32;
-        // Al achicar, el promedio de los puntos que caen adentro.
+        // When shrinking, the average of the points that fall inside.
         let (kx, ky) = ((u64::from(sw) / tw).clamp(1, 8) as u32, (u64::from(sh) / th).clamp(1, 8) as u32);
         for y in r.y0..r.y1 {
             let iy = sy + at(y, to.y0, sh, th);
@@ -189,7 +249,7 @@ impl Canvas<'_> {
     }
 }
 
-/// Un renglón suelto con la letra de la terminal (para las muestras de los ajustes).
+/// A single row in the terminal font (for the previews in the settings).
 pub fn plain_text(pm: &mut tiny_skia::Pixmap, font: &mut TermFont, text: &str, (x, y): (i32, i32), c: Rgba) {
     let (w, h) = (pm.width() as i32, pm.height() as i32);
     let mut canvas = Canvas { data: pm.data_mut(), w, h };
@@ -209,7 +269,7 @@ fn div255(v: u32) -> u32 {
     (v + 128 + ((v + 128) >> 8)) >> 8
 }
 
-/// Los colores propios de la app y cómo se ven los del texto.
+/// The app's own colors and how those of the text look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tones {
     pub selection: Rgba,
@@ -220,40 +280,99 @@ pub struct Tones {
     pub busy: Rgba,
     pub readable: bool,
     pub bold_bright: bool,
-    /// 1 si el panel tiene el foco; menos, apagado.
+    /// 1 if the pane has the focus; less, dimmed.
     pub strength: f32,
-    /// Marca de cada comando al costado, y cuánto tardó a la derecha.
+    /// Mark of each command on the side, and how long it took on the right.
     pub marks: bool,
 }
 
-/// Qué mostrar además del texto.
+/// What is animated inside a row: how far along a job is.
+pub struct Shine {
+    pub line: usize,
+    /// In which columns.
+    pub from: usize,
+    pub to: usize,
+    pub fill: Fill,
+    /// Changes with each frame.
+    pub key: u64,
+}
+
+/// How. `show`: how much is seen, from 0 (the usual text) to 1.
+pub enum Fill {
+    /// A drawing instead of the letters, `dy` pixels lower than the row.
+    Art { pm: tiny_skia::Pixmap, dy: i32, show: f32 },
+    /// The letters take the color `tint` up to `front` (in columns; `None`: only around the light),
+    /// and a light at `light` runs over them.
+    Ink { front: Option<f32>, light: f32, t: f32, tint: Rgba, glow: Rgba, show: f32 },
+}
+
+impl Shine {
+    /// The color of the letter in column `x`.
+    fn shade(&self, x: usize, c: [u8; 3]) -> [u8; 3] {
+        let Fill::Ink { front, light, tint, glow, show, .. } = &self.fill else { return c };
+        if !(self.from..self.to).contains(&x) {
+            return c;
+        }
+        let x = (x - self.from) as f32;
+        let bell = |w: f32| (-((x - light) / w).powi(2)).exp();
+        let rgb = |c: &Rgba| {
+            let [r, g, b, _] = c.with_alpha(1.0).premul8();
+            [r, g, b]
+        };
+        let (full, spark) = match front {
+            Some(f) => {
+                let in_it = (f - x).clamp(0.0, 1.0);
+                (in_it, bell(2.6) * 0.7 * in_it)
+            }
+            None => (bell(7.0), bell(2.6) * 0.5),
+        };
+        mix(mix(c, rgb(tint), full * show), rgb(glow), spark * show)
+    }
+}
+
+/// How the text cursor looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Caret {
+    pub style: CursorStyle,
+    /// Thickness of its lines, in pixels.
+    pub width: i32,
+    /// Whether what is typed goes there.
+    pub focus: bool,
+}
+
+/// What to show besides the text.
 #[derive(Default)]
 pub struct Extras<'a> {
     pub selection: Option<&'a Selection>,
     pub found: &'a [Match],
     pub found_now: Option<usize>,
-    /// Lo que se subraya bajo el puntero: desde, hasta.
+    /// What is underlined under the pointer: from, to.
     pub hover: Option<Match>,
-    /// El cursor: forma y si la ventana tiene el foco. `None`: no se ve.
-    pub cursor: Option<(CursorShape, bool)>,
-    /// Lo que se está componiendo con el teclado (idiomas con método de entrada).
+    /// `None`: hidden.
+    pub cursor: Option<Caret>,
+    /// What is being composed with the keyboard (languages with an input method).
     pub preedit: &'a str,
-    /// Cuánto baja el contenido, en píxeles (desplazamiento suave).
+    /// How far down the content is shifted, in pixels (smooth scrolling).
     pub shift: i32,
-    /// Dónde se ve el cursor si está viajando, en píxeles desde la primera celda.
+    /// Where the cursor is seen if it is traveling, in pixels from the first cell.
     pub cursor_at: Option<(f32, f32)>,
+    pub live: &'a [Shine],
+    /// What covers a password, in the cursor's row.
+    pub mask: Option<&'a Shine>,
+    /// How what is being typed could continue, after the cursor, and how much of it is seen.
+    pub ghost: Option<(&'a str, f32)>,
 }
 
 pub struct View {
-    /// Dónde va la primera celda.
+    /// Where the first cell goes.
     pub x: i32,
     pub y: i32,
-    /// Hasta dónde se puede pintar.
+    /// How far painting is allowed.
     pub clip: Area,
     keys: Vec<u64>,
     contrast: HashMap<([u8; 3], [u8; 3]), [u8; 3]>,
-    /// Cómo quedó dibujado el cursor.
-    cursor: Option<(Area, CursorShape, bool)>,
+    /// How the cursor was drawn.
+    cursor: Option<(Area, Caret)>,
     tones: Option<Tones>,
     epoch: u64,
 }
@@ -273,7 +392,7 @@ impl Default for View {
     }
 }
 
-/// Una mezcla rápida (FNV de 64 bits por palabra).
+/// A fast mix (64-bit FNV per word).
 struct Hash(u64);
 
 impl Hash {
@@ -289,13 +408,18 @@ struct Shown<'a> {
 }
 
 impl View {
-    /// Lo que está pintado ya no sirve.
+    /// What is painted is no longer valid.
     pub fn forget(&mut self) {
         self.keys.clear();
         self.cursor = None;
     }
 
-    /// Algo se pintó encima de `r`: esos renglones se vuelven a dibujar.
+    /// Is it fully drawn? (No, if something was painted over it.)
+    pub fn intact(&self) -> bool {
+        !self.keys.is_empty() && self.keys.iter().all(|k| *k != 0)
+    }
+
+    /// Something was painted over `r`: those rows are drawn again.
     pub fn spoiled(&mut self, r: &Area, cell_h: usize, shift: i32) {
         for (i, k) in self.keys.iter_mut().enumerate() {
             let y = self.y + shift + (i as i32 - 1) * cell_h as i32;
@@ -305,7 +429,7 @@ impl View {
         }
     }
 
-    /// Dibuja lo que cambió y anota dónde.
+    /// Draws what changed and notes where.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -333,20 +457,13 @@ impl View {
         let (cx, cy) = core.cursor();
         let cursor_row = live.then_some(cy);
 
-        // El cursor, donde se ve ahora.
+        // The cursor, where it is seen now.
         let wide = core.grid.line(top + cy).is_some_and(|r| r.at(cx).attr.has(Attr::WIDE));
         let cells = if wide { 2 } else { 1 };
-        let cur = ex.cursor.filter(|_| live || ex.cursor_at.is_some()).map(|(shape, focus)| {
+        let cur = ex.cursor.filter(|_| live || ex.cursor_at.is_some()).map(|caret| {
             let (px, py) = ex.cursor_at.unwrap_or(((cx as i32 * cw) as f32, (cy as i32 * ch) as f32));
             let (px, py) = (self.x + px.round() as i32, self.y + ex.shift + py.round() as i32);
-            let t = (m.line.round() as i32).max(1) + 1;
-            let r = match shape {
-                _ if !focus => Area::new(px, py, px + cw * cells, py + ch),
-                CursorShape::Block => Area::new(px, py, px + cw * cells, py + ch),
-                CursorShape::Bar => Area::new(px, py, px + t, py + ch),
-                CursorShape::Underline => Area::new(px, py + ch - t, px + cw * cells, py + ch),
-            };
-            (r, shape, focus)
+            (Area::new(px, py, px + cw * cells, py + ch), caret)
         });
         let cur_area = cur.map_or(Area::default(), |(r, ..)| r);
         let old = std::mem::replace(&mut self.cursor, cur);
@@ -354,13 +471,13 @@ impl View {
         let old_cursor = old.map_or(Area::default(), |(r, ..)| r);
 
         let pictures = self.pictures(core, top, rows, cw, ch, ex.shift);
-        let mut hit = false;
+        let mut under_cursor = Vec::new();
         for i in 0..rows + 2 {
-            // Un renglón de más arriba y otro abajo, para cuando el contenido está a medio camino.
+            // One extra row above and another below, for when the content is halfway.
             let y = self.y + ex.shift + (i as i32 - 1) * ch;
             let band = Area::new(self.clip.x0, y, self.clip.x1, y + ch).meet(&self.clip);
             if band.empty() {
-                self.keys[i] = 0;
+                self.keys[i] = 1;
                 continue;
             }
             let abs = (top + i).checked_sub(1).filter(|_| ex.shift != 0 || (1..=rows).contains(&i));
@@ -369,24 +486,36 @@ impl View {
             h.add(row.map_or(0, |r| r.seq)).add(font.generation).add(self.epoch).add(y as u64);
             h.add(core.modes.reverse_screen.into());
             let a = abs.unwrap_or(usize::MAX);
+            // What is selected and what was found look just as they are: nothing is animated there.
+            let mut plain = false;
             if let Some((x0, x1)) = ex.selection.and_then(|s| s.columns(a, core.cols())) {
                 h.add(1 << 40 | (x0 as u64) << 20 | x1 as u64);
+                plain = true;
             }
             for (k, f) in spans(ex.found, a, core.cols()) {
                 h.add(2 << 40 | (f.0 as u64) << 20 | f.1 as u64).add((ex.found_now == Some(k)).into());
+                plain = true;
             }
             if let Some(f) = ex.hover.and_then(|f| span(&f, a, core.cols())) {
                 h.add(3 << 40 | (f.0 as u64) << 20 | f.1 as u64);
+            }
+            let live = ex.live.iter().chain(ex.mask).rfind(|s| s.line == a && !plain);
+            if let Some(s) = live {
+                h.add(5 << 40).add(s.key);
             }
             for p in pictures.iter().filter(|p| p.to.touches(&band)) {
                 h.add(p.p.key).add((p.to.y0 - y) as u64).add(Rc::as_ptr(&p.p.image) as usize as u64);
             }
             let here = cursor_row.filter(|r| *r + 1 == i);
             if here.is_some() {
-                // Las uniones de signos se abren donde está el cursor.
+                // Ligatures of symbols open up where the cursor is.
                 h.add(4 << 40 | cx as u64);
                 for b in ex.preedit.bytes() {
                     h.add(b.into());
+                }
+                if let Some((text, show)) = ex.ghost {
+                    h.add(6 << 40).add(show.to_bits().into());
+                    text.bytes().for_each(|b| _ = h.add(b.into()));
                 }
             }
             let mark = row.filter(|_| tones.marks).and_then(|r| self.mark(core, r, tones));
@@ -403,7 +532,9 @@ impl View {
                 continue;
             }
             self.keys[i] = key;
-            hit |= band.touches(&cur_area);
+            if band.touches(&cur_area) {
+                under_cursor.push(band);
+            }
             c.backdrop(band, backdrop);
             if let Some((color, half)) = mark {
                 let bar = (2.0 * m.line).round().max(2.0) as i32;
@@ -412,19 +543,21 @@ impl View {
                 c.blend(Area::new(x, y + pad, x + bar, y + ch - if half { ch / 8 } else { 0 }).meet(&band), color);
             }
             if let Some(row) = row {
-                let line = Line { row, abs: a, y, band, cursor: here.map(|_| cx), note };
+                let line = Line { row, abs: a, y, band, cursor: here.map(|_| cx), note, live };
                 self.line(c, core, font, tones, ex, &line, &pictures);
             }
             damage.push(band);
         }
-        if let Some((r, shape, focus)) = cur
-            && (hit || moved)
-        {
-            self.paint_cursor(c, core, font, tones, r, shape, focus, ex);
+        // Only where the old content was erased: halfway between two rows, the other one already has
+        // it.
+        if let Some((r, caret)) = cur {
+            for band in under_cursor {
+                self.paint_cursor(c, core, font, tones, (r, band), caret, ex);
+            }
         }
     }
 
-    /// Las imágenes a la vista, con su lugar en la ventana.
+    /// The images in view, with their place in the window.
     fn pictures<'a>(&self, core: &'a Core, top: usize, rows: usize, cw: i32, ch: i32, shift: i32) -> Vec<Shown<'a>> {
         let mut out = Vec::new();
         let first = top.saturating_sub(400).max(core.grid.span().0);
@@ -433,7 +566,9 @@ impl View {
             for p in list {
                 let y = self.y + shift + (l as i32 - top as i32) * ch + i32::from(p.dy);
                 let x = self.x + i32::from(p.col) * cw + i32::from(p.dx);
-                let to = Area::new(x, y, x + p.px.0 as i32, y + p.px.1 as i32);
+                // Zero means “whatever the cells measure”.
+                let side = |px: u32, cells: u16, cell: i32| if px == 0 { i32::from(cells) * cell } else { px as i32 };
+                let to = Area::new(x, y, x + side(p.px.0, p.cols, cw), y + side(p.px.1, p.rows, ch));
                 if to.touches(&self.clip) {
                     out.push(Shown { p, to });
                 }
@@ -443,7 +578,7 @@ impl View {
         out
     }
 
-    /// La marca del costado: cómo terminó el comando que se escribió en esa línea.
+    /// The mark on the side: how the command typed on that line ended.
     fn mark(&self, core: &Core, r: &Row, t: &Tones) -> Option<(Rgba, bool)> {
         let id = (r.prompt != 0).then_some(r.prompt)?;
         let c = core.command(id)?;
@@ -455,7 +590,7 @@ impl View {
         Some((color.fade(t.strength), true))
     }
 
-    /// Cuánto tardó el comando de esa línea (si tardó) y con qué error terminó.
+    /// How long the command on that line took (if it took any time) and what error it ended with.
     fn note(&self, core: &Core, r: &Row) -> Option<(String, bool)> {
         let c = core.command((r.prompt != 0).then_some(r.prompt)?)?;
         let bad = c.exit.filter(|e| *e != 0);
@@ -470,7 +605,7 @@ impl View {
         Some((text, bad.is_some()))
     }
 
-    /// Los dos colores de una celda. El fondo, solo si no es el de la ventana.
+    /// The two colors of a cell. The background, only if it is not the window's.
     fn colors(&mut self, core: &Core, cell: &Cell, t: &Tones) -> ([u8; 3], Option<[u8; 3]>) {
         let mut fg = cell.fg;
         if t.bold_bright
@@ -490,7 +625,9 @@ impl View {
         } else if cell.attr.has(Attr::DIM) {
             f = mix(f, back, 0.42);
         }
-        if t.readable && !cell.attr.has(Attr::HIDDEN) {
+        // The tips between two ribbons take the color of the one next to them: they are not letters.
+        let tip = matches!(cell.raw(), 0xe0b0..=0xe0d4);
+        if t.readable && !tip && !cell.attr.has(Attr::HIDDEN) {
             f = *self.contrast.entry((f, back)).or_insert_with(|| {
                 let to = |c: [u8; 3]| Rgba::rgb8(c[0], c[1], c[2]);
                 let [r, g, b, _] = crate::theme::readable(to(f), to(back), 4.5).premul8();
@@ -518,20 +655,26 @@ impl View {
         let (x0, y) = (self.x, l.y);
         let alpha = (t.strength * 255.0).round() as u32;
         let at = |x: usize| x0 + x as i32 * cw;
-        // Los fondos, de a tramos del mismo color. El de la última columna llega hasta el borde: un
-        // programa de pantalla completa se ve entero.
+        // The backgrounds, in stretches of the same color. The last column's reaches the edge: a full
+        // screen program looks complete.
         let mut x = 0;
         let mut colors: Vec<([u8; 3], Option<[u8; 3]>)> = Vec::with_capacity(used);
         for i in 0..used {
             colors.push(self.colors(core, &l.row.at(i), t));
         }
+        // What the drawing of a progress covers, and how much of what is below still shows.
+        let art = l.live.and_then(|s| match &s.fill {
+            Fill::Art { pm, dy, show } => Some((s.from..s.to, pm, *dy, *show)),
+            Fill::Ink { .. } => None,
+        });
+        let under = |x: usize| art.as_ref().filter(|a| a.0.contains(&x)).map_or(1.0, |a| 1.0 - a.3);
         while x < used {
             let bg = colors[x].1;
             let from = x;
-            while x < used && colors[x].1 == bg {
+            while x < used && colors[x].1 == bg && under(x) == under(from) {
                 x += 1;
             }
-            if let Some(bg) = bg {
+            if let Some(bg) = bg.filter(|_| under(from) > 0.0) {
                 let r = Area::new(at(from), y, at(x), y + ch).meet(&l.band);
                 if t.strength < 1.0 {
                     c.blend(r, Rgba::rgb8(bg[0], bg[1], bg[2]).with_alpha(t.strength));
@@ -551,6 +694,24 @@ impl View {
             c.blend(Area::new(at(a), y, at(b), y + ch).meet(&l.band), color);
         }
 
+        if let Some(s) = l.live
+            && let Fill::Ink { front: Some(front), t: time, tint, show, .. } = &s.fill
+        {
+            // How far it goes, over the spaces too. The edge ripples.
+            let (a, b) = (at(s.from) as f32, at(s.to) as f32);
+            let edge = a + front * cw as f32;
+            let (soft, line) = (tint.with_alpha(0.14 * show * t.strength), tint.with_alpha(0.55 * show * t.strength));
+            for py in 0..ch {
+                let wave = (py as f32 * 5.0 / ch as f32 + time * 5.0).sin() * m.line * 1.2;
+                let e = (edge + wave).clamp(a, b) as i32;
+                c.blend(Area::new(a as i32, y + py, e, y + py + 1).meet(&l.band), soft);
+                if *front > 0.05 && *front < (s.to - s.from) as f32 - 0.05 {
+                    c.blend(Area::new(e, y + py, e + (m.line.round() as i32).max(1), y + py + 1).meet(&l.band), line);
+                }
+            }
+        }
+        let shade = |x: usize, fg: [u8; 3]| l.live.map_or(fg, |s| s.shade(x, fg));
+
         let hover = ex.hover.and_then(|f| span(&f, l.abs, cols));
         let mut x = 0;
         let mut run = String::new();
@@ -566,8 +727,10 @@ impl View {
                 continue;
             }
             let draw = |c: &mut Canvas, d: &Drawn, x: usize| {
-                for g in d.iter() {
-                    c.glyph(g, at(x), y, fg, alpha, &l.band);
+                let alpha = (alpha as f32 * under(x)) as u32;
+                if alpha > 0 {
+                    let fg = shade(x, fg);
+                    d.iter().for_each(|g| c.glyph(g, at(x), y, fg, alpha, &l.band));
                 }
             };
             if cell.is_cluster() {
@@ -575,10 +738,10 @@ impl View {
                 draw(c, &d, x);
             } else if let Some(ch) = cell.char() {
                 if joins(ch) {
-                    // Un tramo de signos del mismo estilo puede ir unido.
+                    // A run of symbols of the same style can be joined.
                     run.clear();
                     let mut e = x;
-                    while e < used && e - x < 16 && Some(e) != l.cursor {
+                    while e < used && e - x < 16 && Some(e) != l.cursor && under(e) == under(x) {
                         let k = l.row.at(e);
                         match k.char().filter(|c| joins(*c) && !k.is_cluster()) {
                             Some(c) if k.attr == a && colors[e].0 == fg && k.bg == cell.bg => run.push(c),
@@ -602,10 +765,14 @@ impl View {
                     draw(c, &font.char(ch, style, cells, room), x);
                 }
             }
-            for i in 0..n {
-                self.strokes(c, core, &l.row.at(x + i), colors[(x + i).min(used - 1)].0, m, at(x + i), y, t, &l.band);
+            for i in (0..n).filter(|i| under(x + i) == 1.0) {
+                let fg = shade(x + i, colors[(x + i).min(used - 1)].0);
+                self.strokes(c, core, &l.row.at(x + i), fg, m, at(x + i), y, t, &l.band);
             }
             x += n;
+        }
+        if let Some((span, pm, dy, show)) = &art {
+            c.stamp(pm, (at(span.start), y + dy), show * t.strength, &l.band);
         }
         if let Some((a, b)) = hover {
             let color = colors.get(a).map_or(core.theme.fg, |c| c.0);
@@ -628,12 +795,23 @@ impl View {
                 }
             }
         }
+        if let (Some(cx), Some((text, show))) = (l.cursor, ex.ghost) {
+            let alpha = (show * t.strength * 255.0) as u32;
+            let mut x = cx;
+            for k in text.chars() {
+                let n = termkyn_vt::term::width(k);
+                for d in font.char(k, Style::default(), n, false).iter() {
+                    c.glyph(d, at(x), y, core.theme.fg, alpha, &l.band);
+                }
+                x += n;
+            }
+        }
         if let Some(cx) = l.cursor.filter(|_| !ex.preedit.is_empty()) {
             self.preedit(c, core, font, ex.preedit, at(cx), l);
         }
     }
 
-    /// Lo que se está componiendo, encima del texto y subrayado.
+    /// What is being composed, over the text and underlined.
     fn preedit(&self, c: &mut Canvas, core: &Core, font: &mut TermFont, text: &str, x: i32, l: &Line) {
         let m = font.m;
         let widths: Vec<(char, usize)> =
@@ -651,7 +829,7 @@ impl View {
         }
     }
 
-    /// Subrayados, tachado y línea de arriba.
+    /// Underlines, strikethrough and overline.
     #[allow(clippy::too_many_arguments)]
     fn strokes(
         &self,
@@ -681,7 +859,7 @@ impl View {
         let uy = y + m.under;
         match u {
             Underline::None if link => {
-                // Un enlace puesto por el programa: puntos, hasta que se pasa por encima.
+                // A link set by the program: dots, until the pointer goes over it.
                 let step = (2 * t).max(2);
                 for k in (0..w).step_by(2 * step as usize) {
                     bar(k, (k + step).min(w), uy, ink(color).fade(0.55));
@@ -736,32 +914,77 @@ impl View {
         core: &Core,
         font: &mut TermFont,
         t: &Tones,
-        r: Area,
-        shape: CursorShape,
-        focus: bool,
+        (r, clip): (Area, Area),
+        caret: Caret,
         ex: &Extras,
     ) {
         let color = core.colors.cursor.unwrap_or(core.theme.cursor);
         let ink = Rgba::rgb8(color[0], color[1], color[2]).with_alpha(t.strength.max(0.75));
-        let line = (font.m.line.round() as i32).max(1);
-        let r2 = r.meet(&self.clip);
-        if !focus {
-            // Sin foco, solo el contorno.
-            for e in [
-                Area::new(r.x0, r.y0, r.x1, r.y0 + line),
-                Area::new(r.x0, r.y1 - line, r.x1, r.y1),
-                Area::new(r.x0, r.y0 + line, r.x0 + line, r.y1 - line),
-                Area::new(r.x1 - line, r.y0 + line, r.x1, r.y1 - line),
-            ] {
-                c.blend(e.meet(&self.clip), ink);
+        let (w, h) = (r.x1 - r.x0, r.y1 - r.y0);
+        let frame = |t: i32| {
+            [
+                Area::new(r.x0, r.y0, r.x1, r.y0 + t),
+                Area::new(r.x0, r.y1 - t, r.x1, r.y1),
+                Area::new(r.x0, r.y0 + t, r.x0 + t, r.y1 - t),
+                Area::new(r.x1 - t, r.y0 + t, r.x1, r.y1 - t),
+            ]
+        };
+        if !caret.focus {
+            // Without focus, just a thin frame; fainter if that is already how it looks with it.
+            let ink = if caret.style == CursorStyle::Outline { ink.with_alpha(ink.a * 0.5) } else { ink };
+            for e in frame((font.m.line.round() as i32).max(1)) {
+                c.blend(e.meet(&clip), ink);
             }
             return;
         }
-        c.blend(r2, ink);
-        if shape != CursorShape::Block || !ex.preedit.is_empty() {
+        // What it covers with color, where the letter below has to change to stay readable.
+        let (across, down) = (caret.width.clamp(1, w), caret.width.clamp(1, h));
+        let full = match caret.style {
+            CursorStyle::Block => r,
+            CursorStyle::Rounded => {
+                c.rounded(r, (w.min(h) as f32 * 0.35).max(2.0), ink, &clip);
+                r
+            }
+            CursorStyle::Half => Area { y0: r.y0 + h / 2, ..r },
+            CursorStyle::Bar => Area { x1: r.x0 + across, ..r },
+            CursorStyle::Underline => Area { y0: r.y1 - down, ..r },
+            CursorStyle::Outline => {
+                // At most, a hole of a third of the cell.
+                for e in frame(caret.width.clamp(1, (w / 3).max(1))) {
+                    c.blend(e.meet(&clip), ink);
+                }
+                return;
+            }
+            CursorStyle::Corners => {
+                let t = caret.width.clamp(1, (w / 3).max(1));
+                let (lx, ly) = ((w * 2 / 5).max(t), (h / 4).max(t));
+                for (x0, x1, side) in [(r.x0, r.x0 + lx, r.x0), (r.x1 - lx, r.x1, r.x1 - t)] {
+                    for e in [
+                        Area::new(x0, r.y0, x1, r.y0 + t),
+                        Area::new(side, r.y0 + t, side + t, r.y0 + ly),
+                        Area::new(side, r.y1 - ly, side + t, r.y1 - t),
+                        Area::new(x0, r.y1 - t, x1, r.y1),
+                    ] {
+                        c.blend(e.meet(&clip), ink);
+                    }
+                }
+                return;
+            }
+        };
+        let r2 = full.meet(&clip);
+        if caret.style != CursorStyle::Rounded {
+            c.blend(r2, ink);
+        }
+        // A thin line does not hide the letter.
+        let thin = match caret.style {
+            CursorStyle::Bar => across * 2 < w,
+            CursorStyle::Underline => down * 4 < h,
+            _ => false,
+        };
+        if thin || !ex.preedit.is_empty() {
             return;
         }
-        // La letra de abajo, con el color del fondo.
+        // The letter below, in the background color.
         let (cx, cy) = core.cursor();
         let Some(row) = core.grid.line(core.view_top() + cy) else { return };
         let cell = row.at(cx);
@@ -778,8 +1001,12 @@ impl View {
         };
         let style = Style { bold: cell.attr.has(Attr::BOLD), italic: cell.attr.has(Attr::ITALIC) };
         let cells = if cell.attr.has(Attr::WIDE) { 2 } else { 1 };
+        // The first letter of the suggestion shows too.
+        let ghost = ex.ghost.filter(|_| cell.is_blank()).and_then(|g| g.0.chars().next());
         let d = if cell.attr.has(Attr::HIDDEN) {
             return;
+        } else if let Some(k) = ghost {
+            font.char(k, style, termkyn_vt::term::width(k), false)
         } else if cell.is_cluster() {
             font.cluster(core.clusters.get(&cell), style, cells)
         } else {
@@ -802,9 +1029,10 @@ struct Line<'a> {
     band: Area,
     cursor: Option<usize>,
     note: Option<(String, bool)>,
+    live: Option<&'a Shine>,
 }
 
-/// Un tiempo, corto: «3,2 s», «1 min 5 s», «2 h 10 min».
+/// A duration, short: “3.2 s”, “1 min 5 s”, “2 h 10 min”.
 pub fn duration(d: std::time::Duration) -> String {
     let s = d.as_secs();
     if s < 60 {
@@ -814,7 +1042,7 @@ pub fn duration(d: std::time::Duration) -> String {
     if s < 3600 { format!("{} min {} s", s / 60, s % 60) } else { format!("{} h {} min", s / 3600, s / 60 % 60) }
 }
 
-/// Las columnas de `m` en la línea `l`.
+/// The columns of `m` on line `l`.
 fn span(m: &Match, l: usize, cols: usize) -> Option<(usize, usize)> {
     let ((l0, x0), (l1, x1)) = *m;
     if l < l0 || l > l1 {
@@ -824,7 +1052,7 @@ fn span(m: &Match, l: usize, cols: usize) -> Option<(usize, usize)> {
     (r.0 < r.1).then_some(r)
 }
 
-/// Lo encontrado que toca la línea `l` (la lista va en orden).
+/// The matches that touch line `l` (the list is in order).
 fn spans(list: &[Match], l: usize, cols: usize) -> impl Iterator<Item = (usize, (usize, usize))> {
     let from = list.partition_point(|m| m.1.0 < l);
     list[from..]
@@ -888,33 +1116,36 @@ pub mod tests {
         }
 
         pub fn save(&self, name: &str) {
-            let Ok(dir) = std::env::var("TERMKYN_CAPTURAS") else { return };
+            let Ok(dir) = std::env::var("TERMKYN_SHOTS") else { return };
             let mut p = tiny_skia::Pixmap::new(self.w as u32, self.h as u32).unwrap();
             p.data_mut().copy_from_slice(&self.px);
             p.save_png(format!("{dir}/{name}.png")).unwrap();
         }
     }
 
-    pub const SAMPLE: &str = "\x1b]133;A\x07\x1b[1;32mana@casa\x1b[0m \x1b[1;34m~/proyectos\x1b[0m \u{e0b0} \u{f07c} ls -la => != === -> <=\r\n\
-        \x1b[31mrojo \x1b[32mverde \x1b[33mamarillo \x1b[34mazul \x1b[35mmagenta \x1b[36mcian\x1b[0m normal \x1b[2mtenue\x1b[0m\r\n\
-        \x1b[1mnegrita \x1b[3mlas dos\x1b[0m \x1b[3mcursiva\x1b[0m \x1b[4msubrayado\x1b[0m \x1b[4:3m\x1b[58;5;1mondas\x1b[0m \x1b[9mtachado\x1b[0m \x1b[7minvertido\x1b[0m\r\n\
+    pub const SAMPLE: &str = "\x1b]133;A\x07\x1b[1;32mana@home\x1b[0m \x1b[1;34m~/projects\x1b[0m \u{e0b0} \u{f07c} ls -la => != === -> <=\r\n\
+        \x1b[31mred \x1b[32mgreen \x1b[33myellow \x1b[34mblue \x1b[35mmagenta \x1b[36mcyan\x1b[0m normal \x1b[2mfaint\x1b[0m\r\n\
+        \x1b[1mbold \x1b[3mboth\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munderlined\x1b[0m \x1b[4:3m\x1b[58;5;1mwavy\x1b[0m \x1b[9mstruck\x1b[0m \x1b[7minverted\x1b[0m\r\n\
         ┌──────┬──────┐ ╔══╦══╗ ╭──╮ ▁▂▃▄▅▆▇█ ░▒▓ ⣿⡇⠿\r\n\
-        │ caja │ otra │ ║  ║  ║ │  │ \x1b[44m fondo \x1b[48;2;200;80;40m color \x1b[0m\r\n\
-        └──────┴──────┘ ╚══╩══╝ ╰──╯ áéíóú ñ ¿? e\u{301} ¡!\r\n";
+        │ box  │ more │ ║  ║  ║ │  │ \x1b[44m fill \x1b[48;2;200;80;40m color \x1b[0m\r\n\
+        └──────┴──────┘ ╚══╩══╝ ╰──╯ àéîõü ñ ¿? e\u{301} ¡!\r\n";
 
-    /// Pintar de a pedazos da lo mismo que pintar todo de nuevo.
+    /// Painting in pieces gives the same as painting everything again.
     #[test]
-    fn lo_que_cambio_es_igual_a_todo() {
+    fn what_changed_equals_everything() {
         let mut b = Bench::new(64, 12, 12.0, 1.0);
-        let cur = |b: &Bench| Extras { cursor: Some((b.t.modes.shape.unwrap_or_default(), true)), ..Extras::default() };
+        let cur = |b: &Bench| Extras {
+            cursor: caret(CursorStyle::Block.asked(b.t.modes.shape), 2, true),
+            ..Extras::default()
+        };
         b.t.feed(SAMPLE.as_bytes());
         let ex = cur(&b);
         assert!(b.draw(&ex).len() >= 12);
-        b.save("muestra");
-        assert!(b.draw(&ex).is_empty(), "sin cambios no se pinta nada");
+        b.save("sample");
+        assert!(b.draw(&ex).is_empty(), "without changes nothing is painted");
         let mut rng = 7u32;
         let pieces = [
-            "hola ",
+            "some ",
             "\r\n",
             "\x1b[3;5Hx=>y",
             "\x1b[H\x1b[2K",
@@ -934,7 +1165,7 @@ pub mod tests {
             let n = if step % 3 == 0 { 2 } else { 0 };
             let cells = (b.font.m.w as f32, b.font.m.h as f32);
             let ex = Extras {
-                cursor: Some((CursorShape::Block, step % 5 != 0)),
+                cursor: caret(CursorStyle::ALL[step % CursorStyle::ALL.len()], 1 + step as i32 % 9, step % 5 != 0),
                 found: &found[..n],
                 found_now: (step % 2 == 0).then_some(0),
                 shift: if step % 7 == 0 { 5 } else { 0 },
@@ -945,26 +1176,151 @@ pub mod tests {
             let got = b.px.clone();
             b.view.forget();
             b.draw(&ex);
-            assert!(got == b.px, "paso {step}");
+            assert!(got == b.px, "step {step}");
+        }
+    }
+
+    /// At its own size it is copied directly: it has to give the same as the general path, also
+    /// when cut off by the edges and with transparency.
+    #[test]
+    fn direct_image_equals_the_general_one() {
+        let (w, h) = (23u32, 17u32);
+        let rgba: Vec<u8> = (0..w * h * 4).map(|i| (i.wrapping_mul(2_654_435_761) >> 23) as u8).collect();
+        let image = std::rc::Rc::new(termkyn_vt::image::Image { w, h, rgba });
+        let clip = Area::new(0, 0, 40, 30);
+        for (x, y, src) in [(5, 4, (0, 0, w, h)), (-7, -3, (0, 0, w, h)), (30, 20, (0, 0, w, h)), (2, 2, (4, 3, 11, 9))]
+        {
+            let (image, px) = (image.clone(), (src.2, src.3));
+            let p = Placement { image, id: 0, pid: 0, key: 1, col: 0, cols: 1, rows: 1, dx: 0, dy: 0, px, src, z: 0 };
+            let (sw, sh) = (src.2 as i32, src.3 as i32);
+            let mut a = vec![90u8; 40 * 30 * 4];
+            Canvas { data: &mut a, w: 40, h: 30 }.picture(&p, Area::new(x, y, x + sw, y + sh), &clip);
+            // Point by point, without the function.
+            let mut b = vec![90u8; 40 * 30 * 4];
+            for (j, i) in (0..sh).flat_map(|j| (0..sw).map(move |i| (j, i))) {
+                let (px, py) = (x + i, y + j);
+                if !(0..40).contains(&px) || !(0..30).contains(&py) {
+                    continue;
+                }
+                let s = &p.image.rgba[(((src.1 as i32 + j) * w as i32 + src.0 as i32 + i) * 4) as usize..][..4];
+                let o = &mut b[((py * 40 + px) * 4) as usize..][..4];
+                let a = u32::from(s[3]);
+                for c in 0..3 {
+                    o[c] = (div255(u32::from(s[c]) * a) + div255(u32::from(o[c]) * (255 - a))).min(255) as u8;
+                }
+                o[3] = (a + div255(u32::from(o[3]) * (255 - a))).min(255) as u8;
+            }
+            assert_eq!(a, b, "at {x}, {y}");
+        }
+    }
+
+    /// An image requested with a size in cells fills them completely.
+    #[test]
+    fn image_in_cells() {
+        let mut b = Bench::new(12, 6, 12.0, 1.0);
+        let red = termkyn_vt::image::to_base64(&[255, 0, 0].repeat(4 * 4));
+        b.t.feed(format!("\x1b_Ga=T,f=24,s=4,v=4,c=3,r=2,q=2;{red}\x1b\\").as_bytes());
+        b.draw(&Extras::default());
+        let (cw, ch) = (b.font.m.w, b.font.m.h);
+        let at = |x: usize, y: usize| b.px[((y + b.view.y as usize) * b.w as usize + x + b.view.x as usize) * 4];
+        assert_eq!((at(cw * 3 - 1, ch * 2 - 1), at(0, 0)), (255, 255));
+        assert_ne!(at(cw * 3 + 1, ch * 2 - 1), 255);
+        assert_ne!(at(0, ch * 2 + 1), 255);
+    }
+
+    fn caret(style: CursorStyle, width: i32, focus: bool) -> Option<Caret> {
+        Some(Caret { style, width, focus })
+    }
+
+    /// Each cursor paints what it should and never leaves its cell, whatever its thickness.
+    #[test]
+    fn cursor_styles_and_thickness() {
+        for scale in [1.0, 1.5, 2.0] {
+            let mut b = Bench::new(12, 3, 12.0, scale);
+            b.t.feed(b"\x1b[2;4H\x1b[2;3H");
+            b.draw(&Extras::default());
+            let clean = b.px.clone();
+            let (cw, ch) = (b.font.m.w as i32, b.font.m.h as i32);
+            let (x0, y0) = (b.view.x + 2 * cw, b.view.y + ch);
+            // How many pixels change, and the box around them, from the corner of the cell.
+            let mut paint = |style, width, focus| {
+                b.view.forget();
+                b.draw(&Extras { cursor: caret(style, width, focus), ..Extras::default() });
+                let mut r = Area::default();
+                let mut n = 0;
+                for (i, (p, q)) in b.px.chunks_exact(4).zip(clean.chunks_exact(4)).enumerate() {
+                    if p != q {
+                        let (x, y) = (i as i32 % b.w - x0, i as i32 / b.w - y0);
+                        r = r.join(&Area::new(x, y, x + 1, y + 1));
+                        n += 1;
+                    }
+                }
+                (n, r)
+            };
+            let cell = Area::new(0, 0, cw, ch);
+            assert_eq!(paint(CursorStyle::Block, 2, true), (cw * ch, cell));
+            assert_eq!(paint(CursorStyle::Half, 2, true), (cw * (ch - ch / 2), Area { y0: ch / 2, ..cell }));
+            let (n, r) = paint(CursorStyle::Rounded, 2, true);
+            assert!(r == cell && n < cw * ch && n > cw * ch * 8 / 10, "{n} {r:?}");
+            for t in [1, 2, 3, 5, 8, 16, 99] {
+                let (bar, line) = (t.min(cw), t.min(ch));
+                assert_eq!(paint(CursorStyle::Bar, t, true), (bar * ch, Area { x1: bar, ..cell }));
+                assert_eq!(paint(CursorStyle::Underline, t, true), (cw * line, Area { y0: ch - line, ..cell }));
+                // The ones with a hole keep it.
+                let k = t.min(cw / 3);
+                assert_eq!(paint(CursorStyle::Outline, t, true), (cw * ch - (cw - 2 * k) * (ch - 2 * k), cell));
+                let (n, r) = paint(CursorStyle::Corners, t, true);
+                assert!(r == cell && n < paint(CursorStyle::Outline, t, true).0, "{t}: {n} {r:?}");
+            }
+            // Without focus all are the same thin frame.
+            for &s in CursorStyle::ALL {
+                assert_eq!(paint(s, 8, false), paint(CursorStyle::Block, 1, false), "{s:?}");
+            }
+        }
+    }
+
+    /// With the cursor traveling between two rows, a change in one does not draw it twice in the
+    /// other.
+    #[test]
+    fn cursor_between_two_rows() {
+        for focus in [true, false] {
+            let mut b = Bench::new(20, 6, 12.0, 1.0);
+            let at = Some((3.0 * b.font.m.w as f32, 1.5 * b.font.m.h as f32));
+            let ex = Extras { cursor: caret(CursorStyle::Block, 2, focus), cursor_at: at, ..Extras::default() };
+            b.t.feed(b"red\r\ntan\r\nblue\r\nyellow\r\n");
+            // Translucent: drawn twice, it shows.
+            let half = Tones { strength: 0.5, ..TONES };
+            let draw = |b: &mut Bench| {
+                let mut c = Canvas { data: &mut b.px, w: b.w, h: b.h };
+                let back = vec![[0x1a, 0x1b, 0x21, 255]; b.h as usize];
+                b.view.draw(&mut c, &b.t, &mut b.font, &back, &half, &ex, &mut Vec::new());
+            };
+            draw(&mut b);
+            b.t.feed(b"\x1b7\x1b[2;1Hmore\x1b8");
+            draw(&mut b);
+            let got = b.px.clone();
+            b.view.forget();
+            draw(&mut b);
+            assert!(got == b.px, "focus: {focus}");
         }
     }
 
     #[test]
-    fn cursor_y_renglones() {
+    fn cursor_and_rows() {
         let mut b = Bench::new(20, 6, 12.0, 1.0);
-        b.t.feed(b"hola");
-        let ex = Extras { cursor: Some((CursorShape::Block, true)), ..Extras::default() };
+        b.t.feed(b"some");
+        let ex = Extras { cursor: caret(CursorStyle::Block, 2, true), ..Extras::default() };
         b.draw(&ex);
         b.t.feed(b"x");
-        assert_eq!(b.draw(&ex).len(), 1, "escribir una letra pinta un renglón");
+        assert_eq!(b.draw(&ex).len(), 1, "typing a letter paints one row");
         b.t.feed(b"\r\n");
         assert!(b.draw(&ex).len() <= 2);
-        // Con escalas raras tampoco queda nada afuera.
+        // With odd scales nothing is left outside either.
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let mut b = Bench::new(64, 8, 11.0, scale);
             b.t.feed(SAMPLE.as_bytes());
-            b.draw(&Extras { cursor: Some((CursorShape::Bar, true)), ..Extras::default() });
-            b.save(&format!("muestra-{scale}"));
+            b.draw(&Extras { cursor: caret(CursorStyle::Bar, 2, true), ..Extras::default() });
+            b.save(&format!("sample-{scale}"));
         }
     }
 }

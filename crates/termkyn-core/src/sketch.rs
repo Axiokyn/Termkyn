@@ -1,16 +1,18 @@
-//! Los dibujos de los ajustes: al lado de cada opción, en chico, lo que hace. Donde se puede es la
-//! terminal de verdad con esa opción puesta (`app::demo`); lo que pasa afuera de la ventana va en
-//! esquemas, con lo que cambia en color. Cada uno se hace una sola vez y se guarda.
+//! The drawings in the settings: next to each option, in small, what it does. Where possible it
+//! is the real terminal with that option set (`app::demo`); what happens outside the window
+//! goes in diagrams, with what changes in color. Each one is made only once and kept.
 
 use crate::app::demo::{self, Shot};
 use crate::chrome::{ButtonStyle, Chrome};
 use crate::color::Rgba;
 use crate::config::*;
+use crate::effects::{self, Scene};
 use crate::geom::Rect;
 use crate::gfx::{HAlign, Painter, Res, arc_path, rrect_path};
 use crate::text::Weight;
 use crate::theme::{self, Palette, SystemLook};
 use crate::ui::Input;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,27 +20,27 @@ use std::rc::Rc;
 use std::time::Instant;
 use tiny_skia::{Mask, PathBuilder, Pixmap, Transform};
 
-/// Qué se dibuja.
+/// What is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Art {
-    /// La terminal de verdad, en una situación.
+    /// The real terminal, in a given situation.
     Shot(Shot),
     Part(Part),
-    /// Los botones de una ventana.
+    /// The buttons of a window.
     Buttons,
-    /// Un saludo en cada idioma.
+    /// A greeting in each language.
     Language,
-    /// Controles con el color de acento.
+    /// Controls with the accent color.
     Accent,
-    /// Unas letras con esa fuente.
+    /// A few letters in that font.
     Font,
     Glyph(&'static str),
 }
 
-/// Un esquema que explica una sola opción.
+/// A diagram that explains a single option.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
-    /// Claro, oscuro o la mitad de cada uno.
+    /// Light, dark or half of each.
     Mode,
     SystemAccent,
     Motion,
@@ -59,10 +61,16 @@ pub enum Part {
     DropWidth,
     DropHeight,
     DropHide,
+    /// The animation of a job, and how it ends.
+    Effect,
+    Finish,
+    /// In which tabs the welcome appears, and the meters that keep running.
+    GreetIn,
+    Live,
 }
 
 impl Art {
-    /// ¿Se mueve mientras se le pasa el puntero por encima?
+    /// Does it move while the pointer is over it?
     pub fn animated(self) -> bool {
         match self {
             Art::Shot(s) => matches!(
@@ -74,22 +82,32 @@ impl Art {
                     | Shot::Gliding
                     | Shot::Ligatures
                     | Shot::Faint
+                    | Shot::Hello
+                    | Shot::Work
+                    | Shot::Typing
+                    | Shot::GhostFaint
+                    | Shot::Mask
+                    | Shot::MaskColor
+                    | Shot::Lock
             ),
-            Art::Part(p) => !matches!(p, Part::Mode | Part::OpenIn | Part::DropEdge | Part::SystemAccent),
+            Art::Part(p) => {
+                !matches!(p, Part::Mode | Part::OpenIn | Part::GreetIn | Part::DropEdge | Part::SystemAccent)
+            }
             _ => false,
         }
     }
 
-    /// Cómo está la opción `t` segundos después de ponerle el puntero encima: arranca como está y
-    /// recorre todo lo que puede valer.
+    /// What the option looks like `t` seconds after the pointer lands on it: it starts as it is and
+    /// goes through every value it can have.
     fn sweep(self, label: &str, c: &mut Config, t: f32) {
         let wave = |k0: f32| 0.5 - 0.5 * ((1.0 - 2.0 * k0.clamp(0.0, 1.0)).acos() + t * 1.9).cos();
         let on = (t / 1.1) as u32 % 2 == 0;
         let slide = match (self, label) {
             (Art::Shot(Shot::Letters), _) => Some((&mut c.text.size, 8.0, 22.0)),
             (Art::Shot(Shot::Lines), _) => Some((&mut c.text.line_height, 0.9, 1.7)),
-            (Art::Shot(Shot::Corner), "Sombra de la ventana") => Some((&mut c.look.shadow, 0.0, 1.0)),
-            (Art::Shot(Shot::Corner), "Borde de la ventana") => Some((&mut c.look.border_opacity, 0.0, 1.0)),
+            (Art::Shot(Shot::Corner), "Window shadow") => Some((&mut c.look.shadow, 0.0, 1.0)),
+            (Art::Shot(Shot::Corner), "Window border") => Some((&mut c.look.border_opacity, 0.0, 1.0)),
+            (Art::Shot(Shot::GhostFaint), _) => Some((&mut c.typing.strength, 0.2, 0.9)),
             (Art::Part(Part::Opacity), _) => Some((&mut c.look.bg_opacity, 0.2, 1.0)),
             (Art::Part(Part::Padding), _) => Some((&mut c.look.padding, 4.0, 40.0)),
             (Art::Part(Part::DropWidth), _) => Some((&mut c.dropdown.width, 0.3, 1.0)),
@@ -101,7 +119,7 @@ impl Art {
             return;
         }
         match (self, label) {
-            (Art::Shot(Shot::Corner), "Borde con el color de acento") => c.look.border_accent = on,
+            (Art::Shot(Shot::Corner), "Border in the accent color") => c.look.border_accent = on,
             (Art::Shot(Shot::Ligatures), _) => c.text.ligatures = on,
             (Art::Shot(Shot::Faint), _) => c.look.readable = on,
             (Art::Part(Part::Blur), _) => c.look.blur = on,
@@ -116,37 +134,44 @@ struct Thumb {
     moving: bool,
 }
 
-/// Lo que se le pide a [`Thumbs::get`].
+/// What is asked of [`Thumbs::get`].
 pub struct Ask<'a> {
-    /// Nombre de la opción (con el dibujo y el tamaño forman la clave).
+    /// Name of the option (together with the drawing and the size it makes up the key).
     pub label: &'a str,
     pub option: usize,
     pub art: Art,
     pub size: (f32, f32),
-    /// Segundos desde que se le puso el puntero encima (`None` = quieto).
+    /// Seconds since the pointer landed on it (`None` = still).
     pub play: Option<f32>,
-    /// Es la opción que se está cambiando: se dibuja ya, aunque se pase del tiempo.
+    /// It is the option being changed: it is drawn right away, even if it goes over the time.
     pub urgent: bool,
 }
 
-/// Los dibujos ya hechos. Se rehacen de a pocos por cuadro cuando cambia la configuración;
-/// mientras tanto se ve el anterior.
+/// The option number of a page's big preview.
+pub const STAGE: usize = 99;
+
+/// The drawings already made. They are redone a few per frame when the configuration changes;
+/// meanwhile the previous one is shown.
 pub struct Thumbs {
     map: HashMap<u64, Thumb>,
     rev: u64,
     seen: Option<(Config, SystemLook, f32)>,
     spent: f32,
     pub pending: bool,
-    /// Se está arrastrando un control: solo se rehace lo urgente.
+    /// A control is being dragged: only what is urgent is redone.
     pub paused: bool,
-    /// Apagados quedan los lugares vacíos (para probar los controles rápido).
+    /// When off, their places stay empty (to test the controls quickly).
     pub on: bool,
-    /// Todo lo que se dibujó: de qué opción y cómo quedó.
+    /// The big previews do not move on their own (for the tests).
+    pub still: bool,
+    /// The big preview that is running.
+    reel: RefCell<Option<demo::Reel>>,
+    /// Everything that was drawn: for which option and how it turned out.
     #[cfg(test)]
     pub log: Vec<(String, usize, Rc<Pixmap>)>,
 }
 
-/// Cuánto se puede dibujar por cuadro sin que la ventana se trabe.
+/// How much can be drawn per frame without the window stuttering.
 const BUDGET_S: f32 = 0.003;
 
 impl Default for Thumbs {
@@ -159,6 +184,8 @@ impl Default for Thumbs {
             pending: false,
             paused: false,
             on: true,
+            still: false,
+            reel: RefCell::new(None),
             #[cfg(test)]
             log: Vec::new(),
         }
@@ -166,10 +193,10 @@ impl Default for Thumbs {
 }
 
 impl Thumbs {
-    /// Empieza un cuadro con esta configuración.
+    /// Starts a frame with this configuration.
     pub fn begin(&mut self, cfg: &Config, sys: &SystemLook, scale: f32) {
         (self.spent, self.pending) = (0.0, false);
-        // Los atajos no se ven en los dibujos.
+        // The shortcuts do not show in the drawings.
         let same = |(c, s, k): &(Config, SystemLook, f32)| {
             let mut c = c.clone();
             c.keys.clone_from(&cfg.keys);
@@ -181,18 +208,29 @@ impl Thumbs {
         }
     }
 
-    /// Suelta los dibujos (al cambiar de sección).
+    /// Drops the drawings (when changing section).
     pub fn clear(&mut self) {
         self.map.clear();
+        self.reel.take();
     }
 
-    /// Ya se usó el tiempo de este cuadro.
+    /// Changes when something that is drawn changes.
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    /// They have to be made again: the machine's data arrived.
+    pub fn renew(&mut self) {
+        self.seen = None;
+    }
+
+    /// The time for this frame is already used up.
     pub fn busy(&self) -> bool {
         self.pending || self.spent >= BUDGET_S
     }
 
-    /// El dibujo de una opción, o el que había si no da el tiempo. `set` pone la opción en la
-    /// configuración que se dibuja.
+    /// The drawing of an option, or the one there was if there is no time. `set` applies the option
+    /// to the configuration being drawn.
     pub fn get(&mut self, res: &mut Res, ask: &Ask, set: impl FnOnce(&mut Config)) -> Option<Rc<Pixmap>> {
         if !self.on {
             return None;
@@ -221,12 +259,18 @@ impl Thumbs {
         if let Some(t) = play {
             ask.art.sweep(ask.label, &mut cfg, t);
         }
-        let env = Env { cfg: &cfg, sys };
+        // The one that was running is dropped when this one goes still.
+        if ask.option == STAGE && play.is_none() {
+            self.reel.take();
+        }
+        let env = Env { cfg: &cfg, sys, reel: (ask.option == STAGE).then_some((&self.reel, self.rev)) };
         let pix = draw(res, ask.art, &env, ask.size, *scale, play).map(Rc::new);
         self.spent += t0.elapsed().as_secs_f32();
         let pix = pix?;
         #[cfg(test)]
-        self.log.push((ask.label.to_string(), ask.option, pix.clone()));
+        if play.is_none() {
+            self.log.push((ask.label.to_string(), ask.option, pix.clone()));
+        }
         self.map.insert(key, Thumb { pix: pix.clone(), rev: self.rev, moving: play.is_some() });
         Some(pix)
     }
@@ -235,6 +279,9 @@ impl Thumbs {
 struct Env<'a> {
     cfg: &'a Config,
     sys: &'a SystemLook,
+    /// Where the big preview is kept from one frame to the next, and with which version of the
+    /// configuration.
+    reel: Option<(&'a RefCell<Option<demo::Reel>>, u64)>,
 }
 
 impl Env<'_> {
@@ -252,14 +299,14 @@ struct Canvas<'a> {
 }
 
 impl Canvas<'_> {
-    /// Pinta con el contenido achicado `zoom` veces.
+    /// Paints with the content shrunk `zoom` times.
     fn at<T>(&mut self, zoom: f32, f: impl FnOnce(&mut Painter) -> T) -> T {
         let mut p = Painter::new(self.pm.as_mut(), self.scale * zoom, self.res);
         f(&mut p)
     }
 }
 
-/// Redondeo de las miniaturas.
+/// Corner rounding of the thumbnails.
 pub const THUMB_RADIUS: f32 = 7.0;
 
 fn draw(res: &mut Res, art: Art, env: &Env, (w, h): (f32, f32), scale: f32, play: Option<f32>) -> Option<Pixmap> {
@@ -288,15 +335,23 @@ fn draw(res: &mut Res, art: Art, env: &Env, (w, h): (f32, f32), scale: f32, play
     Some(pm)
 }
 
-// ---------------------------------------------------------------- la terminal de verdad
+// ---------------------------------------------------------------- the real terminal
 
-/// Pega la terminal dibujada sobre el fondo, y devuelve dónde quedó lo importante.
+/// Pastes the drawn terminal over the background, and returns where the important part ended
+/// up.
 fn paste_shot(c: &mut Canvas, s: Shot, env: &Env, play: Option<f32>) -> (f32, f32) {
     let fonts = c.res.fonts.clone();
-    let Some((d, k)) = demo::shot(s, env.cfg, env.sys, &fonts, (c.w, c.h), c.scale, play) else { return (0.0, 0.0) };
+    let size = (c.w, c.h);
+    let shot = match (env.reel, play) {
+        (Some((kept, rev)), Some(t)) => {
+            demo::reel(&mut kept.borrow_mut(), s, (env.cfg, rev), env.sys, &fonts, size, c.scale, t)
+        }
+        _ => demo::shot(s, env.cfg, env.sys, &fonts, size, c.scale, play),
+    };
+    let Some((d, k)) = shot else { return (0.0, 0.0) };
     let z = c.scale * k;
     let (x, y) = ((-d.from.0 * z).round() as i32, (-d.from.1 * z).round() as i32);
-    // Suelta: en el medio.
+    // Detached: in the middle.
     let (x, y) = if d.from.1 > 0.0 {
         (x, y)
     } else {
@@ -320,14 +375,14 @@ fn shot(c: &mut Canvas, s: Shot, env: &Env, play: Option<f32>) {
     }
 }
 
-// ---------------------------------------------------------------- fondos y detalles
+// ---------------------------------------------------------------- backgrounds and details
 
 fn hex(v: u32) -> Rgba {
     Rgba::rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// El fondo de pantalla de los dibujos: lomas con un sol, con bordes marcados para que se note el
-/// desenfoque.
+/// The wallpaper of the drawings: hills with a sun, with hard edges so that the blur is
+/// noticeable.
 fn wallpaper(p: &mut Painter, r: Rect, dark: bool) {
     let (sky, sun, back, front) = if dark {
         ([0x2b3384, 0x7c4fc0, 0xe58aa6], 0xffc08a, 0x6a56c8, 0x3f6fc4)
@@ -360,14 +415,14 @@ fn backdrop(c: &mut Canvas, dark: bool) {
     c.at(1.0, |p| wallpaper(p, r, dark));
 }
 
-/// Fondo liso de los esquemas.
+/// Plain background of the diagrams.
 fn plain(c: &mut Canvas, pal: &Palette) {
     let (top, bottom) = if pal.dark { (hex(0x343642), hex(0x272831)) } else { (hex(0xe9ecf4), hex(0xd9dde8)) };
     let r = Rect::new(0.0, 0.0, c.w, c.h);
     c.at(1.0, |p| p.fill_rrect_vgrad(r, 0.0, top, bottom));
 }
 
-/// El puntero del mouse con la punta en (`x`, `y`).
+/// The mouse pointer with its tip at (`x`, `y`).
 fn cursor(p: &mut Painter, x: f32, y: f32, k: f32) {
     let mut pb = PathBuilder::new();
     let pts = [(0.0, 0.0), (0.0, 11.0), (2.7, 8.6), (4.6, 12.6), (6.5, 11.7), (4.6, 7.9), (8.0, 7.6)];
@@ -382,7 +437,7 @@ fn cursor(p: &mut Painter, x: f32, y: f32, k: f32) {
     }
 }
 
-/// Un globito con un glifo, abajo a la derecha.
+/// A little bubble with a glyph, at the bottom right.
 fn badge(c: &mut Canvas, glyph: &str, pal: &Palette) {
     let s = (c.h * 0.38).clamp(13.0, 22.0);
     let q = Rect::new(c.w - s - 3.0, c.h - s - 3.0, s, s);
@@ -412,7 +467,7 @@ fn buttons(c: &mut Canvas, env: &Env) {
     });
 }
 
-/// Un globito que saluda en ese idioma; en automático, el mundo.
+/// A little bubble that says hello in that language; on automatic, the world.
 fn language(c: &mut Canvas, env: &Env) {
     let pal = env.pal();
     plain(c, &pal);
@@ -466,7 +521,7 @@ fn accent(c: &mut Canvas, env: &Env) {
     });
 }
 
-/// Letras fáciles de confundir, con esa fuente.
+/// Letters that are easy to mix up, in that font.
 fn font(c: &mut Canvas, env: &Env) {
     let pal = env.pal();
     let bg = theme::background(env.cfg, env.sys);
@@ -485,9 +540,9 @@ fn font(c: &mut Canvas, env: &Env) {
     }
 }
 
-// ---------------------------------------------------------------- esquemas
+// ---------------------------------------------------------------- diagrams
 
-/// Los colores de los esquemas: lo que cambia va en el de acento y lo demás en gris.
+/// The colors of the diagrams: what changes goes in the accent color and the rest in gray.
 struct Ink {
     paper: Rgba,
     edge: Rgba,
@@ -516,13 +571,13 @@ impl Ink {
         p.stroke_rrect(r, rad, 1.0, self.edge);
     }
 
-    /// Un renglón de texto, como una barrita.
+    /// A row of text, as a little bar.
     fn line(&self, p: &mut Painter, x: f32, y: f32, w: f32, u: f32, c: Rgba) {
         p.fill_rrect(Rect::new(x, y, w, 3.2 * u), 1.6 * u, c);
     }
 }
 
-/// Una flecha de dos puntas, acostada o parada.
+/// A double-headed arrow, horizontal or vertical.
 fn arrow(p: &mut Painter, flat: bool, (a, b): (f32, f32), c: f32, u: f32, ink: Rgba) {
     let tip = 4.0 * u;
     let at = |l: f32, v: f32| if flat { (l, v) } else { (v, l) };
@@ -547,14 +602,14 @@ fn key_cap(p: &mut Painter, text: &str, r: Rect, u: f32, ink: &Ink) {
     p.text_in(text, r, 9.5 * u, Weight::Bold, ink.text, HAlign::Center);
 }
 
-/// La mitad izquierda clara y la derecha oscura.
+/// The left half light and the right half dark.
 fn half_and_half(c: &mut Canvas, env: &Env) {
     let mut cfg = env.cfg.clone();
     for (mode, right) in [(ThemeMode::Light, false), (ThemeMode::Dark, true)] {
         cfg.general.theme_mode = mode;
         let Some(pm) = Pixmap::new(c.pm.width(), c.pm.height()) else { return };
         let mut side = Canvas { pm, w: c.w, h: c.h, scale: c.scale, res: c.res };
-        shot(&mut side, Shot::Window, &Env { cfg: &cfg, sys: env.sys }, None);
+        shot(&mut side, Shot::Window, &Env { cfg: &cfg, sys: env.sys, reel: None }, None);
         let (w, half) = (side.pm.width() as usize * 4, side.pm.width() as usize * 2 & !3);
         for (to, from) in c.pm.data_mut().chunks_exact_mut(w).zip(side.pm.data().chunks_exact(w)) {
             let r = if right { half..w } else { 0..half };
@@ -563,7 +618,7 @@ fn half_and_half(c: &mut Canvas, env: &Env) {
     }
 }
 
-/// Lo de atrás de la ventana: un texto y una foto, nítidos o no.
+/// What is behind the window: a text and a photo, sharp or not.
 fn page_behind(c: &mut Canvas, light: bool, blur: bool) {
     let (paper, ink) = if light { (0xf7f8fc, 0x2c3142) } else { (0x20253a, 0xe9ecf6) };
     let (w, h) = (c.w, c.h);
@@ -585,7 +640,7 @@ fn page_behind(c: &mut Canvas, light: bool, blur: bool) {
             }
             a
         };
-        // Cerca del borde el promedio junta lo de afuera, que no es nada: se descuenta.
+        // Near the edge the average picks up what is outside, which is nothing: it is discounted.
         let part = soft(vec![255u8; pw * ph]);
         for ch in 0..3 {
             let a = soft(c.pm.data().chunks_exact(4).map(|p| p[ch]).collect());
@@ -623,8 +678,57 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
         Part::DropEdge | Part::DropWidth | Part::DropHeight | Part::DropHide => backdrop(c, pal.dark),
         _ => plain(c, &pal),
     }
+    let scale = c.scale;
     c.at(1.0, |p| match part {
         Part::Mode | Part::Opacity | Part::Blur => {}
+        Part::Effect | Part::Finish => {
+            let r = Rect::new(5.0 * u, h * 0.13, w - 10.0 * u, h * 0.74);
+            ink.card(p, r, 5.0 * u);
+            let band = Rect::new(r.x + 4.0 * u, r.y + 12.0 * u, r.w - 8.0 * u, r.h - 16.0 * u);
+            // It goes to the end and starts over.
+            let k = match play {
+                Some(t) if part == Part::Effect => (t / 5.0 % 1.12).min(1.0),
+                _ if part == Part::Finish => 1.0,
+                _ => 0.62,
+            };
+            let at = play.map_or(3.4, |t| 3.4 + t);
+            let scene = Scene { part: Some(k), k, t: at, accent: pal.accent, fg: pal.fg, dark: pal.dark };
+            let head = (r.x + 9.0 * u, r.y + 6.4 * u);
+            let done = part == Part::Finish && cfg.work.finish != Finish::None;
+            let t = play.map_or(0.62, |t| t % 2.6);
+            match cfg.work.effect {
+                Effect::Surprise if part == Part::Effect => match play {
+                    Some(t) => effects::draw(
+                        p,
+                        effects::pick(Effect::Surprise, 40 + (t / 1.3) as u32),
+                        band,
+                        4.0 * u,
+                        &scene,
+                        scale,
+                    ),
+                    None => {
+                        // A piece of each one.
+                        let list = [Effect::Cat, Effect::Blocks, Effect::Water, Effect::Train, Effect::Muncher];
+                        for (i, e) in list.into_iter().enumerate() {
+                            let w = band.w / list.len() as f32;
+                            p.set_clip(Some(Rect::new(band.x + i as f32 * w, band.y, w - 1.0, band.h)));
+                            effects::draw(p, e, band, 4.0 * u, &scene, scale);
+                        }
+                        p.set_clip(None);
+                    }
+                },
+                e => effects::draw(p, e, band, 4.0 * u, &scene, scale),
+            }
+            if done {
+                effects::check(p, head, 4.4 * u, t, pal.good);
+            } else {
+                p.fill_circle(head.0, head.1, 2.6 * u, ink.mark);
+            }
+            ink.line(p, r.x + 17.0 * u, r.y + 4.8 * u, r.w * 0.36, u, ink.text);
+            if part == Part::Finish && cfg.work.finish == Finish::Confetti {
+                effects::confetti(p, r, t, 5);
+            }
+        }
         Part::SystemAccent => {
             let cy = 20.0 * u;
             for i in 0..4 {
@@ -648,7 +752,7 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             );
         }
         Part::Motion => {
-            // Un menú que aparece de a poco, con sus cuadros intermedios.
+            // A menu that appears gradually, with its in-between frames.
             let k = if play.is_some() { wave(3.0) } else { 1.0 };
             for (i, a) in [(2.0, 0.18), (1.0, 0.4), (0.0, 1.0)] {
                 let r = Rect::new(w * 0.3 - i * 7.0 * u * k, h * 0.2 + i * 4.0 * u * k, w * 0.46, h * 0.6);
@@ -666,6 +770,30 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
                         );
                     }
                 }
+            }
+        }
+        Part::GreetIn => {
+            // Three tabs in a row: which ones have it.
+            for i in 0..3 {
+                let r = Rect::new((9.0 + 29.0 * i as f32) * u + (w - 96.0 * u) * 0.5, 14.0 * u, 26.0 * u, 34.0 * u);
+                ink.card(p, r, 3.5 * u);
+                let (x, y) = (r.x + 4.0 * u, r.y + 5.0 * u);
+                if i == 0 || cfg.welcome.on == GreetIn::Tab {
+                    p.fill_rrect(Rect::new(x, y, r.w - 8.0 * u, 15.0 * u), 2.5 * u, ink.fill);
+                    p.fill_circle(x + 5.5 * u, y + 7.5 * u, 3.4 * u, ink.mark);
+                    ink.line(p, x + 11.0 * u, y + 5.9 * u, 5.0 * u, u, ink.mark);
+                    ink.line(p, x, y + 19.0 * u, 10.0 * u, u, ink.ghost);
+                } else {
+                    ink.line(p, x, y, 10.0 * u, u, ink.ghost);
+                }
+            }
+        }
+        Part::Live => {
+            for (i, (k, speed)) in [(0.35, 2.1), (0.62, 0.7), (0.5, 1.3)].into_iter().enumerate() {
+                let x = w * 0.5 + (i as f32 - 1.0) * 28.0 * u;
+                let k = k + if play.is_some() { 0.22 * (t * speed).sin() } else { 0.0 };
+                p.arc(x, h * 0.5, 9.5 * u, 0.0, TAU, 4.0 * u, ink.edge);
+                p.arc(x, h * 0.5, 9.5 * u, 0.0, TAU * k, 4.0 * u, ink.mark);
             }
         }
         Part::Padding => {
@@ -695,7 +823,7 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             p.fill_rrect(Rect::new(x, y - 11.0 * u, 10.0 * u, 20.0 * u), 1.5 * u, ink.mark);
         }
         Part::History => {
-            // Lo que se ve, y todo lo que queda arriba guardado.
+            // What is seen, and everything kept above it.
             let k = ((cfg.r#use.history as f32 / 1000.0).max(0.5).log10() / 2.2 + 0.25).clamp(0.12, 1.0);
             let x = w * 0.26;
             let n = (k * 8.0).ceil() as i32;
@@ -747,7 +875,7 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             }
         }
         Part::Blocks => {
-            // Dónde empieza y dónde termina cada comando.
+            // Where each command starts and where it ends.
             for (i, hot) in [(0, false), (1, true), (2, false)] {
                 let r = Rect::new(w * 0.16, (5.0 + 18.0 * i as f32) * u, w * 0.68, 15.0 * u);
                 let lit = if play.is_some() { (t * 1.5) as i32 % 3 == i } else { hot };
@@ -818,7 +946,7 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
                 r.y = h - r.h;
             }
             if part == Part::DropHide {
-                // Se va al tocar otra ventana.
+                // It goes away when another window is clicked.
                 let k = if play.is_some() { wave(2.2) } else { 0.55 };
                 let other = Rect::new(w * 0.5, h * 0.42, w * 0.42, h * 0.5);
                 r = Rect::new(w * 0.12, 0.0, w * 0.6, h * 0.5);

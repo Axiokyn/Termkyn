@@ -1,6 +1,6 @@
 [package]
-name = "empaquetar"
-description = "Arma la AppImage y los ejecutables sueltos"
+name = "packager"
+description = "Builds the AppImage"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

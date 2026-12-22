@@ -1,9 +1,9 @@
-//! Imágenes adentro de la terminal: el formato Sixel y los datos que comparten los tres
-//! protocolos (Sixel, Kitty e iTerm2).
+//! Images inside the terminal: the Sixel format and the data shared by the three
+//! protocols (Sixel, Kitty and iTerm2).
 
 use std::rc::Rc;
 
-/// Una imagen ya decodificada: RGBA sin multiplicar.
+/// An already decoded image: non-premultiplied RGBA.
 #[derive(Debug, PartialEq)]
 pub struct Image {
     pub w: u32,
@@ -11,30 +11,30 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
-/// Una imagen puesta en la pantalla. Su esquina está en la línea que la guarda.
+/// An image placed on the screen. Its corner is on the line that stores it.
 #[derive(Clone, Debug)]
 pub struct Placement {
     pub image: Rc<Image>,
-    /// Números que le puso el programa (Kitty), para borrarla después.
+    /// Numbers the program gave it (Kitty), to delete it later.
     pub id: u32,
     pub pid: u32,
-    /// Identidad propia: para no volver a convertirla en cada cuadro.
+    /// Its own identity: to avoid converting it again on every frame.
     pub key: u64,
     pub col: u16,
-    /// Tamaño en celdas.
+    /// Size in cells.
     pub cols: u16,
     pub rows: u16,
-    /// Corrimiento dentro de la primera celda, y tamaño en píxeles (0: el de las celdas).
+    /// Offset within the first cell, and size in pixels (0: that of the cells).
     pub dx: u16,
     pub dy: u16,
     pub px: (u32, u32),
-    /// Qué parte de la imagen se ve (x, y, ancho, alto).
+    /// Which part of the image is visible (x, y, width, height).
     pub src: (u32, u32, u32, u32),
-    /// Debajo del texto si es negativo.
+    /// Below the text if negative.
     pub z: i32,
 }
 
-/// Lado máximo de una imagen.
+/// Maximum side of an image.
 pub const MAX_SIDE: u32 = 10_000;
 const MAX_PIXELS: usize = 100_000_000;
 
@@ -42,7 +42,7 @@ fn percent(v: u16) -> u8 {
     (u32::from(v.min(100)) * 255 / 100) as u8
 }
 
-/// Matiz de Sixel (0 es azul), claridad y saturación.
+/// Sixel hue (0 is blue), lightness and saturation.
 fn hls(h: u16, l: u16, s: u16) -> [u8; 3] {
     let h = (f32::from(h) + 240.0) % 360.0;
     let (l, s) = (f32::from(l.min(100)) / 100.0, f32::from(s.min(100)) / 100.0);
@@ -60,7 +60,7 @@ fn hls(h: u16, l: u16, s: u16) -> [u8; 3] {
     [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
-/// Los 16 colores con que arranca Sixel.
+/// The 16 colors Sixel starts with.
 const BASE: [[u8; 3]; 16] = [
     [0, 0, 0],
     [51, 51, 204],
@@ -80,12 +80,12 @@ const BASE: [[u8; 3]; 16] = [
     [204, 204, 204],
 ];
 
-/// Decodifica una imagen Sixel. `clear` deja transparente lo que no se pinta.
+/// Decodes a Sixel image. `clear` leaves whatever is not painted transparent.
 pub fn sixel(data: &[u8], clear: bool, bg: [u8; 3]) -> Option<Image> {
     let mut pal: Vec<[u8; 3]> = BASE.to_vec();
     pal.resize(256, [0, 0, 0]);
     let mut color = 0usize;
-    // Primero se arma por columnas que crecen: el tamaño no siempre viene.
+    // First it is built from columns that grow: the size is not always given.
     let (mut x, mut band, mut w, mut h) = (0usize, 0usize, 0usize, 0usize);
     let mut rows: Vec<Vec<u32>> = Vec::new();
     let mut i = 0;
@@ -183,7 +183,7 @@ pub fn sixel(data: &[u8], clear: bool, bg: [u8; 3]) -> Option<Image> {
     Some(Image { w: w as u32, h: h as u32, rgba })
 }
 
-/// Base64, con o sin relleno, salteando lo que no corresponde.
+/// Base64, with or without padding, skipping whatever does not belong.
 pub fn base64(d: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(d.len() / 4 * 3);
     let (mut acc, mut n) = (0u32, 0);
@@ -234,22 +234,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn base64_ida_y_vuelta() {
-        for s in ["", "a", "ab", "abc", "abcd", "ñandú 😀"] {
+    fn base64_round_trip() {
+        for s in ["", "a", "ab", "abc", "abcd", "naïve 😀"] {
             assert_eq!(base64(to_base64(s.as_bytes()).as_bytes()), s.as_bytes());
         }
-        assert_eq!(to_base64(b"hola"), "aG9sYQ==");
-        assert_eq!(base64(b"aG9s\nYQ"), b"hola");
+        assert_eq!(to_base64(b"text"), "dGV4dA==");
+        assert_eq!(base64(b"dGV4\ndA"), b"text");
     }
 
     #[test]
-    fn sixel_simple() {
-        // Dos columnas rojas enteras (6 px de alto) y una vacía.
+    fn simple_sixel() {
+        // Two full red columns (6 px high) and an empty one.
         let im = sixel(b"#1;2;100;0;0#1!2~?", true, [0; 3]).unwrap();
         assert_eq!((im.w, im.h), (3, 6));
         assert_eq!(im.rgba[..4], [255, 0, 0, 255]);
         assert_eq!(im.rgba[8..12], [0, 0, 0, 0]);
-        // El tamaño declarado y el salto de banda.
+        // The declared size and the band break.
         let im = sixel(b"\"1;1;4;9#2~-~", false, [9, 8, 7]).unwrap();
         assert_eq!((im.w, im.h), (4, 12));
         assert_eq!(im.rgba[4..8], [9, 8, 7, 255]);

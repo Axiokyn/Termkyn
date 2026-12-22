@@ -1,12 +1,12 @@
-//! Colores de la interfaz (los de Dokyn) y de la terminal: mezcla la configuración con lo que dice
-//! el escritorio.
+//! Colors of the interface (Dokyn's) and of the terminal: mixes the configuration with what the
+//! desktop says.
 
 use crate::color::Rgba;
 use crate::config::{BgStyle, Config, Scheme, ThemeMode};
 use crate::xdg;
 use termkyn_vt::term::Theme;
 
-/// Lo que se lee del sistema una vez (y al recargar).
+/// What is read from the system once (and on reload).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemLook {
     pub dark: bool,
@@ -46,19 +46,19 @@ impl SystemLook {
     }
 }
 
-/// Paleta resuelta para dibujar.
+/// Palette resolved for drawing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
     pub accent: Rgba,
     pub on_accent: Rgba,
-    /// Fondo de la ventana (ya con opacidad) y su borde.
+    /// Window background (opacity already applied) and its border.
     pub bg: Rgba,
     pub border: Rgba,
-    /// Texto principal y secundario.
+    /// Primary and secondary text.
     pub fg: Rgba,
     pub fg_dim: Rgba,
-    /// Fondo de menús y paneles.
+    /// Background of menus and panels.
     pub panel: Rgba,
     pub panel_border: Rgba,
     pub hover: Rgba,
@@ -71,14 +71,14 @@ pub struct Palette {
     pub warn: Rgba,
 }
 
-/// Contraste mínimo para texto chico (WCAG AA).
+/// Minimum contrast for small text (WCAG AA).
 const TEXT_CONTRAST: f32 = 4.5;
 
 fn text_color(dark: bool) -> Rgba {
     if dark { Rgba::rgb8(0xf2, 0xf2, 0xf5) } else { Rgba::rgb8(0x1c, 0x1c, 0x21) }
 }
 
-/// Corre `c` lo justo para que se distinga de `bg`.
+/// Shifts `c` just enough to stand out from `bg`.
 pub fn readable(c: Rgba, bg: Rgba, min: f32) -> Rgba {
     let bg = bg.with_alpha(1.0);
     let dark_bg = bg.is_dark();
@@ -93,19 +93,20 @@ pub fn readable(c: Rgba, bg: Rgba, min: f32) -> Rgba {
 }
 
 impl Palette {
-    /// El acento, oscurecido o aclarado lo justo para que un texto se lea sobre `bg` (un
-    /// celeste sobre blanco no llega al contraste mínimo).
+    /// The accent, darkened or lightened just enough for text to be readable over `bg` (a light
+    /// blue on white does not reach the minimum contrast).
     pub fn accent_text(&self, bg: Rgba) -> Rgba {
         readable(self.accent, bg, TEXT_CONTRAST)
     }
 
-    /// La de la ventana de ajustes y los dibujos: sigue al tema, con cualquier fondo de terminal.
+    /// The one for the settings window and the drawings: follows the theme, with any terminal
+    /// background.
     pub fn resolve(cfg: &Config, sys: &SystemLook) -> Palette {
         Palette::with(cfg, sys, is_dark(cfg, sys))
     }
 
-    /// La de lo que va encima del fondo de la terminal: con un fondo claro elegido a mano el texto
-    /// va oscuro aunque el tema sea oscuro.
+    /// The one for what goes over the terminal background: with a light background chosen by hand
+    /// the text is dark even if the theme is dark.
     pub fn over_terminal(cfg: &Config, sys: &SystemLook) -> Palette {
         Palette::with(cfg, sys, background(cfg, sys).is_dark())
     }
@@ -156,7 +157,7 @@ pub fn is_dark(cfg: &Config, sys: &SystemLook) -> bool {
     }
 }
 
-/// El color de fondo de la terminal, sin opacidad.
+/// The terminal's background color, without opacity.
 pub fn background(cfg: &Config, sys: &SystemLook) -> Rgba {
     let dark = is_dark(cfg, sys);
     if cfg.look.bg_from_scheme {
@@ -168,13 +169,13 @@ pub fn background(cfg: &Config, sys: &SystemLook) -> Rgba {
     }
 }
 
-/// El fondo de la ventana, de arriba a abajo: las capas que arman cada estilo.
+/// The window background, from top to bottom: the layers that make up each style.
 pub fn layers(cfg: &Config, pal: &Palette) -> Vec<[(f32, Rgba); 2]> {
     let bg = pal.bg;
     let flat = |c: Rgba| [(0.0, c), (1.0, c)];
     match cfg.look.background {
         BgStyle::Solid => vec![flat(bg)],
-        // Cristal: un brillo suave arriba que se apaga hacia abajo.
+        // Glass: a soft glow at the top that fades downward.
         BgStyle::Glass => {
             let (hl, sh) = if pal.dark { (0.085, 0.16) } else { (0.45, 0.04) };
             vec![
@@ -183,7 +184,7 @@ pub fn layers(cfg: &Config, pal: &Palette) -> Vec<[(f32, Rgba); 2]> {
                 [(0.45, Rgba::BLACK.with_alpha(0.0)), (1.0, Rgba::BLACK.with_alpha(sh))],
             ]
         }
-        // Esmerilado: un velo parejo con un toque del acento.
+        // Frosted: an even veil with a touch of the accent.
         BgStyle::Acrylic => {
             let veil = if pal.dark { 0.1 } else { 0.2 };
             vec![flat(bg), flat(Rgba::WHITE.mix(pal.accent, 0.7).with_alpha(veil))]
@@ -195,7 +196,7 @@ pub fn layers(cfg: &Config, pal: &Palette) -> Vec<[(f32, Rgba); 2]> {
     }
 }
 
-/// Los colores de un esquema: fondo, texto y los 16 de siempre.
+/// The colors of a scheme: background, text and the usual 16.
 pub struct Colors {
     pub bg: u32,
     pub fg: u32,
@@ -341,7 +342,7 @@ fn rgb(c: Rgba) -> [u8; 3] {
     [r, g, b]
 }
 
-/// Los colores que usa el motor: los del esquema sobre el fondo elegido.
+/// The colors the engine uses: those of the scheme over the chosen background.
 pub fn terminal(cfg: &Config, sys: &SystemLook) -> Theme {
     let bg = background(cfg, sys);
     let dark = bg.is_dark();
@@ -359,18 +360,18 @@ mod tests {
     const DARK: SystemLook = SystemLook { dark: true, accent: None };
     const LIGHT: SystemLook = SystemLook { dark: false, accent: None };
 
-    /// Con cualquier esquema, claro u oscuro, se lee todo lo que escriben los programas.
+    /// With any scheme, light or dark, everything programs write is readable.
     #[test]
-    fn los_esquemas_se_leen() {
+    fn schemes_are_readable() {
         for &s in Scheme::ALL {
             for dark in [true, false] {
                 let c = colors(s, dark);
                 let bg = hex(c.bg);
                 assert_eq!(bg.is_dark(), dark, "{s:?}");
-                assert!(hex(c.fg).contrast(&bg) >= 7.0 || s == Scheme::Sun, "{s:?} {dark} texto");
+                assert!(hex(c.fg).contrast(&bg) >= 7.0 || s == Scheme::Sun, "{s:?} {dark} text");
                 for (i, v) in c.c.iter().enumerate().skip(1) {
                     let k = hex(*v).contrast(&bg);
-                    // El 8 es el gris de lo secundario y el 0, el que se confunde con el fondo.
+                    // 8 is the gray for secondary text and 0 is the one that blends into the background.
                     let min = if i == 8 || i == 7 {
                         2.3
                     } else if dark {
@@ -378,15 +379,16 @@ mod tests {
                     } else {
                         3.2
                     };
-                    assert!(k >= min, "{s:?} oscuro={dark} color {i}: {k:.2}");
+                    assert!(k >= min, "{s:?} dark={dark} color {i}: {k:.2}");
                 }
             }
         }
     }
 
     #[test]
-    fn el_texto_sigue_al_fondo_elegido() {
+    fn text_follows_the_chosen_background() {
         let mut c = Config::factory();
+        c.general.theme_mode = ThemeMode::Auto;
         assert!(terminal(&c, &DARK).dark && !terminal(&c, &LIGHT).dark);
         c.look.bg_from_scheme = false;
         c.look.bg_dark = Rgba::rgb8(250, 250, 240);
@@ -395,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn el_texto_de_acento_se_lee_con_cualquier_acento() {
+    fn accent_text_is_readable_with_any_accent() {
         for dark in [true, false] {
             let bg = if dark { Rgba::rgb8(0x25, 0x26, 0x2c) } else { Rgba::rgb8(0xfb, 0xfb, 0xfd) };
             for h in (0..360).step_by(15) {
@@ -403,7 +405,7 @@ mod tests {
                     let accent = Rgba::from_hsl(h as f32, 0.8, l);
                     let pal = Palette::resolve(&Config::default(), &SystemLook { dark, accent: Some(accent) });
                     let c = pal.accent_text(bg);
-                    assert!(c.contrast(&bg) >= TEXT_CONTRAST, "oscuro={dark} h={h} l={l}: {:.2}", c.contrast(&bg));
+                    assert!(c.contrast(&bg) >= TEXT_CONTRAST, "dark={dark} h={h} l={l}: {:.2}", c.contrast(&bg));
                 }
             }
         }

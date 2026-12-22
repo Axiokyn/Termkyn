@@ -1,4 +1,4 @@
-//! Que no falte ninguna traducción y que todo entre en su lugar, en todos los idiomas.
+//! That no translation is missing and that everything fits in its place, in every language.
 
 use super::*;
 use crate::geom::Rect;
@@ -6,22 +6,22 @@ use crate::gfx::{drawn, take_truncated, watch_truncated};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-// ------------------------------------------------------------------ lo que se dibuja
+// ------------------------------------------------------------------ what is drawn
 
-/// Revisa lo que se dibuja en un idioma y junta los problemas.
+/// Checks what is drawn in one language and collects the problems.
 pub struct Check {
     lang: Lang,
-    /// Qué pasa, y dónde se vio primero.
+    /// What is wrong, and where it was first seen.
     problems: Vec<(String, String)>,
-    /// Las palabras castellanas que en este idioma no existen.
-    spanish: HashSet<String>,
+    /// The English words that do not exist in this language.
+    english: HashSet<String>,
 }
 
 fn words(text: &str) -> impl Iterator<Item = String> {
     text.split(|c: char| !c.is_alphabetic()).filter(|w| w.chars().count() > 3).map(str::to_lowercase)
 }
 
-/// Corre `f` en todos los idiomas a la vez, uno por hilo, y falla con todo lo que se encontró.
+/// Runs `f` in every language at once, one per thread, and fails with everything it found.
 pub fn each_language(f: impl Fn(&mut Check) + Sync) {
     let f = &f;
     let all: Vec<String> = std::thread::scope(|sc| {
@@ -31,9 +31,9 @@ pub fn each_language(f: impl Fn(&mut Check) + Sync) {
                 sc.spawn(move || {
                     let all = blocks();
                     let own: HashSet<String> = all.iter().filter_map(|b| b.get(lang)).flat_map(words).collect();
-                    let spanish = all.iter().filter_map(|b| b.get(Lang::Es)).flat_map(words);
-                    let spanish = spanish.filter(|w| !own.contains(w)).collect();
-                    let mut c = Check { lang, problems: Vec::new(), spanish };
+                    let english = all.iter().filter_map(|b| b.get(Lang::En)).flat_map(words);
+                    let english = english.filter(|w| !own.contains(w)).collect();
+                    let mut c = Check { lang, problems: Vec::new(), english };
                     in_lang(lang, || f(&mut c));
                     c.problems.into_iter().map(|(p, at)| format!("{}: {p} ({at})", lang.code())).collect::<Vec<_>>()
                 })
@@ -41,24 +41,24 @@ pub fn each_language(f: impl Fn(&mut Check) + Sync) {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
     });
-    assert!(all.is_empty(), "{} problemas:\n{}", all.len(), all.join("\n"));
+    assert!(all.is_empty(), "{} problems:\n{}", all.len(), all.join("\n"));
 }
 
 impl Check {
-    /// Dibuja con `f` y mira los textos: enteros, en este idioma y sin pisarse.
+    /// Draws with `f` and looks at the texts: whole, in this language and without overlapping.
     pub fn frame(&mut self, what: &str, f: impl FnOnce()) {
         watch_truncated();
         drawn::watch();
         f();
         let (cut, texts) = (take_truncated(), drawn::take());
-        let mut out: Vec<String> = cut.iter().map(|t| format!("se corta «{t}»")).collect();
-        out.extend(texts.iter().filter(|(t, ..)| self.foreign(t)).map(|(t, ..)| format!("sin traducir «{t}»")));
+        let mut out: Vec<String> = cut.iter().map(|t| format!("“{t}” is cut")).collect();
+        out.extend(texts.iter().filter(|(t, ..)| self.foreign(t)).map(|(t, ..)| format!("not translated: “{t}”")));
         for (i, (a, ra, la)) in texts.iter().enumerate() {
-            // (Una letra sola es un dibujo: las que se ven a través del vidrio.)
+            // (A single letter is a drawing: the ones seen through the glass.)
             let hit = texts[i + 1..]
                 .iter()
                 .find(|(b, rb, lb)| la == lb && a.chars().count() > 1 && overlap(ra, rb) && a != b);
-            out.extend(hit.map(|(b, ..)| format!("se pisan «{a}» y «{b}»")));
+            out.extend(hit.map(|(b, ..)| format!("“{a}” and “{b}” overlap")));
         }
         for p in out {
             if !self.problems.iter().any(|(q, _)| *q == p) {
@@ -67,57 +67,56 @@ impl Check {
         }
     }
 
-    /// ¿Quedó en castellano? Un texto que tiene traducción, o con palabras o (en alemán) letras
-    /// que no son de este idioma.
+    /// Was it left in English? A text that has a translation, or with words or quotation marks that
+    /// are not from this language.
     fn foreign(&self, text: &str) -> bool {
         let Some(table) = table(self.lang) else { return false };
-        if Language::ALL.iter().any(|l| l.label() == text) {
+        // (A command is the same in all of them.)
+        if Language::ALL.iter().any(|l| l.label() == text) || text.starts_with("sudo ") || text == "cargo build" {
             return false;
         }
         let known = table.get(text).is_some_and(|t| *t != text) && !table.values().any(|t| *t == text);
-        known
-            || words(text).any(|w| self.spanish.contains(&w))
-            || self.lang == Lang::De && text.contains(['á', 'í', 'ó', 'ú', 'ñ', '¿', '¡', '«', '»'])
+        known || words(text).any(|w| self.english.contains(&w)) || self.lang != Lang::Pt && text.contains('”')
     }
 }
 
-/// Dos textos del mismo renglón, uno encima del otro.
+/// Two texts on the same row, one on top of the other.
 fn overlap(a: &Rect, b: &Rect) -> bool {
     let (w, h) = (a.right().min(b.right()) - a.x.max(b.x), a.bottom().min(b.bottom()) - a.y.max(b.y));
     w > 1.0 && h > 0.35 * a.h.min(b.h)
 }
 
 #[test]
-fn cada_texto_esta_en_todos_los_idiomas() {
+fn every_text_is_in_every_language() {
     let mut seen = HashSet::new();
     let all = blocks();
     assert!(all.len() > 350, "{}", all.len());
     for b in &all {
-        let es = b.get(Lang::Es).expect("un bloque sin castellano");
-        assert!(seen.insert(es), "dos veces: «{es}»");
-        let shown = es.split("##").next().unwrap_or(es);
+        let en = b.get(Lang::En).expect("a block without English");
+        assert!(seen.insert(en), "twice: “{en}”");
+        let shown = en.split("##").next().unwrap_or(en);
         for lang in Lang::ALL.into_iter().skip(1) {
-            let t = b.get(lang).unwrap_or_else(|| panic!("«{es}» no está en {}", lang.code()));
-            assert!(!t.trim().is_empty() && !t.contains("##"), "{}: «{t}»", lang.code());
-            assert_eq!(t.matches("{}").count(), shown.matches("{}").count(), "{}: «{t}»", lang.code());
-            assert_eq!(t.matches(['{', '}']).count(), 2 * t.matches("{}").count(), "{}: «{t}»", lang.code());
+            let t = b.get(lang).unwrap_or_else(|| panic!("“{en}” is not in {}", lang.code()));
+            assert!(!t.trim().is_empty() && !t.contains("##"), "{}: “{t}”", lang.code());
+            assert_eq!(t.matches("{}").count(), shown.matches("{}").count(), "{}: “{t}”", lang.code());
+            assert_eq!(t.matches(['{', '}']).count(), 2 * t.matches("{}").count(), "{}: “{t}”", lang.code());
             let edges = |s: &str| (s.starts_with(' '), s.ends_with(' '));
-            assert_eq!(edges(t), edges(shown), "{}: «{t}»", lang.code());
-            // Las comillas de cada idioma, abiertas y cerradas.
+            assert_eq!(edges(t), edges(shown), "{}: “{t}”", lang.code());
+            // The quotation marks of each language, opening and closing.
             let quotes = match lang {
-                Lang::En | Lang::Pt => ('“', '”'),
+                Lang::Pt => ('“', '”'),
                 Lang::De => ('„', '“'),
                 _ => ('«', '»'),
             };
-            for (q, want) in [(quotes.0, '«'), (quotes.1, '»')] {
-                assert_eq!(t.matches(q).count(), shown.matches(want).count(), "{}: «{t}»", lang.code());
+            for (q, want) in [(quotes.0, '“'), (quotes.1, '”')] {
+                assert_eq!(t.matches(q).count(), shown.matches(want).count(), "{}: “{t}”", lang.code());
             }
         }
     }
 }
 
-/// Los textos entre comillas de un archivo de Rust (sin los comentarios ni las pruebas), con lo
-/// que tienen justo antes.
+/// The quoted texts in a Rust file (without the comments or the tests), with what comes right
+/// before them.
 fn literals(code: &str) -> Vec<(String, String)> {
     let code = code.find("#[cfg(test)]\nmod tests").map_or(code, |i| &code[..i]);
     let (b, mut i, mut out) = (code.as_bytes(), 0, Vec::new());
@@ -162,7 +161,7 @@ fn sources() -> Vec<(PathBuf, Vec<(String, String)>)> {
         "termkyn/src/wl",
         "termkyn/src/x11",
     ] {
-        for e in std::fs::read_dir(root.join(dir)).expect("falta el código").flatten() {
+        for e in std::fs::read_dir(root.join(dir)).expect("the code is missing").flatten() {
             if e.path().extension().is_some_and(|x| x == "rs") {
                 let code = std::fs::read_to_string(e.path()).unwrap_or_default();
                 out.push((e.path(), literals(&code)));
@@ -173,12 +172,12 @@ fn sources() -> Vec<(PathBuf, Vec<(String, String)>)> {
     out
 }
 
-/// Todo lo que el código manda a traducir (y todo lo que se lee en los ajustes) tiene su bloque,
-/// y no quedan bloques que ya no se usan.
+/// Everything the code sends to be translated (and everything read in the settings) has its
+/// block, and no blocks are left that are no longer used.
 #[test]
-fn no_falta_ni_sobra_ningun_texto() {
+fn no_text_is_missing_or_left_over() {
     let all = blocks();
-    let known: HashSet<&str> = all.iter().filter_map(|b| b.get(Lang::Es)).collect();
+    let known: HashSet<&str> = all.iter().filter_map(|b| b.get(Lang::En)).collect();
     let mut used = HashSet::new();
     let mut missing = Vec::new();
     for (path, list) in sources() {
@@ -192,66 +191,71 @@ fn no_falta_ni_sobra_ningun_texto() {
             let name = |c: char| c.is_alphanumeric() || c == '_';
             let sent =
                 ["tr(", "trf!(", "later("].iter().any(|f| before.strip_suffix(f).is_some_and(|b| !b.ends_with(name)));
-            // En los ajustes no hay otra cosa que textos a la vista, y los nombres de las
-            // opciones están en la configuración.
+            // In the settings there is nothing but visible text, and the names of the options are in the
+            // configuration.
             let letters = text.chars().filter(|c| c.is_alphabetic()).count() > 1;
-            let looks = text.contains([' ', '«', '¿']) || text.chars().any(|c| c.is_uppercase() || !c.is_ascii());
+            let looks = text.contains([' ', '“', '?']) || text.chars().any(|c| c.is_uppercase() || !c.is_ascii());
             let page = ["settings_ui.rs", "pages.rs", "form.rs", "actions.rs"].contains(&file.as_str())
                 && !["e_control(", "env!("].iter().any(|f| before.ends_with(f))
                 && !text.starts_with("termkyn --")
                 && !["Termkyn", "Mayús", "Shift", "Maj", "Umschalt", "Maiusc"].contains(&text.as_str())
                 && (file != "actions.rs" || before.ends_with("\","));
-            let option = file == "config.rs" && before.ends_with("=>") && text != "Termkyn";
+            // (And those of the jobs, in their list; the speeds are not.)
+            let option = ["config.rs", "job.rs"].contains(&file.as_str())
+                && before.ends_with("=>")
+                && text != "Termkyn"
+                && !text.ends_with("B/s");
             let units = text.starts_with('{') || text.contains("{v");
             if sent || drawn && known.contains(text.as_str()) || (page || option) && letters && looks && !units {
-                missing.push(format!("{file}: «{text}»"));
+                missing.push(format!("{file}: “{text}”"));
             }
         }
     }
-    assert!(missing.is_empty(), "sin traducir:\n{}", missing.join("\n"));
+    assert!(missing.is_empty(), "not translated:\n{}", missing.join("\n"));
     let extra: Vec<_> = known.iter().filter(|k| !used.contains(**k)).collect();
-    assert!(extra.is_empty(), "ya no se usan: {extra:?}");
+    assert!(extra.is_empty(), "no longer used: {extra:?}");
 }
 
 #[test]
-fn el_idioma_sale_del_sistema() {
+fn the_language_comes_from_the_system() {
     let lang = |vars: &[(&str, &str)]| from_env(|v| vars.iter().find(|(k, _)| *k == v).map(|(_, x)| x.to_string()));
     assert_eq!(lang(&[("LANG", "es_AR.UTF-8")]), Lang::Es);
     assert_eq!(lang(&[("LANG", "pt_BR.UTF-8")]), Lang::Pt);
     assert_eq!(lang(&[("LANG", "de_AT")]), Lang::De);
     assert_eq!(lang(&[("LANG", "ca_ES.UTF-8")]), Lang::Es);
-    // El que no está, en inglés; igual que sin idioma.
+    // The one that is missing, in English; same as with no language.
     assert_eq!(lang(&[("LANG", "ja_JP.UTF-8")]), Lang::En);
     assert_eq!(lang(&[("LANG", "C.UTF-8")]), Lang::En);
     assert_eq!(lang(&[]), Lang::En);
-    // Manda `LC_ALL`, y después `LC_MESSAGES`.
+    // `LC_ALL` rules, and then `LC_MESSAGES`.
     assert_eq!(lang(&[("LANG", "es_AR.UTF-8"), ("LC_MESSAGES", "fr_FR.UTF-8")]), Lang::Fr);
     assert_eq!(lang(&[("LANG", "es_AR.UTF-8"), ("LC_MESSAGES", "fr_FR"), ("LC_ALL", "it_IT")]), Lang::It);
-    // La lista del escritorio: el primero que haya. Con la sesión en «C» no cuenta.
+    // The desktop's list: the first one there is. With the session in “C” it does not count.
     assert_eq!(lang(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "ja:pt_BR:es")]), Lang::Pt);
     assert_eq!(lang(&[("LANG", "fr_FR.UTF-8"), ("LANGUAGE", "ja")]), Lang::Fr);
     assert_eq!(lang(&[("LANG", "C"), ("LANGUAGE", "de")]), Lang::En);
 }
 
 #[test]
-fn los_valores_van_en_su_lugar() {
-    assert_eq!(fill("{} de {}", &[&1, &"b"]), "1 de b");
-    assert_eq!(fill("{1} de {0}", &[&1, &"b"]), "b de 1");
-    // Un valor con llaves no se toma como otro lugar, y uno de más no molesta.
-    assert_eq!(fill("«{}» y {}", &[&"{}", &2]), "«{}» y 2");
-    assert_eq!(fill("{} {} fin", &[&1]), "1  fin");
+fn values_go_in_their_place() {
+    assert_eq!(fill("{} of {}", &[&1, &"b"]), "1 of b");
+    assert_eq!(fill("{1} of {0}", &[&1, &"b"]), "b of 1");
+    // A value with braces is not taken as another placeholder, and an extra one does no harm.
+    assert_eq!(fill("“{}” and {}", &[&"{}", &2]), "“{}” and 2");
+    assert_eq!(fill("{} {} end", &[&1]), "1  end");
     in_lang(Lang::De, || {
-        assert_eq!(crate::trf!("Ajustes de {}", "X"), "X-Einstellungen");
+        assert_eq!(crate::trf!("{} Settings", "X"), "X-Einstellungen");
         assert_eq!((decimal("1.5"), percent(50.0)), ("1,5".into(), "50 %".into()));
     });
-    in_lang(Lang::En, || {
-        assert_eq!((decimal("1.5"), percent(50.0)), ("1.5".into(), "50%".into()));
-        assert_eq!(tr("Inicio##tecla"), "Home");
+    in_lang(Lang::Es, || {
+        assert_eq!((decimal("1.5"), number(12.5)), ("1,5".into(), "12,5".into()));
+        assert_eq!(tr("Home##key"), "Inicio");
     });
+    assert_eq!((decimal("1.5"), percent(50.0)), ("1.5".into(), "50%".into()));
     assert_eq!(
         (number(12.0), number(12.5), count(1_000), count(50), count(1_000_000)),
-        ("12".into(), "12,5".into(), "1\u{202f}000".into(), "50".into(), "1\u{202f}000\u{202f}000".into())
+        ("12".into(), "12.5".into(), "1\u{202f}000".into(), "50".into(), "1\u{202f}000\u{202f}000".into())
     );
-    // En castellano no se ve la aclaración, y lo que no está queda como vino.
-    assert_eq!((tr("Inicio##tecla"), tr("Firefox")), ("Inicio", "Firefox"));
+    // In English the clarification is not shown, and what is missing stays as it came.
+    assert_eq!((tr("Home##key"), tr("Firefox")), ("Home", "Firefox"));
 }

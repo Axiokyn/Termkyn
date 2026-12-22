@@ -1,30 +1,32 @@
-//! La ventana de verdad, en chico: los dibujos de los ajustes salen de acá, así muestran lo que
-//! hace cada opción y no otra cosa.
+//! The real window, scaled down: the drawings in the settings come from here, so they show what
+//! each option does and nothing else.
 
 use super::*;
+use crate::config::WorkAt;
 use crate::i18n::tr;
+use crate::sysinfo;
 
-/// En qué situación se la dibuja.
+/// In what situation it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shot {
-    /// La ventana entera, sobre el escritorio.
+    /// The whole window, over the desktop.
     Window,
-    /// De cerca, una esquina: el borde, la sombra y el espacio.
+    /// Up close, a corner: the border, the shadow and the spacing.
     Corner,
-    /// Solo texto, con los colores.
+    /// Just text, with the colors.
     Colors,
-    /// Colores que casi no se leen.
+    /// Colors that can barely be read.
     Faint,
     Letters,
     Lines,
     Ligatures,
     Bold,
-    /// Dónde se escribe.
+    /// Where typing happens.
     Cursor,
     Blink,
     AccentCursor,
     Scrollbar,
-    /// Una palabra elegida.
+    /// A selected word.
     Selected,
     Gliding,
     PasteAsk,
@@ -35,14 +37,36 @@ pub enum Shot {
     Root,
     Split,
     CloseAsk,
+    /// The welcome, the start of each line and the progress of an update.
+    Hello,
+    Prompt,
+    Work,
+    /// A command and a password being typed, side by side.
+    Typing,
+    /// A half-typed command, with its suggestion: from the history, or a file.
+    Ghost,
+    GhostFaint,
+    GhostFile,
+    /// A masked password, up close; with more shapes, for the colors; and with its padlock.
+    Mask,
+    MaskColor,
+    Lock,
 }
+
+/// How long [`Shot::Typing`] lasts.
+pub const TYPING: f64 = 5.2;
+/// The letters of the sample password.
+const LETTERS: usize = 8;
+
+/// At the first instant the welcome is not visible yet.
+const FIRST: f32 = 0.03;
 
 struct Demo {
     a: App,
     now: f64,
 }
 
-/// Un comando con su resultado, como lo muestra el intérprete.
+/// A command with its result, as the shell shows it.
 fn ran(cmd: &str, out: &str, exit: i32) -> String {
     let body: String = out.lines().map(|l| format!("{l}\r\n")).collect();
     format!("{}{cmd}\r\n\x1b]133;C\x07{body}\x1b]133;D;{exit}\x07", prompt())
@@ -53,11 +77,12 @@ fn prompt() -> &'static str {
 }
 
 impl Demo {
-    /// Una ventana de `w` × `h`, a la escala `k`. `max`: sin sombra.
+    /// A window of `w` × `h`, at scale `k`. `max`: no shadow.
     fn new(cfg: &Config, sys: &SystemLook, fonts: &Fonts, (w, h): (f32, f32), k: f32, max: bool) -> Demo {
         let mut cfg = cfg.clone();
-        // Lo que no se está mostrando no distrae.
+        // What is not being shown does not distract.
         cfg.tabs.confirm = true;
+        cfg.welcome.style = crate::config::Greeting::None;
         let mut a = App::new(cfg, sys.clone(), fonts.clone(), None);
         a.chrome.maximized = max;
         a.open_tab("/".into(), Vec::new());
@@ -80,7 +105,7 @@ impl Demo {
         }
     }
 
-    /// Dónde está una celda del panel con foco, en la ventana.
+    /// Where a cell of the focused pane is, in the window.
     fn cell(&self, x: f32, y: f32) -> (f32, f32) {
         let Some(p) = self.a.current() else { return (0.0, 0.0) };
         let (cw, ch, s) = (self.a.font.m.w as f32, self.a.font.m.h as f32, self.a.scale);
@@ -88,24 +113,165 @@ impl Demo {
     }
 }
 
-/// Desde dónde mirar la esquina de arriba.
+impl Demo {
+    /// With the welcome from `cfg`, `play` seconds after appearing.
+    fn hello(&mut self, cfg: &Config, play: Option<f32>) {
+        let (_, v) = sysinfo::sample();
+        let Some(id) = self.a.tab().map(|t| t.focus) else { return };
+        self.a.cfg.welcome = cfg.welcome.clone();
+        // Still, with everything in place.
+        self.a.cfg.general.animations = play.is_some();
+        self.a.hour = Some(10);
+        self.a.set_facts(sysinfo::known());
+        self.a.set_vitals(v);
+        self.a.greet(id);
+        self.a.render(self.now);
+        self.a.cmds.clear();
+        self.hello_at(self.now, play.unwrap_or(9.0));
+        self.say(prompt());
+    }
+
+    /// The welcome that appeared at `t0`, `t` seconds later.
+    fn hello_at(&mut self, t0: f64, t: f32) {
+        let (_, v) = sysinfo::sample();
+        if let Some(Hello::Shown(s)) = self.a.current_mut().map(|p| &mut p.hello) {
+            s.seen.cpu = v.cpu.map(|c| c * (1.0 - (-t * 5.0).exp()));
+            s.stale = true;
+            self.now = t0 + f64::from(t.max(FIRST));
+        }
+    }
+
+    /// A couple of commands with the chosen prompt.
+    fn prompt(&mut self, cfg: &Config, w: f32) {
+        let f = sysinfo::known();
+        let small = w < 300.0;
+        let logo = crate::welcome::brand(&f.ids).map(|b| b.0);
+        let dir = if small { "~/web".to_string() } else { format!("~/{}", tr("project")) };
+        let user = if small || f.user.is_empty() { "ana" } else { &f.user };
+        let branch = if w < 120.0 { "" } else { "main" };
+        let now = crate::prompt::Now { user, dir: &dir, branch, env: "", clock: "10:24", root: false, failed: false };
+        // With no style, the one almost everybody has.
+        let line = crate::prompt::render(&cfg.prompt, logo, &now).unwrap_or_else(|| format!("{user}:{dir}$ "));
+        self.say(&format!("{}ls\r\n\x1b[34msrc  docs\x1b[0m  {}\r\n", line.trim_start(), tr("README")));
+        self.say(&line);
+    }
+}
+
+impl Demo {
+    /// A half-typed command, with what it takes for the rest to be suggested.
+    fn ghost(&mut self, typed: &str) {
+        let (Some(id), notes) = (self.a.tab().map(|t| t.focus), tr("notes")) else { return };
+        let history = vec!["git push origin main".into()];
+        self.a.set_shelf(Arc::new(Shelf { history, programs: vec!["git".into()] }));
+        self.a.set_folder(Folder { path: "/".into(), names: vec![(format!("{notes}.txt"), false)] });
+        self.a.set_proc(id, Proc { name: "bash".into(), cwd: "/".into(), ..Proc::default() });
+        self.say(&format!("\r\x1b[K{}{typed}", prompt()));
+        self.a.suggest_still();
+    }
+
+    /// A password with `n` letters already typed, the last one `age` seconds ago.
+    fn secret(&mut self, id: PaneId, n: usize, age: f64, each: f64) {
+        self.a.set_secret(id, true);
+        let now = self.now;
+        if let Some(p) = self.a.panes.get_mut(&id) {
+            p.secret.show(n, now, age, each);
+        }
+    }
+
+    /// Both things at once, at `t` seconds.
+    fn typing(&mut self, t: f32) {
+        const TYPED: &str = "git pu";
+        // It types it, accepts it, and starts over so that it stays in view.
+        let step = |from: f32| ((t - from) / 0.13).clamp(0.0, TYPED.len() as f32) as usize;
+        let full = "git push origin main";
+        let typed = match t {
+            _ if t < 2.4 => &TYPED[..step(0.4)],
+            _ if t < 3.5 => full,
+            _ => &TYPED[..step(3.6)],
+        };
+        self.ghost(typed);
+        let Some(id) = self.a.tab().and_then(|t| t.root.leaves().into_iter().find(|p| *p != t.focus)) else { return };
+        let since = f64::from(t) - 0.8;
+        let n = ((since / 0.24).ceil().max(0.0) as usize).min(LETTERS);
+        self.secret(id, n, since - n.saturating_sub(1) as f64 * 0.24, 0.24);
+    }
+}
+
+/// Where to look at the top corner from.
 fn corner(a: &App) -> (f32, f32) {
     let m = a.chrome.margin();
     ((m - 14.0).max(0.0), (m - 12.0).max(0.0))
 }
 
-/// El dibujo, y qué parte mirar (en puntos de la ventana): sin eso, todo.
+/// The drawing, and which part to look at (in window points): without that, all of it.
 pub struct Shown {
     pub pix: Pixmap,
-    /// Lo que mide la ventana con su sombra, y dónde empieza lo que se mira.
+    /// The size of the window with its shadow, and where the part being looked at starts.
     pub size: (f32, f32),
     pub from: (f32, f32),
-    /// Para apoyar algo encima: dónde quedó lo importante.
+    /// To place something on top: where the important part ended up.
     pub spot: (f32, f32),
 }
 
-/// Dibuja `s` para que entre en `w` × `h` puntos. `play`: segundos desde que se le puso el
-/// puntero encima.
+/// A running preview: the same terminal, frame by frame. Building it again for each one cost
+/// more than all the rest of the window.
+pub struct Reel {
+    key: ReelKey,
+    d: Demo,
+    /// When it started, on the preview's clock, and where it is now.
+    t0: f64,
+    t: f32,
+    from: (f32, f32),
+    spot: (f32, f32),
+    k: f32,
+}
+
+/// Which preview, at what size, and with which version of the configuration.
+type ReelKey = (Shot, [u32; 3], u64);
+
+/// Like [`shot`], for the ones that move by themselves. `rev` changes with the configuration.
+#[allow(clippy::too_many_arguments)]
+pub fn reel(
+    kept: &mut Option<Reel>,
+    s: Shot,
+    (cfg, rev): (&Config, u64),
+    sys: &SystemLook,
+    fonts: &Fonts,
+    (w, h): (f32, f32),
+    scale: f32,
+    t: f32,
+) -> Option<(Shown, f32)> {
+    let key = (s, [w.to_bits(), h.to_bits(), scale.to_bits()], rev);
+    // If it starts over, it is built again.
+    let old = kept.take().filter(|r| r.key == key && r.t <= t);
+    let mut r = match old {
+        Some(mut r) => {
+            (r.d.now, r.t) = (r.t0 + f64::from(t), t);
+            match s {
+                Shot::Hello => r.d.hello_at(r.t0, t),
+                Shot::Typing => r.d.typing(t),
+                _ => r.d.a.show_job(r.d.now, t),
+            }
+            r.d.draw();
+            r
+        }
+        None => {
+            let (d, from, spot, k, _) = build(s, cfg, sys, fonts, (w, h), scale, Some(t))?;
+            // (`draw` leaves the clock one second further ahead.)
+            let ran = if s == Shot::Hello { t.max(FIRST) } else { t };
+            Reel { key, t0: d.now - 1.0 - f64::from(ran), t, d, from, spot, k }
+        }
+    };
+    let a = &mut r.d.a;
+    a.damage();
+    let shown = Shown { pix: a.pm.clone()?, size: a.size, from: r.from, spot: r.spot };
+    let k = r.k;
+    *kept = Some(r);
+    Some((shown, k))
+}
+
+/// Draws `s` so that it fits in `w` × `h` points. `play`: seconds since the pointer was placed
+/// over it.
 pub fn shot(
     s: Shot,
     cfg: &Config,
@@ -115,12 +281,29 @@ pub fn shot(
     scale: f32,
     play: Option<f32>,
 ) -> Option<(Shown, f32)> {
+    let (d, from, spot, k, fine) = build(s, cfg, sys, fonts, (w, h), scale, play)?;
+    let size = d.a.size;
+    let pix = if fine > 1 { shrink(&d.a.pm?, fine)? } else { d.a.pm? };
+    Some((Shown { pix, size, from, spot }, k))
+}
+
+/// Builds the terminal of a preview and draws it. Also returns where to look at it from, where
+/// the important part ended up, how much it is shrunk, and how many times larger it was drawn.
+fn build(
+    s: Shot,
+    cfg: &Config,
+    sys: &SystemLook,
+    fonts: &Fonts,
+    (w, h): (f32, f32),
+    scale: f32,
+    play: Option<f32>,
+) -> Option<(Demo, (f32, f32), (f32, f32), f32, usize)> {
     let mut cfg = cfg.clone();
     let t = play.unwrap_or(0.0);
     if !matches!(s, Shot::Letters | Shot::Lines) {
         cfg.text.size = 12.0;
     }
-    // Cuánto se achica: de cerca entran 15 letras.
+    // How much it is shrunk: up close, 15 letters fit.
     let k = match s {
         Shot::Window => w / 300.0,
         Shot::Corner | Shot::Bell => w / 130.0,
@@ -128,6 +311,21 @@ pub fn shot(
         Shot::PasteAsk | Shot::CloseAsk => w / 420.0,
         Shot::Toolbar => w / 190.0,
         Shot::Marks | Shot::Sticky | Shot::Split => w / 260.0,
+        Shot::Ghost | Shot::GhostFaint | Shot::GhostFile => w / 125.0,
+        Shot::Mask => w / 72.0,
+        Shot::MaskColor => w / 96.0,
+        Shot::Lock => w / 84.0,
+        // Close enough to tell one shape from another.
+        Shot::Cursor => w / 58.0,
+        // When large they show at their usual size.
+        // The largest one takes 68 columns and 21 rows.
+        Shot::Hello => (w / 640.0).min(h / 480.0).min(1.0),
+        // When small what matters is the shape of the tips: less text and closer.
+        Shot::Prompt if w < 120.0 => w / 245.0,
+        Shot::Prompt if w < 300.0 => w / 325.0,
+        Shot::Work if w < 300.0 => w / 440.0,
+        Shot::Prompt => 1.2,
+        Shot::Work | Shot::Typing => 1.0,
         _ => w / 165.0,
     };
     let (vw, vh) = (w / k, h / k);
@@ -136,16 +334,21 @@ pub fn shot(
     let size = match s {
         Shot::Window => (vw - 36.0, vh - 30.0),
         Shot::Corner | Shot::Bell | Shot::Root => (vw * 2.0, vh * 2.0),
+        // A bit extra: shrinking it loses the remainder of the division.
+        Shot::Hello | Shot::Prompt | Shot::Work | Shot::Typing => (vw + 3.0 / k, vh + top + 3.0 / k),
         _ => (vw, vh + top),
     };
-    let mut d = Demo::new(&cfg, sys, fonts, size, scale * k, !window);
+    // With letters two or three pixels tall the cells do not keep their proportions: those are made
+    // larger and then shrunk.
+    let fine = if matches!(s, Shot::Hello | Shot::Prompt | Shot::Work) && k < 0.7 { 3 } else { 1 };
+    let mut d = Demo::new(&cfg, sys, fonts, size, scale * k * fine as f32, !window);
     let a = &mut d.a;
     let mut from = if window { (0.0, 0.0) } else { (0.0, top) };
     let mut spot = (vw * 0.5, vh * 0.5);
-    let hello = tr("hola");
+    let hello = tr("hello");
     match s {
         Shot::Window => {
-            let (a, b) = (tr("proyecto"), tr("LEEME"));
+            let (a, b) = (tr("project"), tr("README"));
             d.say(&format!("\x1b[32m➜\x1b[0m \x1b[34m{a}\x1b[0m ls\r\n\x1b[34msrc\x1b[0m  \x1b[34mdocs\x1b[0m  {b}\r\n\x1b[32m➜\x1b[0m "));
         }
         Shot::Corner => {
@@ -153,27 +356,28 @@ pub fn shot(
             from = corner(&d.a);
         }
         Shot::Colors => {
-            let (a, b, c, e) = (tr("fotos"), tr("bien"), tr("ojo"), tr("mal"));
+            let (a, b, c, e) = (tr("photos"), tr("good"), tr("hmm"), tr("bad"));
             d.say(&format!(
                 "\x1b[32m➜ \x1b[0mls \x1b[2m-a\x1b[0m\r\n\x1b[34msrc \x1b[35m{a} \x1b[36mtmp\x1b[0m\r\n\x1b[32m{b} \x1b[33m{c} \x1b[31m{e}\x1b[0m"
             ));
         }
         Shot::Faint => {
             let c = if theme::is_dark(&d.a.cfg, sys) { [235, 236, 237] } else { [255, 254, 253] };
-            let (x, y, z) = (tr("un texto"), tr("que casi"), tr("no se lee"));
+            let (x, y, z) = (tr("a text"), tr("you can"), tr("barely see"));
             d.say(&format!(
                 "\x1b[38;5;{}m{x}\r\n\x1b[38;5;{}m{y}\r\n\x1b[38;5;{}m{z}\x1b[0m\x1b[?25l",
                 c[0], c[1], c[2]
             ));
         }
         Shot::Letters => d.say(&format!("\x1b[?25lAa Bb 123\r\n{hello}")),
-        Shot::Lines => d.say(&format!("\x1b[?25l{}\r\n{}\r\n{}", tr("una línea"), tr("otra más"), tr("y otra"))),
+        Shot::Lines => d.say(&format!("\x1b[?25l{}\r\n{}\r\n{}", tr("one line"), tr("one more"), tr("another"))),
         Shot::Ligatures => d.say("\x1b[?25la -> b => c\r\nx != y <= z"),
         Shot::Bold => {
-            let (b, r, g) = (tr("azul"), tr("rojo"), tr("verde"));
+            let (b, r, g) = (tr("blue"), tr("red"), tr("green"));
             d.say(&format!("\x1b[?25l\x1b[34m{b}\r\n\x1b[1;34m{b}\x1b[0m\r\n\x1b[1;31m{r} \x1b[1;32m{g}\x1b[0m"));
         }
-        Shot::Cursor | Shot::Blink | Shot::AccentCursor => {
+        Shot::Cursor => d.say("Aa"),
+        Shot::Blink | Shot::AccentCursor => {
             d.say(&format!("\x1b[32m➜\x1b[0m {hello}"));
             if s == Shot::Blink {
                 d.draw();
@@ -185,7 +389,7 @@ pub fn shot(
         }
         Shot::Scrollbar => {
             for i in 0..40 {
-                d.say(&format!("{} {i}\r\n", tr("línea")));
+                d.say(&format!("{} {i}\r\n", tr("line")));
             }
             d.draw();
             let (now, ch) = (d.now + 0.5, d.a.font.m.h);
@@ -195,7 +399,7 @@ pub fn shot(
             d.now = now;
         }
         Shot::Selected => {
-            let (a, b) = (tr("copiar"), tr("esto"));
+            let (a, b) = (tr("copy"), tr("this"));
             d.say(&format!("\x1b[32m➜\x1b[0m {a} {b}"));
             let (from, n) = (3 + a.chars().count(), b.chars().count());
             if let Some(p) = d.a.current_mut() {
@@ -207,12 +411,12 @@ pub fn shot(
         }
         Shot::Gliding => {
             for i in 1..30 {
-                d.say(&format!("{} {i}\r\n", tr("línea")));
+                d.say(&format!("{} {i}\r\n", tr("line")));
             }
             d.draw();
             let (now, ch, smooth) = (d.now, d.a.font.m.h as f32, d.a.cfg.r#use.smooth_scroll);
             if let Some(p) = d.a.current_mut() {
-                // Con la opción, pasa por la mitad de un renglón; sin ella, salta de a uno.
+                // With the option, it passes through half a row; without it, it jumps one at a time.
                 let pos =
                     ch * (6.0 + 5.0 * (f64::from(t) * 1.3).sin() as f32) + if play.is_none() { ch * 0.45 } else { 0.0 };
                 let pos = if smooth { pos } else { (pos / ch).round() * ch };
@@ -221,7 +425,7 @@ pub fn shot(
         }
         Shot::PasteAsk => {
             d.a.cfg.r#use.paste_warning = true;
-            d.a.paste(&format!("cd {}\nmake\nmake install\n", tr("proyecto")));
+            d.a.paste(&format!("cd {}\nmake\nmake install\n", tr("project")));
         }
         Shot::CloseAsk => {
             d.say(&format!("{}make\r\n\x1b]133;C\x07", prompt()));
@@ -242,8 +446,8 @@ pub fn shot(
             }
         }
         Shot::Marks => {
-            d.say(&ran("make", tr("listo"), 0));
-            d.say(&ran("make test", tr("falló"), 1));
+            d.say(&ran("make", tr("done"), 0));
+            d.say(&ran("make test", tr("failed"), 1));
             d.say(prompt());
         }
         Shot::Toolbar => {
@@ -256,8 +460,8 @@ pub fn shot(
             spot = (x, y - top);
         }
         Shot::Sticky => {
-            let long: String = (1..30).map(|i| format!("{} {i}\n", tr("archivo"))).collect();
-            d.say(&ran(&format!("ls {}", tr("fotos")), &long, 0));
+            let long: String = (1..30).map(|i| format!("{} {i}\n", tr("file"))).collect();
+            d.say(&ran(&format!("ls {}", tr("photos")), &long, 0));
             d.say(prompt());
             d.draw();
             let (now, ch) = (d.now, d.a.font.m.h);
@@ -277,16 +481,117 @@ pub fn shot(
             d.say(&format!("\x1b[32m➜\x1b[0m {hello}\r\n\x1b[34msrc  docs\x1b[0m"));
             d.a.split(true);
             d.draw();
-            d.say(&format!("\x1b[32m➜\x1b[0m {}\r\n\x1b[34m{}\x1b[0m", tr("chau"), tr("fotos")));
+            d.say(&format!("\x1b[32m➜\x1b[0m {}\r\n\x1b[34m{}\x1b[0m", tr("bye"), tr("photos")));
+        }
+        Shot::Hello => d.hello(&cfg, play),
+        Shot::Prompt => d.prompt(&cfg, w),
+        Shot::Work => {
+            let list = ["mesa-dri-drivers", "kernel-core", "qt6-qtbase", "plasma-desktop", "firefox"];
+            d.say(&format!("{}sudo dnf upgrade\r\n\x1b]133;C\x07", prompt()));
+            if cfg.work.at == WorkAt::Text {
+                for (i, n) in list[1..3].iter().enumerate() {
+                    let cols = d.a.current().map_or(80, |p| p.term.cols());
+                    d.say(&format!("{}\r\n", live::show_row(i + 1, n, 1.0, cols)));
+                }
+                d.say("\r\n");
+            } else {
+                for (i, n) in list.iter().enumerate() {
+                    d.say(&format!("[{:2}/12] {n:<16} 100%\r\n", i + 1));
+                }
+            }
+            // The one the option asks for, even if it is off.
+            d.a.cfg.work = crate::config::Work { card: true, ..cfg.work };
+            let now = d.now;
+            d.a.show_job(now, play.unwrap_or(2.9));
+        }
+        Shot::Typing => {
+            // Here the update is only the excuse: without its card.
+            d.a.cfg.work.card = false;
+            d.a.split(true);
+            d.draw();
+            let ask = tr("Password");
+            d.say(&format!("{}sudo dnf upgrade\r\n\x1b]133;C\x07{ask}: \x1b[?25l", prompt()));
+            let first = d.a.tab().map(|t| t.root.leaves()[0]);
+            first.into_iter().for_each(|id| d.a.focus_pane(id));
+            d.say(prompt());
+            d.typing(play.unwrap_or(TYPING as f32));
+        }
+        Shot::Ghost => d.ghost("git p"),
+        // Almost all suggestion, which is what changes.
+        Shot::GhostFaint => d.ghost("g"),
+        Shot::GhostFile => d.ghost(&format!("cat {}", tr("notes").chars().take(2).collect::<String>())),
+        Shot::Mask | Shot::MaskColor | Shot::Lock => {
+            d.a.cfg.typing.lock &= s == Shot::Lock;
+            if let Some(id) = d.a.tab().map(|t| t.focus) {
+                let all = if s == Shot::MaskColor { 6 } else { 4 } - usize::from(s == Shot::Lock);
+                // With the pointer over it, it is typed again, over and over.
+                let t = f64::from(t) % (0.3 * all as f64 + 1.4);
+                let n = if play.is_some() { ((t / 0.3) as usize + 1).min(all) } else { all };
+                let age = if play.is_some() { t - 0.3 * (n - 1) as f64 } else { 9.0 };
+                d.secret(id, n, age, 0.3);
+            }
         }
     }
+    let secret = matches!(s, Shot::Mask | Shot::MaskColor | Shot::Lock | Shot::Typing);
+    let once = secret || matches!(s, Shot::Scrollbar | Shot::Hello | Shot::Work);
     if s != Shot::Blink {
         d.draw();
-        if !matches!(d.a.cfg.r#use.bell, Bell::Flash) && s != Shot::Scrollbar {
+        if !matches!(d.a.cfg.r#use.bell, Bell::Flash) && !once {
             d.draw();
         }
     }
-    let a = d.a;
-    let size = a.size;
-    Some((Shown { pix: a.pm?, size, from, spot }, k))
+    Some((d, from, spot, k, fine))
+}
+
+/// Shrinks it `n` times: each dot is the average of the ones it replaces.
+fn shrink(pm: &Pixmap, n: usize) -> Option<Pixmap> {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    let mut out = Pixmap::new((w / n) as u32, (h / n) as u32)?;
+    let (from, cols) = (pm.data(), w / n);
+    for (i, px) in out.data_mut().chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % cols * n, i / cols * n);
+        let mut sum = [0u32; 4];
+        for row in y..y + n {
+            for p in from[(row * w + x) * 4..][..n * 4].chunks_exact(4) {
+                sum.iter_mut().zip(p).for_each(|(s, v)| *s += u32::from(*v));
+            }
+        }
+        px.iter_mut().zip(sum).for_each(|(p, s)| *p = (s / (n * n) as u32) as u8);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Greeting;
+
+    /// The one reused from one frame to the next looks the same as one built again for each.
+    #[test]
+    fn running_equals_from_scratch() {
+        let (sys, fonts) = (SystemLook { dark: true, accent: None }, Fonts::load());
+        let mut cfg = Config::factory();
+        let cases = [Greeting::Cards, Greeting::Classic, Greeting::Dials, Greeting::Banner, Greeting::Ribbon]
+            .into_iter()
+            .map(|g| (Shot::Hello, g))
+            .chain([(Shot::Work, Greeting::Cards), (Shot::Work, Greeting::None), (Shot::Typing, Greeting::None)]);
+        for (s, g) in cases {
+            cfg.welcome.style = g;
+            cfg.work.at = if g == Greeting::None { WorkAt::Right } else { WorkAt::Text };
+            let mut kept = None;
+            for t in [0.0, 0.05, 0.3, 0.9, 1.5, 4.0, 5.2, 6.5] {
+                let size = (672.0, 356.0);
+                let (a, _) = reel(&mut kept, s, (&cfg, 1), &sys, &fonts, size, 1.0, t).unwrap();
+                let (b, _) = shot(s, &cfg, &sys, &fonts, size, 1.0, Some(t)).unwrap();
+                assert_eq!((a.pix.width(), a.pix.height(), a.from), (b.pix.width(), b.pix.height(), b.from));
+                let n = a.pix.data().chunks_exact(4).zip(b.pix.data().chunks_exact(4));
+                let bad = n.filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 16)).count();
+                assert!(bad < 60, "{s:?} {g:?} at {t} s: {bad} different pixels");
+            }
+            // With another configuration, or if it starts over, it is built again.
+            let t0 = kept.as_ref().unwrap().t;
+            reel(&mut kept, s, (&cfg, 2), &sys, &fonts, (672.0, 356.0), 1.0, 0.1).unwrap();
+            assert!(kept.unwrap().t < t0);
+        }
+    }
 }

@@ -1,4 +1,4 @@
-//! La paleta: un solo lugar para buscar acciones, pestañas, comandos ya usados y conexiones.
+//! The palette: a single place to search actions, tabs, commands already used and connections.
 
 use crate::anim::ease_out_cubic;
 use crate::field::Field;
@@ -14,9 +14,9 @@ use crate::ui::{Input, Key, note_control};
 pub enum Choice {
     Pick(Pick),
     Tab(u64),
-    /// Escribir este comando (sin ejecutarlo).
+    /// Type this command (without running it).
     Type(String),
-    /// Abrir una pestaña con este programa.
+    /// Open a tab with this program.
     Run(Vec<String>),
 }
 
@@ -26,7 +26,7 @@ pub struct Item {
     pub glyph: &'static str,
     pub hint: String,
     pub what: Choice,
-    /// Lo que se puede escribir para encontrarlo, además del nombre.
+    /// What can be typed to find it, besides the name.
     pub also: &'static str,
 }
 
@@ -38,7 +38,7 @@ const PAD: f32 = 6.0;
 pub struct CommandPalette {
     pub field: Field,
     items: Vec<Item>,
-    /// Los que coinciden, en orden.
+    /// The ones that match, in order.
     list: Vec<usize>,
     selected: usize,
     scroll: usize,
@@ -46,7 +46,7 @@ pub struct CommandPalette {
     open_t0: f64,
 }
 
-/// Sin acentos ni mayúsculas, para buscar.
+/// Without accents or capitals, for searching.
 fn plain(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
@@ -63,7 +63,7 @@ fn plain(s: &str) -> String {
         .collect()
 }
 
-/// Cuánto se parece: `None` si falta alguna de las palabras.
+/// How similar it is: `None` if any of the words is missing.
 fn score(text: &str, query: &str) -> Option<usize> {
     let mut total = 0;
     for w in query.split_whitespace() {
@@ -119,7 +119,7 @@ impl CommandPalette {
         now - self.open_t0 < 0.18
     }
 
-    /// `Err(())`: se cerró sin elegir.
+    /// `Err(())`: it was closed without choosing.
     pub fn frame(
         &mut self,
         p: &mut Painter,
@@ -150,7 +150,7 @@ impl CommandPalette {
         panel(p, pal, r, 14.0);
         p.glyph("search", Rect::new(r.x + 16.0, r.y + 16.0, 17.0, 17.0), pal.fg_dim);
         let fr = Rect::new(r.x + 44.0, r.y + 6.0, r.w - 60.0, HEAD_H - 12.0);
-        self.field.draw(p, pal, fr, 14.5, tr("Qué querés hacer"), true);
+        self.field.draw(p, pal, fr, 14.5, tr("What do you want to do"), true);
         p.fill_rect(Rect::new(r.x + 1.0, r.y + HEAD_H - 1.0, r.w - 2.0, 1.0), pal.separator);
 
         let rows = ((r.h - HEAD_H - 2.0 * PAD) / ROW_H).round() as usize;
@@ -162,15 +162,19 @@ impl CommandPalette {
         }
         if n == 0 {
             let row = Rect::new(r.x + 18.0, r.y + HEAD_H + PAD, r.w - 36.0, ROW_H);
-            p.text_in(tr("No hay nada con ese nombre"), row, 13.0, Weight::Regular, pal.fg_dim, HAlign::Left);
+            p.text_in(tr("Nothing with that name"), row, 13.0, Weight::Regular, pal.fg_dim, HAlign::Left);
         }
-        for k in 0..rows.min(n.saturating_sub(self.scroll)) {
+        let shown = rows.min(n.saturating_sub(self.scroll));
+        let row_at = |k: usize| Rect::new(r.x + PAD, r.y + HEAD_H + PAD + k as f32 * ROW_H, r.w - 2.0 * PAD, ROW_H);
+        // Before drawing: otherwise the one that was selected further up stays painted too.
+        if input.moved() || input.just_released {
+            let over = (0..shown).find(|&k| input.hover(&row_at(k)));
+            self.selected = over.map_or(self.selected, |k| k + self.scroll);
+        }
+        for k in 0..shown {
             let i = k + self.scroll;
             let it = &self.items[self.list[i]];
-            let row = Rect::new(r.x + PAD, r.y + HEAD_H + PAD + k as f32 * ROW_H, r.w - 2.0 * PAD, ROW_H);
-            if input.hover(&row) && (input.moved() || input.just_released) {
-                self.selected = i;
-            }
+            let row = row_at(k);
             if self.selected == i {
                 p.fill_rrect(row.inset_xy(0.0, 1.0), 8.0, if input.holding(&row) { pal.pressed } else { pal.hover });
             }
@@ -184,13 +188,13 @@ impl CommandPalette {
                 let hr = Rect::new(row.right() - hw - 10.0, row.y, hw + 0.5, row.h);
                 p.text_in(&hint, hr, 11.5, Weight::Regular, pal.fg_dim, HAlign::Right);
             }
-            note_control("opción", &it.label, row, false);
+            note_control("option", &it.label, row, false);
             if input.clicked(&row) {
                 out = Some(Ok(it.what.clone()));
             }
         }
         if n > rows {
-            // Cuánto falta, a la derecha.
+            // How much is left, on the right.
             let track = Rect::new(r.right() - 5.0, r.y + HEAD_H + PAD, 3.0, rows as f32 * ROW_H);
             let h = (track.h * rows as f32 / n as f32).max(18.0);
             let y = track.y + (track.h - h) * self.scroll as f32 / (n - rows) as f32;
@@ -209,10 +213,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn busca_sin_acentos_y_por_palabras() {
-        assert!(score(&plain("Pestaña nueva"), "nueva pest").is_some());
-        assert!(score(&plain("Pestaña nueva"), "pestana").is_some());
-        assert!(score(&plain("Pestaña nueva"), "ventana").is_none());
-        assert!(score("copiar", "cop") < score("fotocopiar", "cop"));
+    fn searches_without_accents_and_by_words() {
+        assert!(score(&plain("Résumé search"), "resume sea").is_some());
+        assert!(score(&plain("Résumé search"), "search").is_some());
+        assert!(score(&plain("Résumé search"), "window").is_none());
+        assert!(score("copy", "cop") < score("photocopy", "cop"));
     }
 }

@@ -1,4 +1,4 @@
-//! El teclado y el mouse.
+//! The keyboard and the mouse.
 
 use super::{App, Cmd, Drag, Edge, Modal, Pointer, Then};
 use crate::actions::Action;
@@ -12,7 +12,7 @@ use termkyn_vt::keys::{self, Button, Input, Key, Kind, Mods, Mouse};
 use termkyn_vt::select::{Link, SelectMode, Selection};
 use termkyn_vt::term::{MouseMode, Shell};
 
-/// Lo que se puede tocar en la barra y en lo que flota sobre los paneles.
+/// What can be clicked in the bar and in what floats over the panes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
     Tab(u64),
@@ -23,19 +23,21 @@ pub enum Spot {
     FindPrev,
     FindNext,
     FindClose,
-    /// El resto del cuadro de búsqueda: no hace nada, pero no es texto de la terminal.
+    /// The rest of the search box: it does nothing, but it is not terminal text.
     Panel,
     CopyOutput(PaneId, u32),
     Again(PaneId, u32),
     Header(PaneId, u32),
     ToBottom(PaneId),
+    /// The close button of a job's card.
+    HideJob(PaneId),
 }
 
-/// Cuánto hay que correrse para que un clic pase a ser un arrastre.
+/// How far you have to move for a click to become a drag.
 const SLOP: f32 = 4.0;
 
 impl App {
-    /// Una tecla. Lo que escribe viene en `i.text`.
+    /// A key. What it types comes in `i.text`.
     pub fn key(&mut self, i: &Input, now: f64) {
         self.now = now;
         let was = self.mods;
@@ -61,7 +63,7 @@ impl App {
                 self.link_key(i);
                 return;
             }
-            // Pegar también anda adentro de un cuadro de texto.
+            // Pasting also works inside a text box.
             if matches!(self.keys.find(i), Some(Action::Paste)) || i.mods.ctrl && i.key == Key::Char('v') {
                 self.cmds.push(Cmd::Ask { primary: false });
                 return;
@@ -91,7 +93,7 @@ impl App {
             if c && self.copy() {
                 return;
             }
-            // En un programa, Ctrl+V puede ser otra cosa: solo se toma mientras se escribe un comando.
+            // In a program, Ctrl+V can be something else: it is only taken while a command is being typed.
             if v && self
                 .current()
                 .is_some_and(|p| matches!(p.term.shell, Shell::Input(..)) && p.term.kitty_flags() == 0)
@@ -106,10 +108,13 @@ impl App {
             }
             return;
         }
+        if self.accept(i) {
+            return;
+        }
         self.send(i);
     }
 
-    /// Le manda la tecla a los programas que escuchan.
+    /// Sends the key to the programs that are listening.
     fn send(&mut self, i: &Input) {
         let now = self.now;
         for id in self.targets() {
@@ -123,6 +128,7 @@ impl App {
                 let moved = p.to_bottom();
                 let had = p.selection.take().is_some();
                 self.dirty.text |= moved || had;
+                p.secret.typed(&b, now);
             }
             self.cmds.push(Cmd::Write(id, b));
         }
@@ -132,7 +138,7 @@ impl App {
         }
     }
 
-    /// Texto que llegó entero (de un método de entrada).
+    /// Text that arrived whole (from an input method).
     pub fn commit(&mut self, text: &str, now: f64) {
         self.now = now;
         self.preedit.clear();
@@ -151,12 +157,13 @@ impl App {
                 p.typed_at = now;
                 p.to_bottom();
                 p.selection = None;
+                p.secret.typed(text.as_bytes(), now);
             }
             self.cmds.push(Cmd::Write(id, text.as_bytes().to_vec()));
         }
     }
 
-    /// Lo que se está componiendo, todavía sin confirmar.
+    /// What is being composed, not confirmed yet.
     pub fn compose(&mut self, text: &str) {
         if self.preedit != text {
             self.preedit = text.into();
@@ -211,7 +218,7 @@ impl App {
         self.dirty.over = true;
     }
 
-    /// Pasa lo escrito al cuadro de búsqueda.
+    /// Passes what was typed to the search box.
     pub(super) fn find_typed(&mut self) {
         let typed = std::mem::take(&mut self.ui.typed);
         self.ui.keys.clear();
@@ -254,7 +261,7 @@ impl App {
         v * self.scale
     }
 
-    /// El puntero se movió (en puntos lógicos de la ventana).
+    /// The pointer moved (in logical points of the window).
     pub fn motion(&mut self, x: f32, y: f32, now: f64) {
         self.now = now;
         if self.ui.pos == Some((x, y)) {
@@ -302,12 +309,45 @@ impl App {
 
     pub fn leave(&mut self, now: f64) {
         self.now = now;
+        self.let_go();
         self.ui.pos = None;
         self.point();
         self.dirty.over |= self.modal.is_some();
     }
 
-    /// Qué hay bajo el puntero: la forma que toma y lo que se enciende.
+    /// The mouse leaves with a button pressed: the desktop took it (the screen was locked, the
+    /// window is being moved) and will never report that it was released.
+    fn let_go(&mut self) {
+        let Some(b) = self.held.take() else { return };
+        self.ui.down = false;
+        self.pressed_link = None;
+        if self.pressed.take().is_some() {
+            (self.dirty.bar, self.dirty.over) = (true, true);
+        }
+        let (x, y) = self.ui.pos.unwrap_or_default();
+        match self.drag.take() {
+            Some(Drag::App(id)) => {
+                self.report(id, Mouse::Release(b), x, y);
+            }
+            Some(Drag::Select(id)) => {
+                if self.panes.get(&id).is_some_and(|p| p.selection.is_some_and(|s| !s.is_empty())) {
+                    self.finish_select(id, x, y);
+                } else if let Some(p) = self.panes.get_mut(&id) {
+                    (p.selection, self.dirty.text) = (None, true);
+                }
+            }
+            Some(Drag::Tab { moved, .. }) => {
+                self.dirty.bar = true;
+                if moved {
+                    self.cmds.push(Cmd::Session);
+                }
+            }
+            Some(Drag::Bar(..)) => self.dirty.bars = true,
+            _ => {}
+        }
+    }
+
+    /// What is under the pointer: the shape it takes and what lights up.
     pub(super) fn point(&mut self) {
         let old = (self.hover_spot, self.hover_command, self.hover_bar);
         let mut shape = Pointer::Arrow;
@@ -347,7 +387,7 @@ impl App {
                 }
                 (None, _) => {}
             }
-            // Sobre los botones del comando, sigue siendo ese comando.
+            // Over the command's buttons, it is still that command.
             if let Some(Spot::CopyOutput(p, c) | Spot::Again(p, c)) = spot {
                 command = Some((p, c));
             }
@@ -407,7 +447,7 @@ impl App {
         (self.font.m.w, self.font.m.h)
     }
 
-    /// El enlace bajo el puntero, con Ctrl apretada (o si lo puso el programa).
+    /// The link under the pointer, with Ctrl pressed (or if the program set it).
     fn link_under(&self, id: PaneId, x: f32, y: f32) -> Option<Link> {
         if !self.mods.ctrl {
             return None;
@@ -426,7 +466,7 @@ impl App {
         Some(l)
     }
 
-    /// El comando cuyo renglón está bajo el puntero, si ya terminó.
+    /// The command whose row is under the pointer, if it already finished.
     fn command_under(&self, id: PaneId, x: f32, y: f32) -> Option<(PaneId, u32)> {
         let p = self.panes.get(&id).filter(|p| self.cfg.commands.toolbar && !p.term.in_alt())?;
         let (l, _) = p.cell_at(self.px(x), self.px(y), self.cell());
@@ -495,7 +535,7 @@ impl App {
             Hit::Content => {
                 if let Some(d) = self.divider_at(x, y).filter(|_| left) {
                     if self.count_click(x, y) == 2 {
-                        // Dos clics: mitad y mitad.
+                        // Double click: half and half.
                         if let Some(r) = self.tabs.get_mut(self.active).and_then(|t| t.root.ratio_at(&d.path)) {
                             *r = 0.5;
                         }
@@ -590,6 +630,7 @@ impl App {
                     self.dirty.text = true;
                 }
             }
+            Spot::HideJob(id) => self.hide_job(id),
             Spot::Tab(_) | Spot::Panel => {}
         }
     }
@@ -717,7 +758,7 @@ impl App {
         }
     }
 
-    /// Al seleccionar más allá del borde, la pantalla acompaña.
+    /// When selecting past the edge, the screen follows.
     pub(super) fn autoscroll(&mut self, dt: f32) -> bool {
         let (Some(Drag::Select(id)), Some((_, y))) = (self.drag.clone(), self.ui.pos) else { return false };
         let (py, ch, now) = (self.px(y), self.font.m.h, self.now);
@@ -746,14 +787,14 @@ impl App {
                 self.cmds.push(Cmd::Copy { text: text.clone(), primary: true });
                 if copy {
                     self.cmds.push(Cmd::Copy { text, primary: false });
-                    self.say(crate::i18n::tr("Copiado"), "copy");
+                    self.say(crate::i18n::tr("Copied"), "copy");
                 }
             }
             return;
         }
         p.selection = None;
         self.dirty.text = true;
-        // Un clic en lo que se está escribiendo lleva el cursor hasta ahí.
+        // A click on what is being typed takes the cursor there.
         let at = p.edge_at(px, py, cell);
         let (cx, cy) = p.term.cursor();
         let line = p.term.grid.top() + cy;
@@ -782,7 +823,7 @@ impl App {
         let Some(i) = self.tabs.iter().position(|t| t.id == id) else { return };
         self.tabs[i].x = x;
         let mid = x + self.tabs[i].w / 2.0;
-        // Cambia de lugar al pasar la mitad de la de al lado.
+        // It changes place on passing the middle of the one next to it.
         let w = self.tabs[i].w.max(1.0);
         let at = ((mid - self.strip.x + self.tab_scroll) / w).floor().clamp(0.0, (self.tabs.len() - 1) as f32) as usize;
         if at != i {
@@ -793,7 +834,7 @@ impl App {
         self.dirty.bar = true;
     }
 
-    /// La rueda: `dy` en topes (positivo: hacia arriba), o `exact` en puntos, si es un panel táctil.
+    /// The wheel: `dy` in notches (positive: up), or `exact` in points, if it is a touchpad.
     pub fn wheel(&mut self, dx: f32, dy: f32, exact: bool, now: f64) {
         self.now = now;
         let Some((x, y)) = self.ui.pos else { return };
@@ -832,7 +873,7 @@ impl App {
         let takes = p.term.modes.mouse != MouseMode::Off && !self.mods.shift;
         let arrows = p.term.in_alt() && p.term.modes.alt_scroll && !self.mods.shift;
         if takes && p.term.view == 0 || arrows {
-            // De a pasos enteros: lo que sobra queda para la próxima.
+            // In whole steps: what is left over is kept for the next one.
             let step = if takes && !exact { dy } else { lines };
             if self.wheel.signum() != step.signum() {
                 self.wheel = 0.0;
@@ -874,16 +915,16 @@ impl App {
         match target {
             Target::Open(t) => self.cmds.push(Cmd::Open(t)),
             Target::Folder(t) => {
-                self.say(tr("Es un programa: se abre la carpeta donde está"), "folder");
+                self.say(tr("It is a program: opening its folder instead"), "folder");
                 self.cmds.push(Cmd::Open(t));
             }
-            Target::No => self.say(tr("Ese enlace no se puede abrir desde acá"), "info"),
+            Target::No => self.say(tr("That link cannot be opened from here"), "info"),
         }
     }
 
-    // ------------------------------------------------------------ barra de desplazamiento
+    // ------------------------------------------------------------ scrollbar
 
-    /// La franja de la derecha del panel.
+    /// The strip on the right of the pane.
     pub(super) fn bar_strip(&self, id: PaneId) -> Option<Rect> {
         let p = self.panes.get(&id)?;
         Some(Rect::new(p.rect.right() - 11.0, p.rect.y + 2.0, 10.0, (p.rect.h - 5.0).max(0.0)))
@@ -896,7 +937,7 @@ impl App {
             && self.bar_strip(id).is_some_and(|r| x >= r.x)
     }
 
-    /// Dónde está la parte que se agarra.
+    /// Where the part you grab is.
     pub(super) fn thumb(&self, id: PaneId) -> Option<Rect> {
         let r = self.bar_strip(id)?;
         let p = self.panes.get(&id)?;
@@ -922,7 +963,7 @@ impl App {
         self.dirty.bars = true;
     }
 
-    /// El panel que está en esa dirección (para las pruebas y los atajos).
+    /// The pane in that direction (for the tests and the shortcuts).
     pub fn go(&mut self, d: Dir) -> bool {
         self.walk(d)
     }

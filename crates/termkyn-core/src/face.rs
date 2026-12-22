@@ -1,5 +1,5 @@
-//! Lo que tienen en común la ventana de la terminal y la de ajustes, para que el programa las
-//! maneje igual en Wayland y en X11.
+//! What the terminal window and the settings one have in common, so the program can
+//! handle them the same way on Wayland and on X11.
 
 use crate::app::{App, Pointer};
 use crate::chrome::Chrome;
@@ -10,7 +10,7 @@ use tiny_skia::Pixmap;
 
 pub trait Face {
     fn chrome(&self) -> &Chrome;
-    /// Cambió el estado de la ventana.
+    /// The window state changed.
     fn set_window(&mut self, w: WindowState);
     fn resize(&mut self, w: f32, h: f32, scale: f32);
     fn key(&mut self, i: &Input, now: f64);
@@ -29,19 +29,19 @@ pub trait Face {
     fn pointer(&self) -> Pointer;
     fn paste(&mut self, text: &str);
     fn close(&mut self);
-    /// ¿Se ve lo que hay detrás? (para pedir el desenfoque).
+    /// Can you see what is behind? (to request the blur).
     fn see_through(&self) -> bool;
 }
 
-/// Cómo está la ventana, según el escritorio.
+/// How the window is, according to the desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowState {
     pub active: bool,
     pub maximized: bool,
     pub fullscreen: bool,
-    /// El marco es propio (si no, lo dibuja el escritorio).
+    /// The frame is our own (otherwise, the desktop draws it).
     pub csd: bool,
-    /// Sin transparencia ni sombra: no hay quién las mezcle.
+    /// No transparency or shadow: there is nobody to blend them.
     pub flat: bool,
 }
 
@@ -52,7 +52,7 @@ impl Default for WindowState {
 }
 
 impl Chrome {
-    /// Aplica el estado. `true` si cambió la forma de la ventana.
+    /// Applies the state. `true` if the shape of the window changed.
     pub fn set(&mut self, w: WindowState) -> bool {
         let new = (w.csd && !w.fullscreen, w.maximized || w.fullscreen, w.flat);
         let old = (self.csd, self.maximized, self.flat);

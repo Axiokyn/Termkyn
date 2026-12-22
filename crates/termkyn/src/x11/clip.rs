@@ -1,4 +1,4 @@
-//! Copiar, pegar y soltar archivos en X11.
+//! Copying, pasting and dropping files on X11.
 
 use super::{Atoms, X11};
 use crate::screen::{Ev, WinId};
@@ -9,23 +9,23 @@ use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-/// A partir de acá, lo que se copia se manda en partes.
+/// From here on, what is copied is sent in chunks.
 const CHUNK: usize = 200 << 10;
 const MAX: usize = 64 << 20;
 
 pub struct Selections {
-    /// Una ventana que no se ve: es la dueña de lo copiado y la que recibe lo pegado.
+    /// A window that is not visible: it owns what was copied and receives what is pasted.
     owner: Window,
     clipboard: Option<Arc<str>>,
     primary: Option<Arc<str>>,
-    /// Lo que se pidió, y lo que va llegando.
+    /// What was requested, and what is arriving.
     wanted: Option<(WinId, bool)>,
     incoming: Option<Vec<u8>>,
     sending: Vec<Sending>,
     drag: Option<Drag>,
 }
 
-/// Algo largo que se le está mandando a otro programa.
+/// Something long being sent to another program.
 struct Sending {
     to: Window,
     prop: Atom,
@@ -34,7 +34,7 @@ struct Sending {
     at: usize,
 }
 
-/// Algo que se está arrastrando sobre una ventana.
+/// Something being dragged over a window.
 struct Drag {
     from: Window,
     win: Window,
@@ -82,7 +82,7 @@ impl X11 {
         }
         let s = if primary { Atom::from(AtomEnum::PRIMARY) } else { self.a.CLIPBOARD };
         (self.sel.wanted, self.sel.incoming) = (Some((id, false)), None);
-        let _ = self.c.convert_selection(self.sel.owner, s, self.a.UTF8_STRING, self.a.TERMKYN_PEGA, self.time);
+        let _ = self.c.convert_selection(self.sel.owner, s, self.a.UTF8_STRING, self.a.TERMKYN_PASTE, self.time);
     }
 
     fn take_property(&self, prop: Atom) -> Option<(Atom, Vec<u8>)> {
@@ -91,13 +91,13 @@ impl X11 {
         Some((r.type_, r.value))
     }
 
-    /// Llegó lo pedido (o el aviso de que viene en partes).
+    /// What was requested arrived (or the notice that it comes in chunks).
     pub fn selection_arrived(&mut self, e: &SelectionNotifyEvent) {
         if e.property == x11rb::NONE {
-            // No lo tienen en ese formato: el de antes.
+            // They don't have it in that format: the older one.
             if e.target == self.a.UTF8_STRING && self.sel.wanted.is_some() {
                 let latin = Atom::from(AtomEnum::STRING);
-                let _ = self.c.convert_selection(self.sel.owner, e.selection, latin, self.a.TERMKYN_PEGA, e.time);
+                let _ = self.c.convert_selection(self.sel.owner, e.selection, latin, self.a.TERMKYN_PASTE, e.time);
             } else {
                 self.sel.wanted = None;
             }
@@ -126,7 +126,7 @@ impl X11 {
 
     pub fn selection_property(&mut self, e: &PropertyNotifyEvent) {
         if e.window == self.sel.owner && e.state == Property::NEW_VALUE {
-            if self.sel.incoming.is_none() || ![self.a.TERMKYN_PEGA, self.a.TERMKYN_SUELTA].contains(&e.atom) {
+            if self.sel.incoming.is_none() || ![self.a.TERMKYN_PASTE, self.a.TERMKYN_DROP].contains(&e.atom) {
                 return;
             }
             let Some((_, part)) = self.take_property(e.atom) else { return };
@@ -140,7 +140,7 @@ impl X11 {
         } else if e.state == Property::DELETE
             && let Some(i) = self.sel.sending.iter().position(|s| s.to == e.window && s.prop == e.atom)
         {
-            // Ya leyó la parte anterior: va la que sigue. Una vacía dice que terminó.
+            // It already read the previous chunk: here goes the next one. An empty one says it is over.
             let s = &mut self.sel.sending[i];
             let end = (s.at + CHUNK).min(s.text.len());
             let part = &s.text.as_bytes()[s.at..end];
@@ -153,7 +153,7 @@ impl X11 {
         }
     }
 
-    /// Otro programa quiere lo que se copió.
+    /// Another program wants what was copied.
     pub fn selection_asked(&mut self, e: &SelectionRequestEvent) {
         let a = &self.a;
         let text = if e.selection == a.CLIPBOARD { &self.sel.clipboard } else { &self.sel.primary };
@@ -194,7 +194,7 @@ impl X11 {
         let _ = self.c.send_event(false, e.requestor, EventMask::NO_EVENT, n);
     }
 
-    // ------------------------------------------------------------ soltar archivos
+    // ------------------------------------------------------------ dropping files
 
     fn tell(&self, to: Window, kind: Atom, data: [u32; 5]) {
         let _ = self.c.send_event(false, to, EventMask::NO_EVENT, ClientMessageEvent::new(32, to, kind, data));
@@ -224,7 +224,7 @@ impl X11 {
                 (Some(g), Some(id)) => {
                     self.sel.wanted = Some((id, g.kind == a.TEXT_URIS));
                     self.sel.incoming = None;
-                    let _ = self.c.convert_selection(self.sel.owner, a.XdndSelection, g.kind, a.TERMKYN_SUELTA, d[2]);
+                    let _ = self.c.convert_selection(self.sel.owner, a.XdndSelection, g.kind, a.TERMKYN_DROP, d[2]);
                 }
                 _ => self.tell(d[0], a.XdndFinished, [e.window, 0, 0, 0, 0]),
             }

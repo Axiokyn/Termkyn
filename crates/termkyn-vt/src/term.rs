@@ -1,4 +1,4 @@
-//! La terminal: aplica lo interpretado a la pantalla y contesta lo que preguntan los programas.
+//! The terminal: applies what was parsed to the screen and answers what the programs ask.
 
 mod csi;
 mod kitty;
@@ -7,7 +7,7 @@ mod osc;
 mod tests;
 
 use crate::cell::{Attr, Cell, Clusters, Color, Extra, Extras};
-use crate::grid::{Grid, split_wide};
+use crate::grid::{Grid, Row, split_wide};
 use crate::image::{self, Image, Placement};
 use crate::parser::{Params, Parser, Sink};
 pub use osc::percent_decode;
@@ -16,60 +16,62 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
-/// Lo que la ventana tiene que saber.
+/// What the window has to know.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Title(String),
     Cwd(String),
     Bell,
-    /// Copiar esto al portapapeles (`true`: a la selección primaria).
+    /// Copy this to the clipboard (`true`: to the primary selection).
     Copy(String, bool),
     Notify {
         title: String,
         body: String,
     },
-    /// Cambió el avance de una tarea.
+    /// The progress of a task changed.
     Progress(Option<Progress>),
-    /// Empezó o terminó un comando (su número).
+    /// A command started or finished (its number).
     CommandStarted(u32),
     CommandDone(u32),
-    /// El programa cambió algún color.
+    /// The program changed some color.
     Colors,
 }
 
-/// El avance que informa un programa (OSC 9;4).
+/// The progress a program reports (OSC 9;4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Progress {
     Percent(u8),
     Error(u8),
     Paused(u8),
-    /// Trabajando, sin decir cuánto falta.
+    /// Working, without saying how much is left.
     Busy,
 }
 
-/// Un comando ejecutado, si el intérprete los marca.
+/// A command that was run, if the shell marks them.
 #[derive(Clone, Debug)]
 pub struct Command {
     pub id: u32,
     pub text: String,
+    /// It was typed with a leading space: that is so it does not get recorded.
+    pub private: bool,
     pub cwd: String,
     pub started: Instant,
     pub took: Option<Duration>,
     pub exit: Option<i32>,
 }
 
-/// En qué anda el intérprete de comandos.
+/// What the shell is up to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shell {
-    /// No avisa, o todavía no avisó nada.
+    /// It does not report, or has not reported anything yet.
     Unknown,
-    /// Está mostrando su aviso.
+    /// It is showing its prompt.
     Prompt,
-    /// Esperando que se escriba: desde qué columna y línea absoluta.
+    /// Waiting for typing: from which column and absolute line.
     Input(usize, usize),
-    /// Corre un comando.
+    /// Running a command.
     Running(u32),
-    /// Terminó uno y todavía no mostró el aviso.
+    /// One finished and the prompt has not been shown yet.
     Idle,
 }
 
@@ -85,7 +87,7 @@ pub enum CursorShape {
 pub enum MouseMode {
     #[default]
     Off,
-    /// Solo apretar (X10).
+    /// Press only (X10).
     Press,
     Click,
     Drag,
@@ -121,9 +123,9 @@ pub struct Modes {
     pub size_reports: bool,
     pub mouse: MouseMode,
     pub encoding: MouseEncoding,
-    /// `modifyOtherKeys` de xterm.
+    /// xterm's `modifyOtherKeys`.
     pub other_keys: u8,
-    /// Parpadeo pedido por el programa, si lo dijo.
+    /// Blinking requested by the program, if it said so.
     pub blink: Option<bool>,
     pub shape: Option<CursorShape>,
 }
@@ -155,7 +157,7 @@ impl Default for Modes {
     }
 }
 
-/// Los colores de base, que pone la ventana, para contestar cuando preguntan.
+/// The base colors, set by the window, to answer when asked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub fg: [u8; 3],
@@ -172,7 +174,7 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// El color `i` de los 256.
+    /// Color `i` of the 256.
     pub fn index(&self, i: u8) -> [u8; 3] {
         match i {
             0..=15 => self.palette[usize::from(i)],
@@ -185,7 +187,7 @@ impl Theme {
     }
 }
 
-/// Colores que cambió el programa.
+/// Colors the program changed.
 #[derive(Clone, Default)]
 pub struct Overrides {
     pub palette: HashMap<u8, [u8; 3]>,
@@ -194,7 +196,7 @@ pub struct Overrides {
     pub cursor: Option<[u8; 3]>,
 }
 
-/// Para abrir imágenes y datos comprimidos: lo pone la aplicación.
+/// To open images and compressed data: the application provides it.
 #[derive(Clone, Copy)]
 pub struct Decoders {
     pub image: fn(&[u8]) -> Option<Image>,
@@ -212,7 +214,7 @@ struct Saved {
     origin: bool,
 }
 
-/// Lo que cada pantalla (la principal y la alternativa) lleva por su cuenta.
+/// What each screen (the main one and the alternate one) keeps on its own.
 struct Screen {
     grid: Grid,
     saved: Saved,
@@ -227,21 +229,21 @@ pub struct Term {
     pub core: Core,
 }
 
-/// Todo menos el intérprete, que necesita prestarlo mientras lee.
+/// Everything but the parser, which has to lend it out while it reads.
 pub struct Core {
     pub grid: Grid,
-    /// La pantalla que no se ve (la principal, mientras un programa usa la alternativa).
+    /// The screen that is not shown (the main one, while a program uses the alternate one).
     other: Option<Box<Screen>>,
     pub clusters: Clusters,
     pub extras: Extras,
     x: usize,
     y: usize,
-    /// Se escribió en la última columna: la próxima letra va al renglón de abajo.
+    /// The last column was written: the next letter goes to the row below.
     pending: bool,
     saved: Saved,
     pen: Cell,
     pen_extra: Extra,
-    /// Cuál de los cuatro juegos de caracteres es el de líneas.
+    /// Which of the four character sets is the line drawing one.
     sets: [bool; 4],
     gl: usize,
     top: usize,
@@ -255,23 +257,23 @@ pub struct Core {
     pub title: String,
     titles: Vec<String>,
     pub cwd: String,
-    /// Cuántas líneas para atrás se está mirando (0: el final).
+    /// How many lines back is being looked at (0: the end).
     pub view: usize,
-    /// Lo que hay que mandarle al programa.
+    /// What has to be sent to the program.
     pub reply: Vec<u8>,
     pub events: Vec<Event>,
-    /// El programa pidió que no se dibuje hasta que termine.
+    /// The program asked for no drawing until it finishes.
     pub sync: Option<Instant>,
     pub shell: Shell,
     prompt_id: u32,
-    /// El intérprete dibuja de nuevo solo el último renglón de su aviso.
+    /// The shell redraws only the last row of its prompt.
     redraw_last: bool,
     redraws: bool,
-    /// Dónde empieza el renglón de «sigue abajo» de un comando de varias líneas.
+    /// Where the “continues below” row of a multi-line command starts.
     secondary: Option<usize>,
     pub commands: VecDeque<Command>,
     pub progress: Option<Progress>,
-    /// Tamaño de una celda en píxeles.
+    /// Size of a cell in pixels.
     pub cell_px: (u16, u16),
     pub decoders: Option<Decoders>,
     images: kitty::Store,
@@ -333,13 +335,13 @@ impl Term {
         self.parser.feed(data, &mut self.core);
     }
 
-    /// Vuelve todo a como estaba al abrir (lo del historial queda).
+    /// Puts everything back as it was on opening (what is in the history stays).
     pub fn reset(&mut self) {
         self.parser = Parser::default();
         self.core.full_reset();
     }
 
-    /// Cambia el tamaño.
+    /// Changes the size.
     pub fn resize(&mut self, cols: usize, rows: usize) {
         self.core.resize(cols.max(1), rows.max(1));
     }
@@ -371,32 +373,32 @@ impl Core {
         self.grid.rows
     }
 
-    /// Columna y renglón del cursor.
+    /// Column and row of the cursor.
     pub fn cursor(&self) -> (usize, usize) {
         (self.x, self.y)
     }
 
-    /// ¿Hay un programa a pantalla completa?
+    /// Is there a full-screen program?
     pub fn in_alt(&self) -> bool {
         self.other.is_some()
     }
 
-    /// Lo que pidió el programa para el teclado (protocolo de Kitty).
+    /// What the program asked for the keyboard (Kitty protocol).
     pub fn kitty_flags(&self) -> u8 {
         self.kitty.last().copied().unwrap_or(0)
     }
 
-    /// El número absoluto de la primera línea que se está mirando.
+    /// The absolute number of the first line being looked at.
     pub fn view_top(&self) -> usize {
         self.grid.top() - self.view.min(self.grid.history())
     }
 
-    /// Se mueve por el historial (positivo: para atrás).
+    /// Moves through the history (positive: back).
     pub fn scroll_view(&mut self, by: isize) {
         self.view = self.view.saturating_add_signed(by).min(self.grid.history());
     }
 
-    /// Muestra la línea absoluta `abs` en el renglón `at` de la vista.
+    /// Shows absolute line `abs` at row `at` of the view.
     pub fn show_line(&mut self, abs: usize, at: usize) {
         let top = abs.saturating_sub(at);
         self.view = self.grid.top().saturating_sub(top).min(self.grid.history());
@@ -407,7 +409,7 @@ impl Core {
         self.commands.get(i)
     }
 
-    /// La pantalla principal, se vea o no.
+    /// The main screen, shown or not.
     pub fn main_grid(&self) -> &Grid {
         self.other.as_ref().map_or(&self.grid, |o| &o.grid)
     }
@@ -420,7 +422,7 @@ impl Core {
         self.view = self.view.min(self.grid.history());
     }
 
-    /// Borra el historial y lo que hay en pantalla, menos el renglón donde se está escribiendo.
+    /// Clears the history and what is on screen, except the row being typed on.
     pub fn clear_all(&mut self) {
         if self.in_alt() {
             return;
@@ -437,7 +439,7 @@ impl Core {
         self.drop_commands();
     }
 
-    /// El renglón donde empieza el aviso que se está mostrando.
+    /// The row where the prompt being shown starts.
     fn prompt_row(&self) -> Option<usize> {
         if !matches!(self.shell, Shell::Prompt | Shell::Input(..)) {
             return None;
@@ -445,7 +447,7 @@ impl Core {
         (0..=self.y).rev().find(|&y| self.grid.row(y).prompt == self.prompt_id)
     }
 
-    /// Olvida los comandos que ya no están en el historial.
+    /// Forgets the commands that are no longer in the history.
     fn drop_commands(&mut self) {
         if let Shell::Running(_) = self.shell {
             return;
@@ -467,7 +469,7 @@ impl Core {
                 main.pending = false;
                 main.saved.x = main.saved.x.min(cols - 1);
                 main.saved.y = main.saved.y.min(rows - 1);
-                // Si se achica, que el cursor siga a la vista.
+                // If it shrinks, the cursor should stay in view.
                 let over = (self.y + 1).saturating_sub(rows);
                 if over > 0 {
                     self.grid.scroll_up(0, self.grid.rows - 1, over, Cell::default(), false);
@@ -499,7 +501,7 @@ impl Core {
         }
     }
 
-    /// Desde qué renglón va a dibujar de nuevo el intérprete si cambia el ancho.
+    /// From which row the shell is going to redraw if the width changes.
     fn redraw_from(&self, cols: usize) -> Option<usize> {
         if self.in_alt() || cols == self.cols() || !self.redraws {
             return None;
@@ -508,7 +510,7 @@ impl Core {
         if !self.redraw_last {
             return Some(first);
         }
-        // El último renglón del aviso, desde donde empieza esa línea.
+        // The last row of the prompt, from where that line starts.
         let Shell::Input(_, line) = self.shell else { return None };
         let line = self.secondary.unwrap_or(line);
         let mut y = line.checked_sub(self.grid.top())?.min(self.y);
@@ -518,8 +520,8 @@ impl Core {
         Some(y)
     }
 
-    /// Cambió el tamaño de la letra: las imágenes la acompañan y siguen ocupando las mismas celdas.
-    /// Dice si cambió.
+    /// The font size changed: the images go along with it and keep taking the same cells.
+    /// Tells whether it changed.
     pub fn set_cell_px(&mut self, new: (u16, u16)) -> bool {
         let old = std::mem::replace(&mut self.cell_px, new);
         if old == new {
@@ -530,7 +532,7 @@ impl Core {
         for p in self.grid.images_mut().chain(other) {
             p.dx = scale(p.dx.into(), new.0, old.0) as u16;
             p.dy = scale(p.dy.into(), new.1, old.1) as u16;
-            // Cero quiere decir «lo que midan las celdas».
+            // Zero means “whatever the cells measure”.
             let side = |v: u32, new, old| if v == 0 { 0 } else { scale(v, new, old).max(1) };
             p.px = (side(p.px.0, new.0, old.0), side(p.px.1, new.1, old.1));
         }
@@ -543,7 +545,7 @@ impl Core {
         self.say(&format!("\x1b[48;{r};{c};{h};{w}t"));
     }
 
-    /// Avisa que cambió entre claro y oscuro, si el programa lo pidió.
+    /// Reports a change between light and dark, if the program asked for it.
     pub fn set_theme(&mut self, t: Theme) {
         let changed = t.dark != self.theme.dark;
         self.theme = t;
@@ -565,10 +567,10 @@ impl Core {
         Cell { bg: self.pen.bg, ..Cell::default() }
     }
 
-    /// Anota el enlace y el color del subrayado en uso.
+    /// Records the link and the underline color in use.
     fn set_extra(&mut self) {
         let id = self.extras.intern(&self.pen_extra).or_else(|| {
-            // Tabla llena: soltar los que ya no están en ninguna línea.
+            // Table full: drop the ones no longer on any line.
             let used = |g: &Grid| {
                 g.lines().flat_map(|(_, r)| r.cells.iter().map(|c| c.extra)).collect::<std::collections::HashSet<_>>()
             };
@@ -607,21 +609,21 @@ impl Core {
         self.x = 0;
     }
 
-    /// El lugar del último carácter escrito, para sumarle algo.
+    /// The place of the last character written, to add something to it.
     fn previous(&self) -> Option<(usize, usize)> {
         let x = if self.pending { self.x } else { self.x.checked_sub(1)? };
         let x = if self.grid.row(self.y).at(x).attr.has(Attr::SPACER) { x.checked_sub(1)? } else { x };
         Some((x, self.y))
     }
 
-    /// Suma `c` al carácter anterior (una tilde suelta, la variante de un emoji).
+    /// Adds `c` to the previous character (a loose accent, the variant of an emoji).
     fn combine(&mut self, c: char) {
         let Some((x, y)) = self.previous() else { return };
         let cols = self.cols();
         let row = self.grid.row_mut(y);
         let Some(cell) = row.cells.get_mut(x) else { return };
         self.clusters.append(cell, c);
-        // Con el modo de grupos, el emoji que pasa a ser de color ocupa dos lugares.
+        // With cluster mode, an emoji that turns to color takes two places.
         let widen =
             self.modes.graphemes && !cell.attr.has(Attr::WIDE) && (c == '\u{fe0f}' || is_flag_half(c)) && x + 1 < cols;
         if widen && !self.pending {
@@ -637,7 +639,7 @@ impl Core {
         }
     }
 
-    /// Con el modo de grupos: ¿`c` sigue al carácter anterior? (familias, banderas, tonos de piel)
+    /// With cluster mode: does `c` continue the previous character? (families, flags, skin tones)
     fn joins(&self, c: char) -> bool {
         let Some((x, y)) = self.previous() else { return false };
         let cell = self.grid.row(y).at(x);
@@ -730,7 +732,7 @@ impl Core {
         self.modes.origin = s.origin;
     }
 
-    /// Entra o sale de la pantalla alternativa.
+    /// Enters or leaves the alternate screen.
     fn alt_screen(&mut self, on: bool) {
         if on == self.in_alt() {
             return;
@@ -779,8 +781,8 @@ impl Core {
         self.events.push(Event::Colors);
     }
 
-    /// Pone una imagen donde está el cursor, corriendo la pantalla lo que haga falta.
-    /// `after`: el cursor queda a la derecha de la imagen (si no, debajo de su principio).
+    /// Puts an image where the cursor is, scrolling the screen as much as needed.
+    /// `after`: the cursor ends up to the right of the image (otherwise, below its start).
     fn place(&mut self, mut p: Placement, after: Option<bool>) {
         p.col = self.x as u16;
         p.key = self.next_key;
@@ -789,7 +791,7 @@ impl Core {
         let y = self.y;
         let row = self.grid.row_mut(y);
         let list = row.images.get_or_insert_default();
-        // Una que tapa a otra la reemplaza.
+        // One that covers another replaces it.
         list.retain(|o| {
             let covered = p.col <= o.col && o.col + o.cols <= p.col + p.cols && o.rows <= p.rows;
             if p.id != 0 || o.id != 0 { (o.id, o.pid) != (p.id, p.pid) } else { !covered }
@@ -805,7 +807,7 @@ impl Core {
         self.pending = false;
     }
 
-    /// Cuántas celdas ocupa algo de `w`×`h` píxeles.
+    /// How many cells something of `w`×`h` pixels takes.
     fn cells_for(&self, w: u32, h: u32) -> (u16, u16) {
         let (cw, ch) = (u32::from(self.cell_px.0.max(1)), u32::from(self.cell_px.1.max(1)));
         (w.div_ceil(cw).clamp(1, 4096) as u16, h.div_ceil(ch).clamp(1, 4096) as u16)
@@ -830,18 +832,64 @@ impl Core {
         };
         self.place(p, Some(after));
     }
+
+    /// Puts an image of our own under the text, from cell (`col`, `y`) of the screen, without
+    /// moving the cursor. Returns its identity, for `repaint`.
+    pub fn underlay(&mut self, image: Rc<Image>, (col, y): (u16, usize), (cols, rows): (u16, u16)) -> u64 {
+        let src = (0, 0, image.w, image.h);
+        let key = self.next_key;
+        self.next_key += 1;
+        let y = y.min(self.rows() - 1);
+        let p = Placement { image, id: 0, pid: 0, key, col, cols, rows, dx: 0, dy: 0, px: (0, 0), src, z: i32::MIN };
+        self.grid.row_mut(y).images.get_or_insert_default().push(p);
+        key
+    }
+
+    /// Changes the drawing of an `underlay` image and how many cells it takes. `false`: it is gone.
+    pub fn repaint(&mut self, key: u64, image: Rc<Image>, (cols, rows): (u16, u16)) -> bool {
+        let other = self.other.iter_mut().flat_map(|o| o.grid.images_mut());
+        match self.grid.images_mut().chain(other).find(|p| p.key == key) {
+            Some(p) => {
+                p.src = (0, 0, image.w, image.h);
+                (p.image, p.cols, p.rows) = (image, cols, rows);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Changes the rows that start where that image is, only if they are still as in `old`.
+    pub fn rewrite(&mut self, key: u64, old: &[Vec<Cell>], new: &[Vec<Cell>]) -> bool {
+        // Letter clusters are stored separately, in each terminal.
+        if new.iter().flatten().any(Cell::is_cluster) {
+            return false;
+        }
+        let grid = self.other.as_mut().map_or(&mut self.grid, |o| &mut o.grid);
+        let has = |r: &Row| r.images.as_deref().is_some_and(|v| v.iter().any(|p| p.key == key));
+        let Some(from) = grid.lines().find(|(_, r)| has(r)).map(|(l, _)| l) else { return false };
+        grid.rewrite(from, old, new)
+    }
+
+    /// Which line an `underlay` image is on, if it is one of those.
+    pub fn image_line(&self, key: u64, lines: std::ops::Range<usize>) -> Option<usize> {
+        let has = |l: &usize| {
+            let images = self.grid.line(*l).and_then(|r| r.images.as_deref());
+            images.is_some_and(|v| v.iter().any(|p| p.key == key))
+        };
+        lines.into_iter().find(has)
+    }
 }
 
 fn is_flag_half(c: char) -> bool {
     ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)
 }
 
-/// Cuántas columnas ocupa `c`, como lo cuentan los programas.
+/// How many columns `c` takes, as programs count them.
 pub fn width(c: char) -> usize {
     if c < '\u{300}' { 1 } else { c.width().unwrap_or(0).min(2) }
 }
 
-/// El juego de líneas de los VT100.
+/// The VT100 line drawing set.
 fn line_set(c: u8) -> char {
     const T: [char; 31] = [
         '◆', '▒', '␉', '␌', '␍', '␊', '°', '±', '␤', '␋', '┘', '┐', '┌', '└', '┼', '⎺', '⎻', '─', '⎼', '⎽', '├', '┤',
@@ -875,7 +923,7 @@ impl Sink for Core {
         self.last = t.last().map(|&b| char::from(b));
         let cols = self.cols();
         if !self.modes.wrap {
-            // Todo lo que no entra cae en la última columna.
+            // Everything that does not fit lands in the last column.
             let room = cols - self.x;
             if t.len() > room {
                 let (head, tail) = t.split_at(room - 1);
@@ -1003,7 +1051,7 @@ impl Sink for Core {
 }
 
 impl Core {
-    /// Escribe un tramo que entra en el renglón.
+    /// Writes a run that fits in the row.
     fn write_run(&mut self, t: &[u8]) {
         if t.is_empty() {
             return;
@@ -1026,7 +1074,7 @@ impl Core {
         }
     }
 
-    /// El color que se ve de `c` (`fg`: si es el del texto).
+    /// The color shown for `c` (`fg`: whether it is the text's).
     pub fn rgb(&self, c: Color, fg: bool) -> [u8; 3] {
         use crate::cell::ColorKind;
         match c.kind() {

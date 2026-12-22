@@ -1,4 +1,4 @@
-//! Colores RGBA sin premultiplicar, guardados en la configuración como "#rrggbbaa".
+//! RGBA colors, not premultiplied, stored in the configuration as "#rrggbbaa".
 
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +32,7 @@ impl Rgba {
         Self { a: a.clamp(0.0, 1.0), ..self }
     }
 
-    /// Multiplica el alfa (para fundidos).
+    /// Multiplies the alpha (for fades).
     pub fn fade(self, k: f32) -> Self {
         Self { a: (self.a * k).clamp(0.0, 1.0), ..self }
     }
@@ -47,7 +47,7 @@ impl Rgba {
         )
     }
 
-    /// Luminancia relativa (WCAG).
+    /// Relative luminance (WCAG).
     pub fn luminance(&self) -> f32 {
         fn lin(c: f32) -> f32 {
             if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
@@ -55,7 +55,7 @@ impl Rgba {
         0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
     }
 
-    /// Contraste entre dos colores opacos (WCAG, de 1 a 21).
+    /// Contrast between two opaque colors (WCAG, from 1 to 21).
     pub fn contrast(&self, o: &Rgba) -> f32 {
         let (a, b) = (self.luminance(), o.luminance());
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
@@ -83,7 +83,7 @@ impl Rgba {
         .unwrap_or(tiny_skia::Color::TRANSPARENT)
     }
 
-    /// Componentes premultiplicadas en 0..=255.
+    /// Premultiplied components in 0..=255.
     pub fn premul8(self) -> [u8; 4] {
         let a = self.a.clamp(0.0, 1.0);
         let q = |c: f32| (c.clamp(0.0, 1.0) * a * 255.0 + 0.5) as u8;
@@ -112,7 +112,7 @@ impl Rgba {
         }
     }
 
-    /// Lee "r,g,b" como en kdeglobals.
+    /// Reads "r,g,b" as in kdeglobals.
     pub fn parse_kde(s: &str) -> Option<Rgba> {
         let mut it = s.split(',').map(|p| p.trim().parse::<u8>().ok());
         let r = it.next()??;
@@ -121,7 +121,7 @@ impl Rgba {
         Some(Rgba::rgb8(r, g, b))
     }
 
-    /// Matiz (0..360), saturación y luz (0..1). Un gris no tiene matiz: da 0.
+    /// Hue (0..360), saturation and lightness (0..1). A gray has no hue: it gives 0.
     pub fn to_hsl(&self) -> [f32; 3] {
         let (max, min) = (self.r.max(self.g).max(self.b), self.r.min(self.g).min(self.b));
         let l = (max + min) * 0.5;
@@ -140,7 +140,7 @@ impl Rgba {
         [h * 60.0, s.clamp(0.0, 1.0), l]
     }
 
-    /// Color desde matiz (0..360), saturación y luz (0..1).
+    /// Color from hue (0..360), saturation and lightness (0..1).
     pub fn from_hsl(h: f32, s: f32, l: f32) -> Rgba {
         let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
         let hp = (h.rem_euclid(360.0)) / 60.0;
@@ -161,7 +161,7 @@ impl Rgba {
 impl TryFrom<String> for Rgba {
     type Error = String;
     fn try_from(s: String) -> Result<Self, Self::Error> {
-        Rgba::parse(&s).ok_or_else(|| format!("color inválido: {s}"))
+        Rgba::parse(&s).ok_or_else(|| format!("invalid color: {s}"))
     }
 }
 
@@ -176,7 +176,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hex_ida_y_vuelta() {
+    fn hex_round_trip() {
         let c = Rgba::parse("#3d8bfd80").unwrap_or(Rgba::BLACK);
         assert_eq!(c.to_hex(), "#3d8bfd80");
         assert_eq!(Rgba::parse("#ffffff").map(|c| c.to_hex()), Some("#ffffff".into()));
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn hsl_ida_y_vuelta() {
+    fn hsl_round_trip() {
         for hex in ["#3d8bfd", "#e5484d", "#3cb371", "#000000", "#ffffff", "#808080", "#1e1e24", "#ff00ff", "#e8b31a"] {
             let c = Rgba::parse(hex).unwrap_or(Rgba::BLACK);
             let [h, s, l] = c.to_hsl();

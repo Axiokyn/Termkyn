@@ -1,8 +1,10 @@
-//! Wayland: ventanas con marco propio, el desplegable, el teclado, el mouse y el portapapeles.
+//! Wayland: windows with their own frame, the drop-down, the keyboard, the mouse and the
+//! clipboard.
 
 pub mod blur;
 mod clip;
 mod handlers;
+mod icon;
 mod ime;
 
 use crate::kbd::Kbd;
@@ -54,7 +56,7 @@ enum Role {
 
 struct Buf {
     b: Buffer,
-    /// Lo que cambió desde que se usó.
+    /// What changed since it was used.
     stale: Vec<Area>,
 }
 
@@ -66,7 +68,7 @@ struct Win {
     fractional: Option<WpFractionalScaleV1>,
     scale120: u32,
     int_scale: i32,
-    /// Lo que dijo el compositor la última vez (sin la sombra).
+    /// What the compositor said last time (without the shadow).
     size: Option<(f32, f32)>,
     bounds: Option<(f32, f32)>,
     state: WindowState,
@@ -76,10 +78,10 @@ struct Win {
     pool: Option<SlotPool>,
     bufs: Vec<Buf>,
     phys: (u32, u32),
-    /// Se pidió aviso para el próximo cuadro, y cuándo.
+    /// A callback was requested for the next frame, and when.
     waiting: Option<f64>,
     pointer: Pointer,
-    /// El desplegable pregunta primero cuánto mide la pantalla.
+    /// The drop-down first asks how big the screen is.
     measured: bool,
 }
 
@@ -101,7 +103,7 @@ impl Win {
     }
 }
 
-/// Una tecla que se repite mientras está apretada.
+/// A key that repeats while it is held down.
 struct Held {
     code: u32,
     next: f64,
@@ -121,6 +123,7 @@ pub struct State {
     viewporter: Option<WpViewporter>,
     fractional: Option<WpFractionalScaleManagerV1>,
     blur: BlurManager,
+    icon: icon::Icon,
     data: Option<DataDeviceManagerState>,
     primary: Option<PrimarySelectionManagerState>,
     data_dev: Option<DataDevice>,
@@ -134,12 +137,12 @@ pub struct State {
     wins: Vec<Win>,
     evs: Vec<Ev>,
     kbd: Kbd,
-    /// La ventana que tiene el teclado.
+    /// The window that has the keyboard.
     focus: Option<WinId>,
     over: Option<WinId>,
     serial: u32,
     press_serial: u32,
-    /// Espera y pausa entre repeticiones, en segundos.
+    /// Delay and pause between repeats, in seconds.
     repeat: (f64, f64),
     held: Option<Held>,
     tokens: Vec<String>,
@@ -171,6 +174,7 @@ impl Wayland {
             viewporter: globals.bind(&qh, 1..=1, ()).ok(),
             fractional: globals.bind(&qh, 1..=1, ()).ok(),
             blur: BlurManager::bind(&globals, &qh),
+            icon: icon::Icon::bind(&globals, &qh),
             data: DataDeviceManagerState::bind(&globals, &qh).ok(),
             primary: PrimarySelectionManagerState::bind(&globals, &qh).ok(),
             data_dev: None,
@@ -194,7 +198,7 @@ impl Wayland {
             dead: None,
             qh,
         };
-        // Que se sepan los formatos y el teclado antes de la primera ventana.
+        // Have the formats and the keyboard known before the first window.
         queue.roundtrip(&mut s).map_err(|e| text(&e))?;
         Ok(Wayland { queue, guard: None, s })
     }
@@ -231,7 +235,7 @@ impl State {
         }
     }
 
-    /// Una tecla apretada, soltada o repetida.
+    /// A key pressed, released or repeated.
     fn key(&mut self, code: u32, kind: Kind) {
         let Some(win) = self.focus else { return };
         let stroke = self.kbd.stroke(code, kind);
@@ -274,7 +278,7 @@ impl State {
         let _ = m.set_cursor(&self.conn, icon);
     }
 
-    /// Cuánto mide el desplegable en la pantalla que le tocó.
+    /// How big the drop-down is on the screen it landed on.
     fn place_layer(&mut self, id: WinId, screen: (f32, f32)) {
         let Some(w) = self.win(id) else { return };
         let (Kindw::DropDown { edge, w: fw, h: fh }, Role::Layer(l)) = (w.kind, &w.role) else { return };
@@ -282,7 +286,7 @@ impl State {
         let size = ((screen.0 * fw).round(), (screen.1 * fh).round());
         l.set_anchor(if edge == Edge::Top { Anchor::TOP } else { Anchor::BOTTOM });
         l.set_size((size.0 + 2.0 * m) as u32, (size.1 + 2.0 * m) as u32);
-        // Pegado al borde: de ese lado la sombra queda afuera.
+        // Flush with the edge: on that side the shadow stays outside.
         let out = -(m as i32);
         l.set_margin(if edge == Edge::Top { out } else { 0 }, 0, if edge == Edge::Bottom { out } else { 0 }, 0);
         l.commit();
@@ -291,7 +295,7 @@ impl State {
     }
 }
 
-/// Copia las partes que cambiaron, con los colores en el orden que pide el compositor.
+/// Copies the parts that changed, with the colors in the order the compositor asks for.
 fn copy_areas(dst: &mut [u8], src: &Pixmap, areas: &[Area], swap: bool) {
     let (w, h) = (src.width() as i32, src.height() as i32);
     let stride = w as usize * 4;
@@ -353,7 +357,7 @@ impl Screen for Wayland {
     }
 
     fn events(&mut self, now: f64) -> Vec<Ev> {
-        // Las teclas que se repiten. Si se juntaron varias, una sola: nadie quiere que siga de largo.
+        // The repeating keys. If several piled up, only one: nobody wants it to run on.
         if let Some(h) = &mut self.s.held
             && now >= h.next
         {
@@ -361,7 +365,7 @@ impl Screen for Wayland {
             let code = h.code;
             self.s.key(code, Kind::Repeat);
         }
-        // Un compositor que se olvidó de avisar no deja la ventana quieta para siempre.
+        // A compositor that forgot to call back does not leave the window still forever.
         for w in &mut self.s.wins {
             if w.waiting.is_some_and(|t| now - t > 1.0) {
                 w.waiting = None;
@@ -383,7 +387,7 @@ impl Screen for Wayland {
         let role = match (spec.kind, &s.layers) {
             (Kindw::DropDown { .. }, Some(layers)) => {
                 let l = layers.create_layer_surface(&s.qh, surface, Layer::Top, Some("termkyn"), None);
-                // Primero ocupa todo, sin dibujar nada: así dice cuánto mide la pantalla.
+                // First it takes up everything, drawing nothing: that way it tells how big the screen is.
                 l.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
                 l.set_size(0, 0);
                 l.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
@@ -399,11 +403,12 @@ impl Screen for Wayland {
                 if let (Some(a), Some(t)) = (&s.activation, &spec.token) {
                     a.activate::<State>(w.wl_surface(), t.clone());
                 }
+                s.icon.set(w.xdg_toplevel(), &s.shm, &s.qh);
                 w.commit();
                 Role::Window(w)
             }
         };
-        // Con la escala de la ventana que ya está, para no empezar borrosa.
+        // With the scale of the window that is already there, so it does not start out blurry.
         let (scale120, int_scale) = s.wins.last().map_or((120, 1), |w| (w.scale120, w.int_scale));
         s.wins.push(Win {
             id,
@@ -544,7 +549,7 @@ impl Screen for Wayland {
 
     fn title(&mut self, id: WinId, t: &str) {
         if let Some(Role::Window(w)) = self.s.win(id).map(|w| &w.role) {
-            // El protocolo corta los mensajes muy largos.
+            // The protocol cuts off very long messages.
             w.set_title(t.chars().take(300).collect::<String>());
         }
     }

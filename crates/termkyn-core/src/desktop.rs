@@ -1,11 +1,11 @@
-//! El archivo `.desktop`: cómo aparece Termkyn en el menú de aplicaciones.
+//! The `.desktop` file: how Termkyn appears in the applications menu.
 
 use crate::i18n::{self, Lang, later, tr};
 
-/// El nombre con que el escritorio reconoce las ventanas y el archivo del menú.
+/// The name by which the desktop recognizes the windows and the menu file.
 pub const ID: &str = "com.axiokyn.Termkyn";
 
-/// Un dato en todos los idiomas: en inglés el que no lleva ninguno, como pide el formato.
+/// An entry in every language: the untagged one is in English, as the format requires.
 fn localized(key: &str, es: &str) -> String {
     let base = i18n::in_lang(Lang::En, || tr(es).to_string());
     let mut out = format!("{key}={base}\n");
@@ -18,12 +18,12 @@ fn localized(key: &str, es: &str) -> String {
     out
 }
 
-/// El archivo del menú, con sus acciones: el escritorio deja ponerle una tecla a cada una.
+/// The menu file, with its actions: the desktop lets you assign a key to each one.
 pub fn entry(exec: &str) -> String {
     let mut out = String::from("[Desktop Entry]\nType=Application\n");
     out.push_str("Name=Termkyn\n");
     out.push_str(&localized("GenericName", later("Terminal")));
-    out.push_str(&localized("Comment", later("Una terminal simple y completa")));
+    out.push_str(&localized("Comment", later("A simple, complete terminal")));
     out.push_str(&format!(
         "Exec={exec}\nIcon={ID}\nTerminal=false\nStartupNotify=true\nStartupWMClass=Termkyn\n\
          Categories=System;TerminalEmulator;\nKeywords=terminal;shell;consola;console;bash;zsh;fish;\n\
@@ -31,9 +31,9 @@ pub fn entry(exec: &str) -> String {
          Actions=new-window;dropdown;settings;\n"
     ));
     for (id, name, arg) in [
-        ("new-window", later("Ventana nueva"), ""),
-        ("dropdown", later("Mostrar o esconder la desplegable"), " --dropdown"),
-        ("settings", later("Ajustes"), " --settings"),
+        ("new-window", later("New window"), ""),
+        ("dropdown", later("Show or hide the drop-down"), " --dropdown"),
+        ("settings", later("Settings"), " --settings"),
     ] {
         out.push_str(&format!("\n[Desktop Action {id}]\n{}Exec={exec}{arg}\n", localized("Name", name)));
     }

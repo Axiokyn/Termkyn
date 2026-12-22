@@ -1,9 +1,9 @@
-//! Sacar texto de la pantalla y del historial: selección, búsqueda y enlaces.
+//! Getting text out of the screen and the history: selection, search and links.
 
 use crate::cell::{Attr, Cell};
 use crate::term::Core;
 
-/// Un lugar: línea absoluta y columna.
+/// A place: absolute line and column.
 pub type Point = (usize, usize);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -11,25 +11,25 @@ pub enum SelectMode {
     Char,
     Word,
     Line,
-    /// Un rectángulo (con Alt).
+    /// A rectangle (with Alt).
     Block,
 }
 
-/// Lo que está seleccionado. El final no se incluye.
+/// What is selected. The end is not included.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Selection {
     pub mode: SelectMode,
     anchor: Point,
     head: Point,
-    /// Ya acomodado a palabras o líneas enteras, de menor a mayor.
+    /// Already adjusted to whole words or lines, from lowest to highest.
     pub start: Point,
     pub end: Point,
-    /// Huella de las líneas al seleccionar: si cambian, ya no es lo mismo.
+    /// Fingerprint of the lines when selecting: if they change, it is no longer the same.
     mark: u64,
 }
 
 impl Selection {
-    /// Empieza en `p`. La columna es un borde entre celdas (0 a `cols`).
+    /// Starts at `p`. The column is a border between cells (0 to `cols`).
     pub fn new(core: &Core, mode: SelectMode, p: Point) -> Selection {
         let mut s = Selection { mode, anchor: p, head: p, start: p, end: p, mark: 0 };
         s.fit(core);
@@ -41,7 +41,7 @@ impl Selection {
         self.fit(core);
     }
 
-    /// De un lugar a otro, tal cual.
+    /// From one place to another, as is.
     pub fn range(core: &Core, a: Point, b: Point) -> Selection {
         let mut s = Selection::new(core, SelectMode::Char, a);
         s.extend(core, b);
@@ -70,22 +70,22 @@ impl Selection {
     }
 
     fn stamp(&self, core: &Core) -> u64 {
-        // Con muchas líneas alcanza con las primeras: las que pueden cambiar son las de la pantalla.
+        // With many lines the first ones are enough: the ones that can change are those on the screen.
         let from = self.start.0.max(core.grid.top().min(self.end.0));
         (from..=self.end.0).take(500).filter_map(|l| core.grid.line(l)).map(|r| r.seq).fold(0, u64::wrapping_add)
     }
 
-    /// ¿Lo seleccionado sigue siendo lo que era?
+    /// Is what is selected still what it was?
     pub fn still_valid(&self, core: &Core) -> bool {
         self.end.0 >= core.grid.span().0 && self.end.0 < core.grid.span().1 && self.mark == self.stamp(core)
     }
 
-    /// Al moverse la pantalla las líneas cambian de huella sin cambiar de contenido.
+    /// When the screen moves the lines change fingerprint without changing content.
     pub fn refresh(&mut self, core: &Core) {
         self.mark = self.stamp(core);
     }
 
-    /// Qué columnas de la línea `line` están seleccionadas.
+    /// Which columns of line `line` are selected.
     pub fn columns(&self, line: usize, cols: usize) -> Option<(usize, usize)> {
         if line < self.start.0 || line > self.end.0 {
             return None;
@@ -107,25 +107,25 @@ impl Selection {
     }
 }
 
-/// Dónde está algo que se buscó: desde, hasta (sin incluir).
+/// Where something that was searched for is: from, to (not included).
 pub type Match = (Point, Point);
 
-/// Lo que se encontró bajo el puntero.
+/// What was found under the pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     pub target: String,
     pub start: Point,
     pub end: Point,
-    /// Es una dirección (si no, algo que parece un archivo).
+    /// It is an address (if not, something that looks like a file).
     pub url: bool,
 }
 
-/// Una letra de una línea, con su lugar.
+/// A letter of a line, with its place.
 type Spot = (char, Point);
 
 impl Core {
-    /// El texto entre dos lugares (el final no se incluye), con los renglones partidos por el
-    /// ancho otra vez juntos y sin los espacios que sobran.
+    /// The text between two places (the end is not included), with the rows wrapped by the width
+    /// joined again and without the trailing spaces.
     pub fn text(&self, l0: usize, x0: usize, l1: usize, x1: usize) -> String {
         let mut out = String::new();
         let first = l0.max(self.grid.span().0);
@@ -152,7 +152,7 @@ impl Core {
         out
     }
 
-    /// La primera y la última línea de la que contiene a `l` (si se partió por el ancho).
+    /// The first and last line of the one that contains `l` (if it was wrapped by the width).
     pub fn logical(&self, l: usize) -> (usize, usize) {
         let (min, max) = self.grid.span();
         let wrapped = |l: usize| self.grid.line(l).is_some_and(|r| r.wrapped);
@@ -167,7 +167,7 @@ impl Core {
         (a, b)
     }
 
-    /// Las letras de una línea entera.
+    /// The letters of a whole line.
     fn spots(&self, (a, b): (usize, usize), out: &mut Vec<Spot>) {
         out.clear();
         for l in a..=b {
@@ -181,13 +181,13 @@ impl Core {
         }
     }
 
-    /// El borde derecho de la celda de `p`.
+    /// The right edge of the cell at `p`.
     fn after(&self, (l, x): Point) -> Point {
         let wide = self.grid.line(l).is_some_and(|r| r.at(x).attr.has(Attr::WIDE));
         (l, x + 1 + usize::from(wide))
     }
 
-    /// La palabra en `p`: un camino o una dirección se toman enteros.
+    /// The word at `p`: a path or an address is taken whole.
     fn word_at(&self, p: Point) -> (Point, Point) {
         let mut s = Vec::new();
         self.spots(self.logical(p.0), &mut s);
@@ -213,7 +213,7 @@ impl Core {
             while b < s.len() && class(s[b].0) == k {
                 b += 1;
             }
-            // «archivo:» sin los dos puntos.
+            // “file:” without the colon.
             while k == 2 && b - a > 1 && s[b - 1].0 == ':' && b - 1 > i {
                 b -= 1;
             }
@@ -221,8 +221,8 @@ impl Core {
         (s[a].1, self.after(s[b - 1].1))
     }
 
-    /// Todos los lugares donde aparece `what`, de arriba a abajo. Con alguna mayúscula, distingue
-    /// mayúsculas de minúsculas.
+    /// All the places where `what` appears, from top to bottom. With any uppercase letter, it is
+    /// case sensitive.
     pub fn find(&self, what: &str, limit: usize) -> Vec<Match> {
         let exact = what.chars().any(char::is_uppercase);
         let low = |c: char| if exact { c } else { c.to_lowercase().next().unwrap_or(c) };
@@ -254,13 +254,13 @@ impl Core {
         out
     }
 
-    /// El enlace en `p`: el que marcó el programa, una dirección escrita o algo que parece un
-    /// archivo.
+    /// The link at `p`: the one the program marked, a written address or something that looks like
+    /// a file.
     pub fn link_at(&self, p: Point) -> Option<Link> {
         let row = self.grid.line(p.0)?;
         let extra = row.at(p.1).extra;
         if let Some((url, id)) = self.extras.get(extra).and_then(|e| e.link.clone()) {
-            // Se juntan las celdas del mismo enlace que están pegadas.
+            // The cells of the same link that are next to each other are joined.
             let same = |q: Point| {
                 let c = self.grid.line(q.0).map_or(Cell::default(), |r| r.at(q.1));
                 c.extra == extra
@@ -298,7 +298,7 @@ impl Core {
         while b > i + 1 && matches!(s[b - 1].0, '.' | ',' | ':') {
             b -= 1;
         }
-        // «1.5», «hola» o «src» solos no son un archivo: al menos una barra o una extensión.
+        // “1.5”, “hello” or “src” alone are not a file: at least a slash or an extension.
         let t = text(a..b);
         let named = t.contains('/')
             || t.rsplit_once('.')
@@ -306,7 +306,7 @@ impl Core {
         (named && t.len() > 1).then(|| mk(a..b, false))
     }
 
-    /// Todos los enlaces que se ven entre dos líneas.
+    /// All the links seen between two lines.
     pub fn links_in(&self, l0: usize, l1: usize) -> Vec<Link> {
         let mut out: Vec<Link> = Vec::new();
         let mut s = Vec::new();
@@ -342,8 +342,8 @@ impl Core {
         out
     }
 
-    /// Dónde empieza y termina la salida del comando `id` (líneas absolutas, sin incluir la
-    /// última), y la línea de su aviso.
+    /// Where the output of command `id` starts and ends (absolute lines, not including the last
+    /// one), and the line of its prompt.
     pub fn command_lines(&self, id: u32) -> Option<(usize, usize, usize)> {
         let g = self.main_grid();
         let mut prompt = None;
@@ -358,7 +358,7 @@ impl Core {
                 let o = out.unwrap_or(l);
                 return Some((prompt.unwrap_or(o), o, l));
             }
-            // El aviso que sigue puede estar en la misma línea, si no imprimió nada.
+            // The prompt that follows can be on the same line, if it printed nothing.
             if r.output == id && r.prompt > id {
                 return Some((prompt.unwrap_or(l), l, l));
             }
@@ -367,7 +367,7 @@ impl Core {
         out.map(|o| (prompt.unwrap_or(o), o, end.max(o)))
     }
 
-    /// Lo que imprimió el comando.
+    /// What the command printed.
     pub fn command_output(&self, id: u32) -> Option<String> {
         if self.in_alt() {
             return None;
@@ -376,7 +376,7 @@ impl Core {
         Some(if b > a { self.text(a, 0, b - 1, self.cols()) } else { String::new() })
     }
 
-    /// El comando al que pertenece la línea `l`.
+    /// The command that line `l` belongs to.
     pub fn command_at(&self, l: usize) -> Option<u32> {
         let g = self.main_grid();
         let (min, _) = g.span();
@@ -387,13 +387,13 @@ impl Core {
         })
     }
 
-    /// La línea del aviso anterior (o siguiente) a la línea `l`.
+    /// The line of the prompt before (or after) line `l`.
     pub fn prompt_near(&self, l: usize, back: bool) -> Option<usize> {
         let mut it = self.grid.lines().filter(|(_, r)| r.prompt != 0).map(|(k, _)| k);
         if back { it.rfind(|k| *k < l) } else { it.find(|k| *k > l) }
     }
 
-    /// Todo lo escrito, para guardarlo.
+    /// Everything written, to save it.
     pub fn all_text(&self) -> String {
         let (a, b) = self.grid.span();
         let mut s = self.text(a, 0, b - 1, self.cols());
@@ -403,7 +403,7 @@ impl Core {
     }
 }
 
-/// Las direcciones de una línea.
+/// The addresses in a line.
 fn find_urls(s: &[Spot]) -> Vec<std::ops::Range<usize>> {
     const SCHEMES: [&str; 8] = ["https://", "http://", "file://", "ftp://", "ssh://", "mailto:", "git://", "www."];
     let mut out: Vec<std::ops::Range<usize>> = Vec::new();
@@ -418,7 +418,7 @@ fn find_urls(s: &[Spot]) -> Vec<std::ops::Range<usize>> {
         }
         let bad = |c: char| c.is_whitespace() || c.is_control() || "\"<>`{}|\\^│║┃«»“”".contains(c);
         let mut end = s[i..].iter().position(|(c, _)| bad(*c)).map_or(s.len(), |k| i + k);
-        // La puntuación del final no es parte, ni un cierre que no se abrió adentro.
+        // Trailing punctuation is not part of it, nor a closing bracket that was not opened inside.
         while end > i {
             let c = s[end - 1].0;
             let inside = |o: char| s[i..end].iter().filter(|(x, _)| *x == o).count();

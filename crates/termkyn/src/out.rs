@@ -1,5 +1,5 @@
-//! Lo que queda afuera de la ventana: abrir enlaces, avisos, imágenes, y lo que se recuerda de una
-//! vez para la otra.
+//! What stays outside the window: opening links, notifications, images, and what is remembered
+//! from one time to the next.
 
 use rustix::fs::inotify;
 use std::mem::MaybeUninit;
@@ -11,9 +11,9 @@ use termkyn_core::i18n::tr;
 use termkyn_core::{trf, xdg};
 use termkyn_vt::image::Image;
 
-// ---------------------------------------------------------------- imágenes
+// ---------------------------------------------------------------- images
 
-/// La imagen más grande que se acepta, en píxeles.
+/// The largest image accepted, in pixels.
 const MAX_PIXELS: usize = 64 << 20;
 
 pub fn decode_image(d: &[u8]) -> Option<Image> {
@@ -61,9 +61,9 @@ pub fn inflate(d: &[u8], max: usize) -> Option<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(d, max).ok()
 }
 
-// ---------------------------------------------------------------- otros programas
+// ---------------------------------------------------------------- other programs
 
-/// Corre algo sin esperarlo, y sin lo que es solo de Termkyn.
+/// Runs something without waiting for it, and without what is only for Termkyn.
 pub fn launch(argv: &[&str], token: Option<&str>) -> bool {
     let Some((p, args)) = argv.split_first() else { return false };
     let mut c = Command::new(p);
@@ -75,14 +75,14 @@ pub fn launch(argv: &[&str], token: Option<&str>) -> bool {
         c.env("XDG_ACTIVATION_TOKEN", t).env("DESKTOP_STARTUP_ID", t);
     }
     let Ok(mut child) = c.spawn() else { return false };
-    // Que no quede dando vueltas cuando termine.
+    // It should not be left hanging around once it finishes.
     let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(move || child.wait());
     true
 }
 
-/// Abre un enlace, un archivo o una carpeta con lo que use el escritorio.
+/// Opens a link, a file or a folder with whatever the desktop uses.
 pub fn open(target: &str, token: Option<String>) {
-    // Nada que pueda pasar por una opción.
+    // Nothing that could pass for an option.
     if target.starts_with('-') {
         return;
     }
@@ -90,16 +90,16 @@ pub fn open(target: &str, token: Option<String>) {
     let _ = launch(&["xdg-open", target], t) || launch(&["gio", "open", target], t) || launch(&["kde-open", target], t);
 }
 
-/// Un aviso del escritorio. Si se lo toca corre `clicked` (en otro hilo), con el permiso para
-/// ponerse adelante que haya dado el escritorio.
+/// A desktop notification. If it is clicked, runs `clicked` (on another thread), with whatever
+/// permission to come to the front the desktop gave.
 pub fn notify(title: &str, body: &str, clicked: impl FnOnce(Option<String>) + Send + 'static) {
     let icon = format!("--icon={}", crate::install::ID);
-    // El escritorio lee etiquetas en el texto, y acá lo escribe cualquier programa.
+    // The desktop reads tags in the text, and here any program writes it.
     let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let base: Vec<String> = [&icon, "--app-name=Termkyn", "--", title, &body].iter().map(|s| s.to_string()).collect();
     let wait = move || {
-        let action = format!("--action=default={}", tr("Abrir"));
-        // Los `notify-send` viejos no conocen estas opciones: se prueba con menos.
+        let action = format!("--action=default={}", tr("Open"));
+        // Old `notify-send` versions do not know these options: it is tried with fewer.
         for extra in [&["--wait", &action, "--activation-token-fd=1"][..], &["--wait", &action], &[]] {
             let mut c = Command::new("notify-send");
             let Ok(o) = c.args(extra).args(&base).stdin(Stdio::null()).stderr(Stdio::null()).output() else { return };
@@ -114,13 +114,13 @@ pub fn notify(title: &str, body: &str, clicked: impl FnOnce(Option<String>) + Se
     let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(wait);
 }
 
-/// Lo que contestó `notify-send`: ¿lo tocaron?, ¿con qué permiso?
+/// What `notify-send` answered: was it clicked?, with what permission?
 fn touched(out: &str) -> Option<Option<String>> {
     let (hit, rest): (Vec<&str>, Vec<&str>) = out.split_whitespace().partition(|w| *w == "default");
     (!hit.is_empty()).then(|| rest.first().map(|t| t.to_string()))
 }
 
-/// Guarda todo el texto en Documentos. Devuelve qué decir.
+/// Saves all the text in Documents. Returns what to say.
 pub fn save_text(text: &str) -> String {
     let dir = xdg::user_dir("DOCUMENTS").filter(|d| d.is_dir()).unwrap_or_else(xdg::home);
     let base = tr("terminal");
@@ -132,12 +132,12 @@ pub fn save_text(text: &str) -> String {
         std::fs::write(&p, text).map_err(|e| e.to_string())?;
         Ok(format!("{}/{}", name(&dir), name(&p)))
     }) {
-        Ok(n) => trf!("Guardado en {}", n),
-        Err(e) => trf!("No se pudo guardar: {}", e),
+        Ok(n) => trf!("Saved in {}", n),
+        Err(e) => trf!("Could not save: {}", e),
     }
 }
 
-/// Lo que se soltó encima: la ruta de cada archivo, lista para un comando.
+/// What was dropped on top: the path of each file, ready for a command.
 pub fn dropped(list: &str) -> String {
     let mut out = String::new();
     for l in list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
@@ -161,19 +161,19 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Entre comillas, si hace falta.
+/// In quotes, if needed.
 fn quote(s: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,=".contains(c);
     if !s.is_empty() && s.chars().all(plain) { s.into() } else { format!("'{}'", s.replace('\'', r"'\''")) }
 }
 
-// ---------------------------------------------------------------- lo que se recuerda
+// ---------------------------------------------------------------- what is remembered
 
 fn state(name: &str) -> PathBuf {
     xdg::state_home().join("termkyn").join(name)
 }
 
-/// Escribe un archivo que solo puede leer el usuario.
+/// Writes a file only the user can read.
 fn keep(name: &str, text: &str) {
     let p = state(name);
     if std::fs::read_to_string(&p).is_ok_and(|t| t == text) {
@@ -187,14 +187,14 @@ fn keep(name: &str, text: &str) {
 }
 
 pub fn read_used() -> Vec<String> {
-    let t = std::fs::read_to_string(state("comandos")).unwrap_or_default();
+    let t = std::fs::read_to_string(state("commands")).unwrap_or_default();
     t.lines().filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
-/// Los comandos usados, para la paleta. Los que empiezan con un espacio no se guardan (como en
-/// los intérpretes), y los de varios renglones tampoco.
+/// The commands used, for the palette. The ones that start with a space are not saved (as in
+/// shells), and neither are the ones with several lines.
 pub fn write_used(used: &[String]) {
-    // Otra ventana pudo haber guardado los suyos.
+    // Another window may have saved its own.
     let mut all: Vec<String> = used.iter().filter(|c| !c.contains('\n') && !c.starts_with(' ')).cloned().collect();
     for c in read_used() {
         if !all.contains(&c) {
@@ -203,13 +203,13 @@ pub fn write_used(used: &[String]) {
     }
     all.truncate(400);
     if !all.is_empty() {
-        keep("comandos", &(all.join("\n") + "\n"));
+        keep("commands", &(all.join("\n") + "\n"));
     }
 }
 
-/// Cada renglón: la carpeta y, si tiene, el nombre de la pestaña.
+/// Each line: the folder and, if it has one, the name of the tab.
 pub fn read_session() -> Vec<(String, Option<String>)> {
-    let t = std::fs::read_to_string(state("pestanas")).unwrap_or_default();
+    let t = std::fs::read_to_string(state("tabs")).unwrap_or_default();
     let one = |l: &str| {
         let (dir, name) = l.split_once('\t').unwrap_or((l, ""));
         (dir.to_string(), (!name.is_empty()).then(|| name.to_string()))
@@ -220,17 +220,17 @@ pub fn read_session() -> Vec<(String, Option<String>)> {
 pub fn write_session(tabs: &[(String, Option<String>)]) {
     let clean = |s: &str| s.replace(['\n', '\t'], " ");
     let line = |(d, n): &(String, Option<String>)| format!("{}\t{}\n", clean(d), clean(n.as_deref().unwrap_or("")));
-    keep("pestanas", &tabs.iter().map(line).collect::<String>());
+    keep("tabs", &tabs.iter().map(line).collect::<String>());
 }
 
-/// Columnas y filas de una ventana nueva.
+/// Columns and rows of a new window.
 pub fn cells() -> (usize, usize) {
     (100, 28)
 }
 
-// ---------------------------------------------------------------- cambios de configuración
+// ---------------------------------------------------------------- configuration changes
 
-/// Mira si cambian la configuración de Termkyn y los colores del escritorio.
+/// Watches for changes in Termkyn's configuration and the desktop colors.
 pub struct Watch {
     pub fd: OwnedFd,
 }
@@ -247,7 +247,7 @@ impl Watch {
         Some(Watch { fd })
     }
 
-    /// ¿Cambió alguno de los archivos que importan?
+    /// Did any of the files that matter change?
     pub fn changed(&mut self) -> bool {
         let mut buf = [MaybeUninit::<u8>::uninit(); 4096];
         let mut r = inotify::Reader::new(&self.fd, &mut buf);
@@ -265,24 +265,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn avisos_tocados() {
+    fn clicked_notifications() {
         assert_eq!(touched(""), None);
         assert_eq!(touched("default\n"), Some(None));
-        assert_eq!(touched("permiso-1\ndefault\n"), Some(Some("permiso-1".into())));
-        assert_eq!(touched("default\npermiso-1\n"), Some(Some("permiso-1".into())));
+        assert_eq!(touched("permission-1\ndefault\n"), Some(Some("permission-1".into())));
+        assert_eq!(touched("default\npermission-1\n"), Some(Some("permission-1".into())));
     }
 
     #[test]
-    fn archivos_soltados() {
-        let l = "# hola\r\nfile:///home/ana/a.txt\r\nfile://casa/home/ana/Mis%20cosas/%C3%B1.txt\r\n";
-        assert_eq!(dropped(l), "/home/ana/a.txt '/home/ana/Mis cosas/ñ.txt' ");
+    fn dropped_files() {
+        let l = "# hello\r\nfile:///home/ana/a.txt\r\nfile://home/home/ana/My%20things/%C3%B1.txt\r\n";
+        assert_eq!(dropped(l), "/home/ana/a.txt '/home/ana/My things/ñ.txt' ");
         assert_eq!(quote("it's"), r"'it'\''s'");
         assert_eq!(quote("$(rm)"), "'$(rm)'");
         assert_eq!(decode("100%"), "100%");
     }
 
     #[test]
-    fn imagenes() {
+    fn images() {
         let mut p = Vec::new();
         {
             let mut e = png::Encoder::new(&mut p, 2, 1);
@@ -290,7 +290,7 @@ mod tests {
             e.write_header().unwrap().write_image_data(&[1, 2, 3, 4, 5, 6]).unwrap();
         }
         assert_eq!(decode_image(&p), Some(Image { w: 2, h: 1, rgba: vec![1, 2, 3, 255, 4, 5, 6, 255] }));
-        assert_eq!(decode_image(b"nada"), None);
+        assert_eq!(decode_image(b"nothing"), None);
         assert_eq!(inflate(b"x\x9cKL\x04\x00\x01\xc5\x00\xc5", 100).as_deref(), None);
     }
 }

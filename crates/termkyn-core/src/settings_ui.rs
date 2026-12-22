@@ -1,5 +1,5 @@
-//! Ventana de ajustes: secciones a la izquierda y opciones a la derecha, igual que en Dokyn. Los
-//! cambios se aplican en vivo.
+//! Settings window: sections on the left and options on the right, same as in Dokyn. Changes
+//! are applied live.
 
 mod form;
 mod pages;
@@ -19,38 +19,38 @@ use crate::sketch::{self, Art, Ask, Thumbs};
 use crate::text::Weight;
 use crate::theme::{Palette, SystemLook};
 use crate::trf;
-use crate::ui::{self, Input, Key, Typed, Ui, id};
+use crate::ui::{self, Input, Key, ScrollBar, Typed, Ui, id};
 use form::Form;
 pub use pages::Page;
 pub use win::{MIN, SIZE, SettingsWin};
 
-/// Qué tiene el foco del teclado.
+/// What has the keyboard focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
-    /// Nada: se está usando el mouse.
+    /// Nothing: the mouse is being used.
     None,
-    /// La lista de secciones.
+    /// The list of sections.
     Pages,
-    /// Una fila del contenido, contando desde arriba.
+    /// A row of the content, counting from the top.
     Row(usize),
 }
 
-/// Lo que pidió el teclado para la fila con foco en este cuadro.
+/// What the keyboard asked of the focused row in this frame.
 #[derive(Clone, Copy, Debug, Default)]
 struct RowKeys {
-    /// Pasos con ← (negativos) y →.
+    /// Steps with ← (negative) and →.
     adjust: i32,
-    /// Enter o espacio.
+    /// Enter or space.
     press: bool,
 }
 
-/// Un color propio que se está eligiendo. El matiz se guarda aparte: un gris no lo tiene, y al
-/// pasar por uno se perdería.
+/// A custom color being picked. The hue is kept separately: a gray does not have one, and it
+/// would be lost on passing through one.
 #[derive(Clone, Debug, PartialEq)]
 struct Picker {
     label: String,
     hsl: [f32; 3],
-    /// El color que dio `hsl` (si cambió por otro lado, se vuelve a calcular).
+    /// The color `hsl` gave (if it changed some other way, it is computed again).
     hex: String,
 }
 
@@ -62,52 +62,55 @@ impl Picker {
 
 pub struct Settings {
     pub page: Page,
-    /// Hasta dónde hay que bajar, y lo que se ve ahora (va llegando de a poco).
+    /// How far down to scroll, and what is seen now (it gets there gradually).
     scroll: f32,
     shown: f32,
-    /// La hora de este cuadro (ver `tick`) y la del último que movió la página.
+    /// The time of this frame (see `tick`) and that of the last one that moved the page.
     now: Option<f64>,
     moved_at: Option<f64>,
     pub input: Input,
     active: Option<u64>,
+    bar: ScrollBar,
     content_h: f32,
     focus: Focus,
-    /// Cuántas filas se pueden enfocar, como quedaron en el último cuadro.
+    /// How many rows can be focused, as they were in the last frame.
     rows: usize,
     picker: Option<Picker>,
     focus_rect: Option<Rect>,
-    /// Algo cambió después de dibujarse: hace falta otro cuadro.
+    /// Something changed after being drawn: another frame is needed.
     again: bool,
     animating: bool,
-    /// El marco propio de la ventana (barra de arriba, botones, sombra).
+    /// The window's own frame (top bar, buttons, shadow).
     pub chrome: Chrome,
-    /// Los dibujos de las opciones, y el que se está moviendo.
+    /// The drawings of the options, and the one that is moving.
     pub thumbs: Thumbs,
     playing: Option<(u64, f64)>,
-    /// La página de los atajos: el que se está cambiando y lo último que hay que contar.
+    /// The big preview of the page: with which configuration it is being moved and since when.
+    stage: Option<(u64, f64)>,
+    /// The shortcuts page: the one being changed and the latest thing to report.
     pub keys_ui: KeysUi,
-    /// Ya se apretó una vez un botón que pregunta.
+    /// A button that asks for confirmation was already pressed once.
     sure: bool,
 }
 
-/// Lo que pasa en la página de los atajos.
+/// What happens on the shortcuts page.
 #[derive(Clone, Debug, Default)]
 pub struct KeysUi {
     pub waiting: Option<Action>,
     pub note: Option<(Action, String)>,
 }
 
-/// Lo que la ventana de ajustes tiene que saber del equipo.
+/// What the settings window has to know about the machine.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
-    /// Las familias que sirven para una terminal.
+    /// The families that suit a terminal.
     pub fonts: Vec<String>,
-    /// Está en el menú de aplicaciones, y es la que abre el escritorio.
+    /// It is in the applications menu, and it is the one the desktop opens.
     pub installed: bool,
     pub main: bool,
-    /// El escritorio sabe desenfocar lo que hay detrás.
+    /// The desktop can blur what is behind.
     pub blur: bool,
-    /// Se puede poner pegada a un borde de la pantalla.
+    /// It can be placed against an edge of the screen.
     pub dropdown: bool,
 }
 
@@ -118,16 +121,18 @@ impl Default for Settings {
 }
 
 const SIDEBAR_W: f32 = 236.0;
-/// Separación del panel del contenido con el borde de la ventana (derecha y abajo).
+/// Gap between the content panel and the edge of the window (right and bottom).
 const PANEL_GAP: f32 = 8.0;
 const PANEL_RADIUS: f32 = 12.0;
-/// Margen mínimo del contenido a cada lado dentro del panel.
+/// The scrollbar strip, against the right edge of the panel.
+const BAR_LANE: f32 = 16.0;
+/// Minimum margin of the content on each side inside the panel.
 const CONTENT_X: f32 = 32.0;
-/// Ancho máximo de la columna de opciones: más ancha, el nombre de una fila queda muy lejos
-/// de su control.
+/// Maximum width of the options column: any wider, and the name of a row ends up too far from
+/// its control.
 const CONTENT_MAX_W: f32 = 760.0;
-/// La columna del contenido dentro del panel (x, ancho): centrada, para que en una ventana ancha
-/// el espacio que sobra no quede todo de un lado.
+/// The content column inside the panel (x, width): centered, so that in a wide window the spare
+/// space does not end up all on one side.
 fn content_column(panel: Rect) -> (f32, f32) {
     let w = (panel.w - 2.0 * CONTENT_X).min(CONTENT_MAX_W);
     (panel.x + ((panel.w - w) * 0.5).max(CONTENT_X), w)
@@ -137,7 +142,7 @@ fn panel_bg(pal: &Palette) -> Rgba {
     if pal.dark { Rgba::rgb8(0x1d, 0x1e, 0x23) } else { Rgba::rgb8(0xf4, 0xf4, 0xf7) }
 }
 
-/// Un velo blanco sobre el panel, ya mezclado: un color opaco se pinta mucho más rápido.
+/// A white veil over the panel, already blended: an opaque color is painted much faster.
 fn raised(pal: &Palette, a: f32) -> Rgba {
     panel_bg(pal).mix(Rgba::WHITE, a)
 }
@@ -164,6 +169,7 @@ impl Settings {
             moved_at: None,
             input: Input::default(),
             active: None,
+            bar: ScrollBar::default(),
             content_h: 0.0,
             focus: Focus::None,
             rows: 0,
@@ -174,21 +180,23 @@ impl Settings {
             chrome: Chrome::default(),
             thumbs: Thumbs::default(),
             playing: None,
+            stage: None,
             keys_ui: KeysUi::default(),
             sure: false,
         }
     }
 
-    /// Alto de todo el contenido de la sección (con lo que no entra en la ventana).
+    /// Height of all the content of the section (including what does not fit in the window).
     pub fn content_height(&self) -> f32 {
         self.content_h
     }
 
-    /// Va a una sección, desde arriba.
+    /// Goes to a section, from the top.
     pub fn show_page(&mut self, page: Page) {
         if self.page != page {
             self.page = page;
             self.thumbs.clear();
+            self.stage = None;
             self.to_top();
             self.picker = None;
             (self.keys_ui, self.sure) = (KeysUi::default(), false);
@@ -202,14 +210,14 @@ impl Settings {
         (self.scroll, self.shown) = (0.0, 0.0);
     }
 
-    /// La hora del próximo cuadro: con ella la página se desliza hasta donde se pidió. Sin ella
-    /// (en las pruebas) salta de una.
+    /// The time of the next frame: with it the page glides to where it was asked to. Without it (in
+    /// the tests) it jumps straight there.
     pub fn tick(&mut self, now: f64) {
         self.now = Some(now);
     }
 
-    /// Acerca lo que se ve a donde se pidió. Cada tope de la rueda son 39 px: de un salto se
-    /// veía entrecortado.
+    /// Brings what is seen closer to where it was asked to go. Each wheel notch is 39 px: in a
+    /// single jump it looked choppy.
     fn glide(&mut self, animate: bool) {
         let left = self.scroll - self.shown;
         let Some(now) = self.now.take().filter(|_| animate && left.abs() > 0.4) else {
@@ -222,34 +230,34 @@ impl Settings {
         self.again = true;
     }
 
-    /// Se está arrastrando un control (un deslizador).
+    /// A control is being dragged (a slider).
     pub fn dragging(&self) -> bool {
         self.active.is_some()
     }
 
-    /// Hay que dibujar otro cuadro aunque no llegue ningún evento.
+    /// Another frame has to be drawn even if no event arrives.
     pub fn needs_frame(&self) -> bool {
         self.again || self.animating
     }
 
-    /// Lo único que falta es mover el dibujo que está debajo del puntero: alcanza con 60
-    /// cuadros por segundo aunque la pantalla dé más.
+    /// All that is left is moving the drawing under the pointer: 60 frames per second are enough
+    /// even if the screen can do more.
     pub fn only_animating(&self) -> bool {
         self.animating && !self.again
     }
 
-    /// Cuántas filas de la sección se pueden enfocar con el teclado.
+    /// How many rows of the section can be focused with the keyboard.
     pub fn rows(&self) -> usize {
         self.rows
     }
 
-    /// Dónde quedó dibujada la fila con foco.
+    /// Where the focused row was drawn.
     pub fn focused_rect(&self) -> Option<Rect> {
         self.focus_rect
     }
 
-    /// Reparte el teclado: mueve el foco, desplaza la página o le pasa la tecla a la fila con
-    /// foco. Devuelve lo de la fila y si se pidió cerrar.
+    /// Dispatches the keyboard: moves the focus, scrolls the page or passes the key to the focused
+    /// row. Returns what is for the row and whether closing was requested.
     fn keyboard(&mut self, view_h: f32) -> (RowKeys, bool) {
         let mut out = RowKeys::default();
         let mut close = false;
@@ -293,7 +301,7 @@ impl Settings {
         (out, close)
     }
 
-    /// Dibuja la ventana. Devuelve si cambió la configuración y los comandos pedidos.
+    /// Draws the window. Returns whether the configuration changed and the commands requested.
     pub fn frame(
         &mut self,
         p: &mut Painter,
@@ -304,7 +312,7 @@ impl Settings {
     ) -> (bool, Vec<Cmd>) {
         let mut cmds = Vec::new();
         p.clear();
-        // La ventana (sin la sombra) y, adentro, el panel del contenido.
+        // The window (without the shadow) and, inside, the content panel.
         let win = self.chrome.window(p.width(), p.height());
         let frame_bg = if pal.dark { Rgba::rgb8(0x26, 0x27, 0x2d) } else { Rgba::rgb8(0xe4, 0xe4, 0xea) };
         let panel_bg = panel_bg(pal);
@@ -330,17 +338,30 @@ impl Settings {
         if close {
             cmds.push(Cmd::Close);
         }
-        // Con el mouse, el marco del foco molesta.
+        // With the mouse, the focus frame gets in the way.
         if self.input.just_pressed {
             self.focus = Focus::None;
         }
         let mut follow = self.focus != focus_before || keys.adjust != 0 || keys.press;
         let mut active = self.active;
-        let input = self.input.clone();
+        let mut input = self.input.clone();
+        // The scrollbar goes before the content: what is dragged with it shows in this same frame,
+        // without gliding behind the pointer.
+        let lane = Rect::new(panel.right() - BAR_LANE, panel.y + 8.0, BAR_LANE, panel.h - 16.0);
+        if active.is_none()
+            && let Some(to) = self.bar.drag(&input, lane, panel.h, self.content_h, self.shown)
+        {
+            (self.scroll, self.shown) = (to, to);
+        }
+        let bar_input = input.clone();
+        if self.bar.dragging() || input.pressed_in(&lane) {
+            // With the scrollbar grabbed, the pointer does not touch what is under it.
+            (input.pos, input.press_pos) = (None, None);
+        }
         let mut changed = false;
         {
             let mut ui = Ui::new(p, pal, &input, &mut active);
-            // Barra de arriba: logo y nombre sobre la lista de secciones…
+            // Top bar: logo and name above the list of sections…
             let bx = win.x + 14.0 + self.chrome.left_width(win);
             ui.p.glyph("logo", Rect::new(bx, win.y + 11.0, 30.0, 30.0), Rgba::WHITE);
             let bar = |x: f32, w: f32| Rect::new(x, win.y, w, chrome::TOP_H);
@@ -348,7 +369,7 @@ impl Settings {
             ui.p.text_in("term", bar(bx + 40.0, name_w + 2.0), 19.0, Weight::Bold, pal.fg, HAlign::Left);
             let amber = if pal.dark { Rgba::rgb8(0xff, 0xb1, 0x3b) } else { Rgba::rgb8(0xd9, 0x80, 0x00) };
             ui.p.text_in("kyn", bar(bx + 40.0 + name_w, 60.0), 19.0, Weight::Bold, amber, HAlign::Left);
-            // …el título de la sección sobre el contenido y los botones de la ventana.
+            // …the section title above the content, and the window buttons.
             let buttons = self.chrome.buttons(win);
             let right_limit = buttons.iter().map(|(_, r)| r.x).filter(|&x| x > win.cx()).fold(win.right(), f32::min);
             let tx = content_column(panel).0;
@@ -376,13 +397,15 @@ impl Settings {
                     chrome::WinButton::Close => Cmd::Close,
                 });
             }
-            // Secciones.
+            // Sections.
             ui::control_context("");
-            // Si algún nombre no entra, se achican todos.
+            // If any name does not fit, they all shrink.
             let widest = Page::ALL.iter().map(|pg| ui.p.measure(pg.label(), 13.5, Weight::Regular));
             let size = 13.5 * ((SIDEBAR_W - 67.0) / widest.fold(1.0, f32::max)).min(1.0);
+            // In a short window they move closer together, so they all fit.
+            let step = ((panel.h - 2.0) / Page::ALL.len() as f32).min(40.0);
             for (i, &pg) in Page::ALL.iter().enumerate() {
-                let r = Rect::new(win.x + 10.0, panel.y + 2.0 + i as f32 * 40.0, SIDEBAR_W - 20.0, 36.0);
+                let r = Rect::new(win.x + 10.0, panel.y + 2.0 + i as f32 * step, SIDEBAR_W - 20.0, step - 4.0);
                 let sel = pg == self.page;
                 if sel {
                     ui.p.fill_rrect(r, 8.0, pal.accent.with_alpha(0.22));
@@ -402,7 +425,7 @@ impl Settings {
                     pal.fg,
                     HAlign::Left,
                 );
-                ui::note_control("sección", pg.label(), r, sel);
+                ui::note_control("section", pg.label(), r, sel);
                 if sel && self.focus == Focus::Pages {
                     ui.p.stroke_rrect(r.inset(1.0), 7.0, 2.0, pal.accent);
                 }
@@ -413,7 +436,7 @@ impl Settings {
                     (self.keys_ui, self.sure) = (KeysUi::default(), false);
                 }
             }
-            // Contenido con desplazamiento, dentro del panel.
+            // Scrollable content, inside the panel.
             let view = panel;
             if input.scroll != 0.0 && input.hover(&view) && ui.active.is_none() {
                 self.scroll += input.scroll * 2.6;
@@ -422,7 +445,7 @@ impl Settings {
             self.scroll = self.scroll.clamp(0.0, max);
             self.shown = self.shown.clamp(0.0, max);
             self.glide(cfg.general.animations);
-            // En píxeles enteros: el texto queda nítido mientras se mueve.
+            // In whole pixels: the text stays sharp while it moves.
             let shown = (self.shown * ui.p.s).round() / ui.p.s;
             ui.p.set_clip(Some(view));
             let (cx, cw) = content_column(view);
@@ -443,6 +466,7 @@ impl Settings {
                 dragging,
                 now,
                 playing: &mut self.playing,
+                stage: &mut self.stage,
                 keys_ui: &mut self.keys_ui,
                 sure: &mut self.sure,
                 play_seen: false,
@@ -461,20 +485,21 @@ impl Settings {
             self.animating = play_seen;
             self.again |= self.thumbs.pending;
             self.focus_rect = focus_rect;
-            // Cambió el alto (se abrió o se cerró algo): la posición se corrige en otro cuadro.
+            // The height changed (something opened or closed): the position is corrected in another frame.
             self.again |= self.content_h != end - top;
             self.content_h = end - top;
             if rows != self.rows {
                 if let Focus::Row(i) = self.focus {
                     self.focus = if rows == 0 { Focus::Pages } else { Focus::Row(i.min(rows - 1)) };
+                    self.again = true;
                 }
                 self.rows = rows;
             }
-            // Que la fila con foco se vea entera.
+            // Make the focused row fully visible.
             if let Some(r) = focus_rect
                 && std::mem::take(&mut follow)
             {
-                // `r` está donde se dibujó, que puede no ser todavía a donde va la página.
+                // `r` is where it was drawn, which may not yet be where the page is going.
                 let before = self.scroll;
                 if r.y + shown - before < view.y + 12.0 {
                     self.scroll = shown - (view.y + 12.0 - r.y);
@@ -486,24 +511,20 @@ impl Settings {
             }
             ui.p.set_clip(None);
             changed |= ui.changed;
-            // Barra de desplazamiento.
-            if self.content_h > view.h {
-                let track_h = view.h - 16.0;
-                let bar_h = (view.h / self.content_h * track_h).max(30.0);
-                let t = (shown / (self.content_h - view.h).max(1.0)).clamp(0.0, 1.0);
-                let br = Rect::new(view.right() - 9.0, view.y + 8.0 + t * (track_h - bar_h), 4.0, bar_h);
-                ui.p.fill_rrect(br, 2.0, pal.fg.with_alpha(0.25));
-            }
+            self.bar.paint(ui.p, pal, &bar_input, lane, view.h, self.content_h, shown);
         }
-        // Las secciones se dibujan antes de atender el clic: sin otro cuadro, el título y la
-        // sección marcada quedaban viejos hasta mover el mouse.
+        // The sections are drawn before handling the click: without another frame, the title and the
+        // marked section stayed stale until the mouse moved.
         if self.page != page_before {
             self.again = true;
             self.thumbs.clear();
+            self.stage = None;
         }
         self.active = active;
-        // Se soltó un control o cambió algo: los dibujos se ponen al día en los cuadros que siguen.
+        // A control was released or something changed: the drawings catch up in the frames that follow.
         self.again |= changed || dragging && self.active.is_none();
+        // A click is handled after drawing what it changes (“Press the keys…”, “Yes, reset”).
+        self.again |= self.input.just_released || keys.press;
         self.input.end_frame();
         if changed {
             cfg.sanitize();
