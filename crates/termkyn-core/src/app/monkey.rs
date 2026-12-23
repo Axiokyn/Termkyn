@@ -9,6 +9,7 @@ use super::*;
 use crate::actions::Action;
 use crate::config::{BgStyle, Finish, Greeting, SideBar, ThemeMode, WindowButtons, WorkAt};
 use crate::face::{Face, WindowState};
+use crate::sheets::{Sheets, fake::Paper};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use termkyn_vt::keys::{Button, Input as KeyIn, Key, Kind, Mods};
 
@@ -73,10 +74,10 @@ impl Screen {
 pub(crate) fn keep(want: &Pixmap, got: &[u8]) {
     let Ok(dir) = std::env::var("TERMKYN_SHOTS") else { return };
     let seed = std::thread::current().name().unwrap_or_default().to_string();
-    want.save_png(format!("{dir}/monkey-{seed}-whole.png")).unwrap();
+    crate::gfx::save_png(want, &format!("{dir}/monkey-{seed}-whole.png"));
     let mut pm = want.clone();
     pm.data_mut().copy_from_slice(got);
-    pm.save_png(format!("{dir}/monkey-{seed}-pieces.png")).unwrap();
+    crate::gfx::save_png(&pm, &format!("{dir}/monkey-{seed}-pieces.png"));
 }
 
 /// How many pixels change and within which box.
@@ -331,6 +332,54 @@ struct Play {
     now: f64,
     d: Dice,
     h: Hands,
+    desk: Option<Desk>,
+}
+
+/// A desktop that lends the images to draw on, as Wayland does.
+#[derive(Default)]
+struct Desk {
+    sheets: Sheets<Paper>,
+    /// How many images it holds on to, counting the one it shows.
+    hold: usize,
+    held: Vec<std::rc::Rc<std::cell::Cell<bool>>>,
+    /// What could not be shown yet.
+    owed: Vec<Area>,
+    /// How many frames were drawn on what it lent.
+    straight: usize,
+}
+
+impl Desk {
+    /// What the program does for each frame.
+    fn draw(&mut self, a: &mut App, now: f64) {
+        while self.held.len() > self.hold {
+            self.held.remove(0).set(false);
+        }
+        let size = a.pixels();
+        let make = || Paper::new(size);
+        if a.pixmap().is_none() {
+            let Some((mut pm, blank)) = self.sheets.lend(size, false, make) else { return };
+            a.render_to(&mut pm, blank, now);
+            let damage = a.damage();
+            self.owed.clear();
+            if damage.is_empty() {
+                return;
+            }
+            self.sheets.show(&damage);
+            self.straight += 1;
+        } else {
+            a.render(now);
+            self.owed.extend(a.damage());
+            let pm = a.pixmap().unwrap();
+            if self.owed.is_empty() || self.sheets.give(pm, &self.owed, make).is_none() {
+                return;
+            }
+            self.owed.clear();
+            a.drop_image();
+            assert!(a.pm.is_none() || a.modal.is_some(), "it kept an image it does not need");
+        }
+        self.sheets.seen().busy.set(true);
+        self.held.push(self.sheets.seen().busy.clone());
+    }
 }
 
 impl Play {
@@ -346,12 +395,20 @@ impl Play {
         let history =
             ["git push origin main", "ls -la ~/日本語/naïve", "npm run dev -- --host"].map(String::from).to_vec();
         a.set_shelf(Arc::new(Shelf { history, programs }));
-        Play { a, now: 10.0, d, h: Hands::default() }
+        // Some draw on an image of their own, and the others on those of a desktop that lets go of them
+        // sooner or later.
+        let desk = [None, Some(0), Some(1), Some(2)][seed as usize % 4].map(|hold| Desk { hold, ..Desk::default() });
+        Play { a, now: 10.0, d, h: Hands::default(), desk }
     }
 
     fn draw(&mut self) {
-        self.a.render(self.now);
-        self.h.screen.show(&mut self.a);
+        match &mut self.desk {
+            Some(d) => d.draw(&mut self.a, self.now),
+            None => {
+                self.a.render(self.now);
+                self.h.screen.show(&mut self.a);
+            }
+        }
         for c in self.a.take() {
             match c {
                 // The program exits, a bit later.
@@ -383,7 +440,10 @@ impl Play {
         // And a job's card, likewise.
         self.a.dirty.over |= self.a.visible().into_iter().any(|id| self.a.card_place(id).is_some());
         self.draw();
-        let got = self.a.pixmap().unwrap().data().to_vec();
+        let got = match &self.desk {
+            Some(d) => d.sheets.seen().data.clone(),
+            None => self.a.pixmap().unwrap().data().to_vec(),
+        };
         self.a.dirty.everything();
         self.a.render(self.now);
         let want = self.a.pixmap().unwrap();
@@ -391,7 +451,10 @@ impl Play {
             keep(want, &got);
             panic!("in pieces it is not the same: {d}");
         }
-        self.h.screen.show(&mut self.a);
+        match &mut self.desk {
+            Some(d) => d.draw(&mut self.a, self.now),
+            None => self.h.screen.show(&mut self.a),
+        }
     }
 
     fn step(&mut self) {
@@ -546,6 +609,9 @@ fn a_monkey_in_the_terminal() {
                 return Err(told(&*e, i, &p.h.log));
             }
         }
-        Ok(())
+        match &p.desk {
+            Some(d) if d.straight == 0 => Err("it never drew straight".into()),
+            _ => Ok(()),
+        }
     });
 }

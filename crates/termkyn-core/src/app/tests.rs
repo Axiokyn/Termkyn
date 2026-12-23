@@ -152,7 +152,7 @@ impl Rig {
             .premultiply();
         }
         crate::gfx::blit_over(&mut out.as_mut(), pm, 0, 0, 1.0);
-        out.save_png(format!("{dir}/{name}.png")).unwrap();
+        crate::gfx::save_png(&out, &format!("{dir}/{name}.png"));
     }
 
     /// What is painted piece by piece equals painting everything again.
@@ -719,7 +719,7 @@ fn welcome_live() {
 
 fn pictures(r: &Rig) -> usize {
     let t = &r.a.current().unwrap().term;
-    (0..500).filter_map(|l| t.grid.line(l)?.images.as_ref()).map(|v| v.len()).sum()
+    (0..500).filter_map(|l| t.grid.head(l)).map(|r| r.images.len()).sum()
 }
 
 /// What is visible of the welcome: whether the drawing is there and how many rows ended up
@@ -727,7 +727,7 @@ fn pictures(r: &Rig) -> usize {
 fn greeting_state(r: &Rig) -> (bool, usize) {
     let p = r.a.current().unwrap();
     let Hello::Shown(s) = &p.hello else { return (false, 0) };
-    let split = p.term.grid.lines().filter(|(_, l)| l.wrapped).count();
+    let split = p.term.grid.heads().filter(|(_, l)| l.wrapped).count();
     (!s.hidden && pictures(r) == 1 && s.sheet.cols <= p.term.cols(), split)
 }
 
@@ -801,7 +801,10 @@ fn welcome_goes_away() {
     r.a.resize(760.0, 560.0, 1.0);
     r.settle();
     let t = &r.a.current().unwrap().term;
-    let text: String = t.grid.lines().flat_map(|(_, l)| l.cells.iter().filter_map(|c| c.char())).collect();
+    let text: String = (0..500)
+        .filter_map(|l| t.grid.line(l))
+        .map(|l| l.cells.iter().filter_map(|c| c.char()).collect::<String>())
+        .collect();
     assert!(text.contains("some text"));
     r.check("overwritten");
 }
@@ -1898,6 +1901,76 @@ fn suggestion_shows_and_is_accepted() {
     assert_eq!(ghost(&mut r), "origin main");
     r.key("end");
     assert_eq!(r.written(), "origin main");
+}
+
+#[test]
+fn tab_accepts_the_suggestion() {
+    let mut r = typing(|_| {});
+    r.feed("git pu");
+    assert_eq!(ghost(&mut r), "sh origin main");
+    r.key("tab");
+    assert_eq!(r.written(), "sh origin main");
+    // With nothing left to suggest it is the usual one, and so is the one that follows even if
+    // something shows up: the shell may be about to show its list.
+    r.feed("sh origin main");
+    assert_eq!(ghost(&mut r), "");
+    r.key("tab");
+    assert_eq!(r.written(), "\t");
+    r.feed("\r\x1b[2C\x1b[Kgit pu");
+    assert_eq!(ghost(&mut r), "sh origin main");
+    r.key("tab");
+    assert_eq!(r.written(), "\t");
+    // Typing goes on: it accepts again. After Escape it is the shell's.
+    r.key("s");
+    r.feed("s");
+    assert_eq!((r.written().as_str(), ghost(&mut r).as_str()), ("s", "h origin main"));
+    r.key("escape");
+    assert_eq!((r.written().as_str(), ghost(&mut r).as_str()), ("\x1b", ""));
+    r.key("tab");
+    assert_eq!(r.written(), "\t");
+    r.key("h");
+    r.feed("h");
+    assert_eq!((r.written().as_str(), ghost(&mut r).as_str()), ("h", " origin main"));
+    // With Shift it is another key.
+    r.key("shift+tab");
+    assert_eq!(r.written(), "\x1b[Z");
+    r.key("left");
+    r.written();
+    r.key("tab");
+    assert_eq!(r.written(), " origin main");
+    // And it can be left to the shell.
+    let mut r = typing(|c| c.typing.tab = false);
+    r.feed("git pu");
+    assert_eq!(ghost(&mut r), "sh origin main");
+    r.key("tab");
+    assert_eq!(r.written(), "\t");
+    r.key("right");
+    assert_eq!(r.written(), "sh origin main");
+}
+
+/// Dragging the border: what is being typed never disappears, not even for a frame, and neither
+/// does what is suggested, which does not fade in again either.
+#[test]
+fn resizing_does_not_make_the_prompt_blink() {
+    let mut r = typing(|c| c.general.animations = true);
+    r.feed("git pu");
+    assert_eq!(ghost(&mut r), "sh origin main");
+    let whole = r.a.cfg.typing.strength;
+    for w in [712.0, 760.0, 900.0, 640.0, 1100.0] {
+        let cols = r.a.current().unwrap().term.cols();
+        r.a.resize(w, 400.0, 1.0);
+        // One frame before the shell finds out, and one after it writes again.
+        for said in ["", "\r\x1b[K\r\x1b]133;A;redraw=last\x07$ \x1b]133;B\x07git pu"] {
+            let id = r.pane();
+            r.a.output(id, said.as_bytes());
+            r.step(1.0 / 60.0);
+            let t = &r.a.current().unwrap().term;
+            assert_ne!(t.cols(), cols);
+            assert_eq!(t.text(0, 0, 0, 40).trim_end(), "$ git pu", "{w}, {said:?}");
+            let g = r.a.ghost.as_ref().map(|g| (g.shown.as_str(), g.show));
+            assert_eq!(g, Some(("sh origin main", whole)), "{w}, {said:?}");
+        }
+    }
 }
 
 #[test]

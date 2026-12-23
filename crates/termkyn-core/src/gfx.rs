@@ -1,5 +1,9 @@
 //! Drawing in logical coordinates with scale `s` to physical pixels, on the CPU, over a
 //! tiny-skia `PixmapMut`. It is Dokyn's, without the OpenGL part.
+//!
+//! The pixels are blue, green, red and opacity, which is what desktops ask for: that way what is
+//! drawn is shown as is. tiny-skia believes they are in another order, but it treats the three
+//! colors the same: it is enough to give them to it already swapped.
 
 use crate::color::Rgba;
 use crate::geom::Rect;
@@ -12,7 +16,7 @@ use tiny_skia::{
     PixmapMut, PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
-/// Premultiplied color.
+/// Premultiplied color, in the order of the pixels.
 type Premul = [f32; 4];
 /// Rectangle `[x, y, width, height]` in physical pixels.
 type Quad = [f32; 4];
@@ -102,9 +106,18 @@ impl Res {
     }
 }
 
-/// Converts RGBA pixels (as tiny-skia stores them) to BGRA (Wayland's ARGB8888), in place.
-/// By 32-bit words, which the compiler can process several pixels at a time.
-pub fn rgba_to_bgra(bytes: &mut [u8]) {
+/// The same image, to lend it for a while.
+pub fn again<'a>(pm: &'a mut PixmapMut) -> PixmapMut<'a> {
+    let (w, h) = (pm.width(), pm.height());
+    match PixmapMut::from_bytes(pm.data_mut(), w, h) {
+        Some(p) => p,
+        None => unreachable!("the size is the one it already had"),
+    }
+}
+
+/// Swaps red and blue, in place: for the images that come from outside with the red first, or go
+/// out that way. By 32-bit words, which the compiler can process several pixels at a time.
+pub fn swap_red_blue(bytes: &mut [u8]) {
     let (px, _) = bytes.as_chunks_mut::<4>();
     for p in px {
         let v = u32::from_le_bytes(*p);
@@ -249,7 +262,7 @@ impl Gradient {
         let k = if p1 > p0 { (t - p0) / (p1 - p0) } else { 1.0 };
         let mix = |x: f32, y: f32| (x + (y - x) * k).clamp(0.0, 1.0);
         let al = mix(a.a, b.a);
-        [mix(a.r, b.r) * al, mix(a.g, b.g) * al, mix(a.b, b.b) * al, al]
+        [mix(a.b, b.b) * al, mix(a.g, b.g) * al, mix(a.r, b.r) * al, al]
     }
 }
 
@@ -370,7 +383,7 @@ impl<'a> Painter<'a> {
     fn premul(&self, c: Rgba) -> Premul {
         let c = c.fade(self.alpha);
         let (r, g, b) = (c.r.clamp(0.0, 1.0), c.g.clamp(0.0, 1.0), c.b.clamp(0.0, 1.0));
-        [r * c.a, g * c.a, b * c.a, c.a]
+        [b * c.a, g * c.a, r * c.a, c.a]
     }
 
     pub fn width(&self) -> f32 {
@@ -1303,9 +1316,9 @@ mod tests {
     }
 
     #[test]
-    fn rgba_to_bgra_order() {
+    fn red_and_blue_swapped() {
         let mut v = [1, 2, 3, 4, 10, 20, 30, 40];
-        rgba_to_bgra(&mut v);
+        swap_red_blue(&mut v);
         assert_eq!(v, [3, 2, 1, 4, 30, 20, 10, 40]);
     }
 
@@ -1446,7 +1459,7 @@ mod tests {
             let g = p.vgrad(card.y, card.bottom(), &stops).unwrap();
             p.fill_path_grad(&rrect_path(*card, 8.0).unwrap(), &g);
         }
-        let px = |x, y| pm.pixel(x, y).map(|c| (c.red(), c.green(), c.blue(), c.alpha())).unwrap();
+        let px = |x, y| pm.pixel(x, y).map(|c| (c.blue(), c.green(), c.red(), c.alpha())).unwrap();
         assert_eq!(px(230, 110), (0, 0, 0, 0), "painted outside the shape");
         for x in [60, 300] {
             let (rr, _, bb, aa) = px(x, 110);
@@ -1462,6 +1475,14 @@ mod tests {
         assert!(a[55] < 255 && a[55] > 0);
         assert_eq!(a.len(), 100);
     }
+}
+
+/// Saves an image to look at it.
+#[cfg(test)]
+pub fn save_png(pm: &Pixmap, path: &str) {
+    let mut out = pm.clone();
+    swap_red_blue(out.data_mut());
+    out.save_png(path).unwrap();
 }
 
 /// What the drawing tests share.

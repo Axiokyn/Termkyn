@@ -609,8 +609,9 @@ impl X11 {
             };
             icon.extend([n, n]);
             icon.extend(pm.pixels().iter().map(|p| {
+                // The blue comes first (see `gfx`).
                 let p = p.demultiply();
-                u32::from_be_bytes([p.alpha(), p.red(), p.green(), p.blue()])
+                u32::from_be_bytes([p.alpha(), p.blue(), p.green(), p.red()])
             }));
         }
         set32(a._NET_WM_ICON, AtomEnum::CARDINAL, &icon)?;
@@ -647,7 +648,6 @@ impl X11 {
                 data.extend_from_slice(&pm.data()[o..o + (a.x1 - a.x0) as usize * 4]);
             }
         }
-        termkyn_core::gfx::rgba_to_bgra(&mut data);
         let (c, w) = (&self.c, &mut self.wins[i]);
         if self.shm {
             if w.shm.as_ref().is_none_or(|s| s.len < data.len()) {

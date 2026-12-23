@@ -8,7 +8,83 @@ use std::rc::Rc;
 pub struct Image {
     pub w: u32,
     pub h: u32,
-    pub rgba: Vec<u8>,
+    data: Data,
+}
+
+#[derive(Debug, PartialEq)]
+enum Data {
+    Whole(Box<[u8]>),
+    /// When most of it is transparent, only the rest: for each row (`rows` says where it starts), how
+    /// many points to skip, how many come next and those.
+    Bits {
+        rows: Box<[u32]>,
+        data: Box<[u8]>,
+    },
+}
+
+/// Fewer transparent points than these in a row are not worth skipping.
+const GAP: usize = 4;
+
+impl Image {
+    pub fn new(w: u32, h: u32, rgba: Vec<u8>) -> Image {
+        let points = rgba.as_chunks::<4>().0;
+        let solid = points.iter().filter(|p| p[3] != 0).count();
+        let packs = solid * 3 < points.len() && w > 0 && w <= u32::from(u16::MAX);
+        let data = if packs { pack(points, w as usize) } else { Data::Whole(rgba.into_boxed_slice()) };
+        Image { w, h, data }
+    }
+
+    /// The memory it takes up.
+    pub fn bytes(&self) -> usize {
+        match &self.data {
+            Data::Whole(d) => d.len(),
+            Data::Bits { rows, data } => rows.len() * 4 + data.len(),
+        }
+    }
+
+    /// The points of a row, all of them (none if it is outside). `buf` is where they are put together if
+    /// they were not.
+    pub fn row<'a>(&'a self, y: u32, buf: &'a mut Vec<u8>) -> &'a [u8] {
+        let (y, n) = (y as usize, self.w as usize * 4);
+        match &self.data {
+            Data::Whole(d) => d.get(y * n..(y + 1) * n).unwrap_or_default(),
+            Data::Bits { rows, data } => {
+                let (Some(from), Some(to)) = (rows.get(y), rows.get(y + 1)) else { return &[] };
+                buf.clear();
+                buf.resize(n, 0);
+                let mut d = &data[*from as usize..*to as usize];
+                let mut x = 0;
+                while let Some(([a, b, c, e], rest)) = d.split_first_chunk::<4>() {
+                    x += usize::from(u16::from_le_bytes([*a, *b])) * 4;
+                    let (now, rest) = rest.split_at(usize::from(u16::from_le_bytes([*c, *e])) * 4);
+                    buf[x..x + now.len()].copy_from_slice(now);
+                    (x, d) = (x + now.len(), rest);
+                }
+                buf
+            }
+        }
+    }
+}
+
+fn pack(points: &[[u8; 4]], w: usize) -> Data {
+    let (mut rows, mut data) = (vec![0], Vec::new());
+    for r in points.chunks_exact(w) {
+        let mut x = 0;
+        while let Some(skip) = r[x..].iter().position(|p| p[3] != 0) {
+            let from = x + skip;
+            let mut to = from;
+            // Up to the next gap that is worth it.
+            while let Some(n) = r[to..].iter().take(GAP).position(|p| p[3] != 0) {
+                to += n + 1;
+            }
+            data.extend_from_slice(&(skip as u16).to_le_bytes());
+            data.extend_from_slice(&((to - from) as u16).to_le_bytes());
+            data.extend_from_slice(r[from..to].as_flattened());
+            x = to;
+        }
+        rows.push(data.len() as u32);
+    }
+    Data::Bits { rows: rows.into_boxed_slice(), data: data.into_boxed_slice() }
 }
 
 /// An image placed on the screen. Its corner is on the line that stores it.
@@ -180,7 +256,7 @@ pub fn sixel(data: &[u8], clear: bool, bg: [u8; 3]) -> Option<Image> {
             }
         }
     }
-    Some(Image { w: w as u32, h: h as u32, rgba })
+    Some(Image::new(w as u32, h as u32, rgba))
 }
 
 /// Base64, with or without padding, skipping whatever does not belong.
@@ -242,17 +318,50 @@ mod tests {
         assert_eq!(base64(b"dGV4\ndA"), b"text");
     }
 
+    /// With holes or without, it is the same image; and one that is nearly empty takes up little.
+    #[test]
+    fn transparent_ones_take_up_less() {
+        let mut n = 1u32;
+        let mut dice = |max: u32| {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (n >> 8) % max
+        };
+        let mut packed = 0;
+        for _ in 0..300 {
+            let (w, h, rare) = (1 + dice(40), 1 + dice(12), 1 + dice(12));
+            let mut on = false;
+            let rgba: Vec<[u8; 4]> = (0..w * h)
+                .map(|_| {
+                    on = if dice(4) == 0 { dice(rare) == 0 } else { on };
+                    if on { [dice(256) as u8, 7, 9, 1 + dice(255) as u8] } else { [0; 4] }
+                })
+                .collect();
+            let im = Image::new(w, h, rgba.as_flattened().to_vec());
+            packed += usize::from(matches!(im.data, Data::Bits { .. }));
+            let mut buf = Vec::new();
+            for (y, r) in rgba.chunks(w as usize).enumerate() {
+                assert_eq!(im.row(y as u32, &mut buf), r.as_flattened());
+            }
+            assert!(im.row(h, &mut buf).is_empty());
+        }
+        assert!((50..290).contains(&packed), "{packed}");
+        let mut one = vec![0; 400 * 300 * 4];
+        one[4 * 5000 + 3] = 255;
+        assert!(Image::new(400, 300, one).bytes() < 1300);
+    }
+
     #[test]
     fn simple_sixel() {
         // Two full red columns (6 px high) and an empty one.
         let im = sixel(b"#1;2;100;0;0#1!2~?", true, [0; 3]).unwrap();
         assert_eq!((im.w, im.h), (3, 6));
-        assert_eq!(im.rgba[..4], [255, 0, 0, 255]);
-        assert_eq!(im.rgba[8..12], [0, 0, 0, 0]);
+        let row = |im: &Image| im.row(0, &mut Vec::new()).to_vec();
+        assert_eq!(row(&im)[..4], [255, 0, 0, 255]);
+        assert_eq!(row(&im)[8..12], [0, 0, 0, 0]);
         // The declared size and the band break.
         let im = sixel(b"\"1;1;4;9#2~-~", false, [9, 8, 7]).unwrap();
         assert_eq!((im.w, im.h), (4, 12));
-        assert_eq!(im.rgba[4..8], [9, 8, 7, 255]);
+        assert_eq!(row(&im)[4..8], [9, 8, 7, 255]);
         assert!(sixel(b"", true, [0; 3]).is_none());
     }
 }

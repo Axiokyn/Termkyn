@@ -69,7 +69,7 @@ impl Rig {
 
     fn save(&self, name: &str) {
         if let (Ok(dir), Some(pm)) = (std::env::var("TERMKYN_SHOTS"), self.w.pixmap()) {
-            pm.save_png(format!("{dir}/{name}.png")).unwrap();
+            crate::gfx::save_png(pm, &format!("{dir}/{name}.png"));
         }
     }
 }
@@ -82,6 +82,7 @@ fn all_on() -> Config {
     (c.text.cursor, c.text.cursor_width) = (crate::config::CursorStyle::Bar, 3.0);
     // With this in view all the rows are there, and no slider starts at the end of its track.
     (c.look.bg_opacity, c.welcome.style, c.prompt.git) = (0.94, crate::config::Greeting::Cards, true);
+    c.prompt.colors = PromptColors::Own;
     c
 }
 
@@ -124,6 +125,10 @@ fn drawings_differ() {
         for (i, (la, oa, a)) in last.iter().enumerate() {
             for (lb, ob, b) in &last[i + 1..] {
                 if a.width() != b.width() || a.height() != b.height() {
+                    continue;
+                }
+                // The chosen style in the chosen colors is the same picture in both.
+                if la != lb && la.starts_with("Prompt ") && lb.starts_with("Prompt ") {
                     continue;
                 }
                 let d = differ(a, b);
@@ -586,6 +591,11 @@ fn every_option_moves() {
         "Cursor shape",
         "Prompt style",
         "Prompt colors",
+        "User color",
+        "Folder color",
+        "Branch color",
+        "Python color",
+        "Time color",
     ];
     let expected = |s: &String| s.ends_with(" › Nothing") || looks.contains(&s.split(" › ").next().unwrap_or(s));
     let bad: Vec<_> = still.iter().filter(|s| !expected(s)).collect();

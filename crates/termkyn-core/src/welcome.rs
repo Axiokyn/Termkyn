@@ -460,11 +460,12 @@ impl Sheet {
         }
         drop(p);
         let mut rgba = pm.take();
-        // The terminal's images don't have the opacity applied.
+        // The terminal's images have the red first and don't have the opacity applied.
         // (With the divisions already done: it is half a million pixels per frame.)
         let inverse: [u32; 256] =
             std::array::from_fn(|a| if a == 0 { 0 } else { ((255 << 16) + a as u32 / 2) / a as u32 });
         for px in rgba.as_chunks_mut::<4>().0 {
+            px.swap(0, 2);
             let a = px[3];
             if a != 0 && a != 255 {
                 let k = inverse[usize::from(a)];
@@ -473,7 +474,7 @@ impl Sheet {
                 }
             }
         }
-        Some(Rc::new(Image { w: w as u32, h: h as u32, rgba }))
+        Some(Rc::new(Image::new(w as u32, h as u32, rgba)))
     }
 }
 
@@ -915,8 +916,8 @@ fn halo(p: &mut Painter, path: &Path, r: Rect, c: Rgba) {
     let mut soft: Vec<u8> = small.pixels().iter().map(|p| p.alpha()).collect();
     box_blur(&mut soft, w as usize, h as usize, (far / STEP / 1.5).round().max(2.0) as usize);
     for (px, a) in small.pixels_mut().iter_mut().zip(soft) {
-        let [r, g, b, a] = c.fade(f32::from(a) / 255.0).premul8();
-        *px = tiny_skia::PremultipliedColorU8::from_rgba(r.min(a), g.min(a), b.min(a), a).unwrap_or(*px);
+        let [x, y, z, a] = c.fade(f32::from(a) / 255.0).premul8();
+        *px = tiny_skia::PremultipliedColorU8::from_rgba(x.min(a), y.min(a), z.min(a), a).unwrap_or(*px);
     }
     let smooth = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
     full.draw_pixmap(0, 0, small.as_ref(), &smooth, Transform::from_scale(STEP, STEP), None);
@@ -1023,7 +1024,7 @@ mod tests {
                 crate::gfx::blit_over(&mut sheet.as_mut(), &pm, x, y, 1.0);
             }
             if let Ok(d) = std::env::var("TERMKYN_SHOTS") {
-                sheet.save_png(format!("{d}/logos-{}.png", if dark { "night" } else { "day" })).unwrap();
+                crate::gfx::save_png(&sheet, &format!("{d}/logos-{}.png", if dark { "night" } else { "day" }));
             }
         }
     }

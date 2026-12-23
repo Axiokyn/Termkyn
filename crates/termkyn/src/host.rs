@@ -23,7 +23,7 @@ use termkyn_core::settings_ui::{self, Info, SettingsWin};
 use termkyn_core::sysinfo::{self, Facts, Sampler};
 use termkyn_core::termfont::Wake;
 use termkyn_core::text::Fonts;
-use termkyn_core::theme::SystemLook;
+use termkyn_core::theme::{SystemLook, background};
 use termkyn_core::trf;
 use termkyn_core::view::Area;
 use termkyn_core::xdg;
@@ -39,6 +39,8 @@ const SETTLE_MAX: f64 = 0.006;
 const FACTS_AGE: f64 = 120.0;
 /// And the shell history.
 const SHELF_AGE: f64 = 60.0;
+/// How long after the last frame a window is considered still.
+const STILL: f64 = 3.0;
 /// The most that is pasted at once.
 const MAX_PASTE: usize = 64 << 20;
 
@@ -94,6 +96,10 @@ struct Win {
     pointer: Pointer,
     /// Changes that could not be shown yet.
     owed: Vec<Area>,
+    /// The desktop had no image free to draw on.
+    stuck: bool,
+    /// When to give back the memory that is only needed while things move.
+    rest_at: Option<f64>,
     /// Output arrived and it is worth waiting a little: since when, and the last one.
     fed: Option<(f64, f64)>,
     /// When it asked to be drawn again.
@@ -170,6 +176,12 @@ impl Win {
         }
     }
 
+    /// The whole window, in pixels.
+    fn all(&self) -> Area {
+        let (w, h) = self.view.face().pixels();
+        Area::new(0, 0, w as i32, h as i32)
+    }
+
     /// The terminal where that pane is.
     fn holding(&mut self, id: PaneId) -> Option<&mut App> {
         self.app_mut().filter(|a| a.panes.contains_key(&id))
@@ -186,15 +198,16 @@ fn show_pointer(screen: &mut dyn Screen, w: &mut Win) {
 }
 
 impl Host {
-    pub fn new(screen: Box<dyn Screen>, cfg: Config) -> Result<Host, String> {
+    pub fn new(screen: Box<dyn Screen>, cfg: Config, fonts: Fonts) -> Result<Host, String> {
         use rustix::pipe::{PipeFlags, pipe_with};
         let (rd, wr) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK).map_err(|e| e.to_string())?;
         shell::prepare();
-        shell::style(&cfg);
+        let sys = SystemLook::detect();
+        shell::style(&cfg, &sys);
         let mut h = Host {
             screen,
-            sys: SystemLook::detect(),
-            fonts: Fonts::load(),
+            sys,
+            fonts,
             cfg,
             wins: Vec::new(),
             ptys: HashMap::new(),
@@ -329,6 +342,8 @@ impl Host {
             shape: None,
             pointer: Pointer::Arrow,
             owed: Vec::new(),
+            stuck: false,
+            rest_at: None,
             fed: None,
             due: Due::default(),
             maximized: false,
@@ -394,8 +409,10 @@ impl Host {
 
     fn apply(&mut self, cfg: Config, sys: SystemLook) {
         termkyn_core::i18n::set(cfg.general.language);
-        if self.cfg.prompt != cfg.prompt {
-            shell::style(&cfg);
+        // Its colors are shifted if they do not stand out from the background.
+        let paper = |c: &Config, s: &SystemLook| background(c, s).bytes();
+        if self.cfg.prompt != cfg.prompt || paper(&self.cfg, &self.sys) != paper(&cfg, &sys) {
+            shell::style(&cfg, &sys);
         }
         let moved = drop_kind(&self.cfg) != drop_kind(&cfg);
         (self.sys, self.cfg) = (sys, cfg);
@@ -503,6 +520,9 @@ impl Host {
                 self.wins.iter_mut().filter_map(Win::app_mut).for_each(|a| a.set_folder(f.clone()));
             }
             self.look_programs();
+            for w in self.wins.iter_mut().filter(|w| w.conf.is_some()) {
+                w.view.face_mut().settle(t);
+            }
             self.obey();
             self.new_config(t);
             self.draw();
@@ -531,13 +551,16 @@ impl Host {
             if w.conf.is_none() {
                 continue;
             }
+            if let Some(r) = w.rest_at {
+                sooner(r);
+            }
             let wish = if w.owed.is_empty() { w.due.ask(w.view.face(), t) } else { Some(t) };
             let Some(mut wish) = wish else { continue };
             if let Some(f) = w.fed {
                 wish = wish.max(settle(f));
             }
             match self.screen.ready(w.id, t) {
-                Ready::Now => sooner(if w.owed.is_empty() { wish } else { wish.max(t + 0.004) }),
+                Ready::Now => sooner(if w.owed.is_empty() && !w.stuck { wish } else { wish.max(t + 0.004) }),
                 Ready::At(r) => sooner(wish.max(r)),
                 Ready::Later => {}
             }
@@ -597,8 +620,8 @@ impl Host {
             }
             Ev::Ready => {}
             Ev::Expose(id) => self.with(id, |w| {
-                if let Some(p) = w.view.face().pixmap() {
-                    w.owed = vec![Area::new(0, 0, p.width() as i32, p.height() as i32)];
+                if w.view.face().pixmap().is_some() {
+                    w.owed = vec![w.all()];
                 }
             }),
             Ev::Blur => {
@@ -645,6 +668,10 @@ impl Host {
             w.free = size;
         }
         w.view.face_mut().resize(size.0 + m, size.1 + m, c.scale);
+        if first {
+            // The desktop has nothing of it yet, even if the drawing is the same as before hiding.
+            w.owed = vec![w.all()];
+        }
         self.shapes();
     }
 
@@ -687,29 +714,19 @@ impl Host {
         while !left.is_empty() && now() - start < READ_BUDGET {
             left.retain(|id| {
                 let Some(p) = self.ptys.get_mut(id) else { return false };
-                let mut n = 0;
-                let mut more = true;
-                while n + 4096 <= self.buf.len() {
-                    match p.read(&mut self.buf[n..]) {
-                        Some(k) => n += k,
-                        None => {
-                            more = false;
-                            break;
-                        }
+                // Whatever there is, and on to interpret it: the program keeps writing meanwhile. If
+                // more were gathered first, each would wait for the other in turns.
+                let Some(n) = p.read(&mut self.buf) else { return false };
+                p.stale = true;
+                let t = now();
+                for w in &mut self.wins {
+                    if let Some(a) = w.holding(*id) {
+                        a.output(*id, &self.buf[..n]);
+                        w.fed = Some((w.fed.map_or(t, |f| f.0), t));
+                        break;
                     }
                 }
-                if n > 0 {
-                    p.stale = true;
-                    let t = now();
-                    for w in &mut self.wins {
-                        if let Some(a) = w.holding(*id) {
-                            a.output(*id, &self.buf[..n]);
-                            w.fed = Some((w.fed.map_or(t, |f| f.0), t));
-                            break;
-                        }
-                    }
-                }
-                more
+                true
             });
         }
     }
@@ -937,6 +954,10 @@ impl Host {
             // Without waiting for the next frame: moving from one side to the other may not change the
             // drawing.
             show_pointer(self.screen.as_mut(), w);
+            if w.rest_at.is_some_and(|r| r <= t) {
+                w.rest_at = None;
+                self.screen.rest(w.id);
+            }
             if w.conf.is_none() || self.screen.ready(w.id, t) != Ready::Now {
                 continue;
             }
@@ -949,7 +970,16 @@ impl Host {
             }
             w.fed = None;
             let face = w.view.face_mut();
-            face.render(t);
+            // Straight on what the desktop reads, unless the window needed an image of its own.
+            let direct = self.screen.lends() && face.pixmap().is_none();
+            if direct {
+                let lent = self.screen.lend(w.id, face.pixels(), face.whole());
+                w.stuck = lent.is_none();
+                let Some((mut pm, blank)) = lent else { continue };
+                face.render_to(&mut pm, blank, t);
+            } else {
+                face.render(t);
+            }
             w.owed.extend(face.damage());
             w.due.done();
             show_pointer(self.screen.as_mut(), w);
@@ -959,10 +989,17 @@ impl Host {
             if let Some(r) = w.view.face().caret() {
                 self.screen.caret(w.id, r);
             }
-            if let Some(pm) = w.view.face().pixmap()
-                && self.screen.present(w.id, pm, &w.owed)
-            {
+            let shown = match w.view.face().pixmap() {
+                _ if direct => self.screen.show(w.id, &w.owed),
+                Some(pm) => self.screen.present(w.id, pm, &w.owed),
+                None => false,
+            };
+            if shown {
                 w.owed.clear();
+                w.rest_at = Some(t + STILL);
+                if self.screen.lends() {
+                    w.view.face_mut().drop_image();
+                }
             }
         }
     }
@@ -1029,6 +1066,7 @@ impl Host {
         let w = &mut self.wins[i];
         (w.hidden, w.conf, w.shape) = (true, None, None);
         w.owed.clear();
+        w.rest_at = None;
         self.hidden_at = now();
         self.screen.close(w.id);
     }

@@ -283,7 +283,7 @@ impl App {
                 if !idle || !p.live.list.is_empty() {
                     let first = output_start(&p.term, run);
                     let grid = &p.term.grid;
-                    let finds: Vec<Find> = (first..top + rows).filter_map(|l| look(l, grid.line(l)?)).collect();
+                    let finds: Vec<Find> = (first..top + rows).filter_map(|l| look(l, &*grid.line(l)?)).collect();
                     let blank = |l: usize| grid.line(l).is_some_and(|r| r.text_len() == 0);
                     p.live.update(&finds, top, (known, idle), now, blank);
                 }
@@ -465,7 +465,7 @@ impl App {
             end: (done > 0.0).then_some((now - f64::from(done.min(STAY - 0.05)), How::Good)),
         };
         let grid = &p.term.grid;
-        p.live.list = (end.saturating_sub(2)..end).filter_map(|l| look(l, grid.line(l)?)).map(one).collect();
+        p.live.list = (end.saturating_sub(2)..end).filter_map(|l| look(l, &*grid.line(l)?)).map(one).collect();
         p.live.party = (done > 0.0 && self.cfg.work.finish == Finish::Confetti && self.cfg.general.animations)
             .then_some(Party { line: end - 1, t0: now - f64::from(done), seed: 5 });
         // The real job created when simulating the command does not count.
@@ -523,7 +523,7 @@ fn output_start(t: &termkyn_vt::Term, run: Option<u32>) -> usize {
     let (top, end) = (t.grid.top(), t.grid.top() + t.rows());
     let Some(n) = run else { return top };
     let own = |l: usize| {
-        let r = t.grid.line(l)?;
+        let r = t.grid.head(l)?;
         if r.output == n { Some(l) } else { (r.prompt == n).then_some(l + 1) }
     };
     (top..end).rev().find_map(own).unwrap_or(top)

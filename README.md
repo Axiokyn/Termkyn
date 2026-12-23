@@ -34,16 +34,16 @@ background.
   logo of your distribution and gauges. Five styles, or none. It is built in, there is no need to
   install fastfetch, and it scrolls away with the text like any other output.
 - **A good-looking prompt with nothing to configure** (bash, zsh and fish): who you are, the folder
-  and the git branch, in nine styles and four sets of colors. If you already use Starship,
-  Powerlevel10k or something similar, yours stays.
+  and the git branch, in nine styles and twelve sets of colors, or with the color you pick for each
+  part. If you already use Starship, Powerlevel10k or something similar, yours stays.
 - **Progress, animated in the text itself**: when updating the system, installing, downloading,
   copying or compiling, the bar the program draws comes to life right where it is, with fourteen
   animations to choose from; if it only writes a percentage, the letters fill up. Copying gives the
   usual text. If you prefer, it can also be a card with the speed and the time left. The progress
   shows on the tab too.
 - **Suggestions while you type** (bash and zsh; fish already has its own): after the cursor, dimmer,
-  how the command could go on, from your history, programs and files. → accepts it, Ctrl + → takes
-  one word at a time.
+  how the command could go on, from your history, programs and files. Tab or → accepts it, Ctrl + →
+  takes one word at a time. With nothing suggested, Tab completes as always.
 - **Passwords covered your way**: when a program asks for one, each letter is covered with a shape
   (dots, stars, hearts, kittens and fourteen more, with four ways of coloring them). Or with a line
   that beats and does not show how many there are. Nothing you type is kept.

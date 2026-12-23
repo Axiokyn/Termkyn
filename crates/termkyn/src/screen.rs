@@ -9,7 +9,7 @@ use termkyn_core::face::WindowState;
 use termkyn_core::geom::Rect;
 use termkyn_core::view::Area;
 use termkyn_vt::keys::{Button, Kind};
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapMut};
 
 pub type WinId = u64;
 
@@ -116,6 +116,21 @@ pub trait Screen {
     fn ready(&self, id: WinId, now: f64) -> Ready;
     /// Shows a frame. `false`: there is no room yet; try again.
     fn present(&mut self, id: WinId, pm: &Pixmap, damage: &[Area]) -> bool;
+    /// Does it lend images to draw on? Then the window does not need one of its own.
+    fn lends(&self) -> bool {
+        false
+    }
+    /// One of this size, with the last frame. `true`: it has to be drawn whole, and if that is what was
+    /// going to happen anyway (`whole`) nothing is copied. `None`: there is none free yet; try again.
+    fn lend(&mut self, _id: WinId, _size: (u32, u32), _whole: bool) -> Option<(PixmapMut<'_>, bool)> {
+        None
+    }
+    /// Shows what was drawn on the one lent. `false`: it could not be, and it has to be drawn again.
+    fn show(&mut self, _id: WinId, _damage: &[Area]) -> bool {
+        false
+    }
+    /// Nothing moves in that window: whatever memory is only for drawing the next frame can go.
+    fn rest(&mut self, _id: WinId) {}
 
     fn title(&mut self, id: WinId, t: &str);
     fn pointer(&mut self, id: WinId, p: Pointer);

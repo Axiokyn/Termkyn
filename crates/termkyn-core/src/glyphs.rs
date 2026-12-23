@@ -139,10 +139,11 @@ fn body(name: &str) -> Option<&'static str> {
 }
 
 /// Termkyn's icon (in color, untinted): the Axiokyn family, a dark square with a single mark in
-/// amber. A window in outline, like Filekyn's folder, with the start of a line and what is
-/// being typed.
-pub const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="13" fill="#1e2128"/><rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#fff" stroke-opacity=".24"/><rect x="12" y="15" width="40" height="34" rx="6.5" fill="none" stroke="#e8eaf0" stroke-width="3.4"/><path d="M20.5 25l7.5 7-7.5 7" fill="none" stroke="#ffb13b" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M33.5 39.5h9.5" fill="none" stroke="#8b90a0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+/// amber. The start of a line and what is being typed, with nothing around: a window in outline
+/// left them too small to be seen at 16 pixels.
+pub const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="13" fill="#1e2128"/><rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#fff" stroke-opacity=".24"/><path d="M17 20.5l12.5 11.5-12.5 11.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#ffb13b" stroke-width="6.6"/><path d="M34 43.5h13" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#e8eaf0" stroke-width="6.2"/></svg>"##;
 
+/// With the pixels as in `gfx`.
 pub fn render_svg(data: &[u8], w: u32, h: u32) -> Option<Pixmap> {
     let opt = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(data, &opt).ok()?;
@@ -153,6 +154,7 @@ pub fn render_svg(data: &[u8], w: u32, h: u32) -> Option<Pixmap> {
     let tx = (w as f32 - sw * k) * 0.5;
     let ty = (h as f32 - sh * k) * 0.5;
     resvg::render(&tree, Transform::from_row(k, 0.0, 0.0, k, tx, ty), &mut pm.as_mut());
+    crate::gfx::swap_red_blue(pm.data_mut());
     Some(pm)
 }
 

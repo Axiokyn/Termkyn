@@ -19,7 +19,7 @@ pub struct Store {
 impl Store {
     fn add(&mut self, id: u32, im: Image) -> Rc<Image> {
         self.remove(id);
-        self.used += im.rgba.len();
+        self.used += im.bytes();
         let im = Rc::new(im);
         self.images.insert(id, im.clone());
         self.order.push_back(id);
@@ -33,7 +33,7 @@ impl Store {
 
     fn remove(&mut self, id: u32) {
         if let Some(im) = self.images.remove(&id) {
-            self.used -= im.rgba.len();
+            self.used -= im.bytes();
             self.order.retain(|i| *i != id);
         }
     }
@@ -171,7 +171,7 @@ impl Core {
                 } else {
                     data[..n * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect()
                 };
-                Image { w, h, rgba }
+                Image::new(w, h, rgba)
             }
             _ => return Err("EINVAL:format"),
         };

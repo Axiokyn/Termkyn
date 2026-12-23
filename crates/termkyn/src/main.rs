@@ -16,6 +16,7 @@ use host::{Host, Open};
 use std::process::ExitCode;
 use termkyn_core::config::{Config, Language, PromptStyle};
 use termkyn_core::i18n::{self, later, tr};
+use termkyn_core::text::Fonts;
 use termkyn_core::{trf, xdg};
 
 /// Wayland if available; otherwise, X11. `TERMKYN_DISPLAY=x11` chooses.
@@ -176,6 +177,8 @@ fn main() -> ExitCode {
         Do::DropDown if ipc::toggle() => return ExitCode::SUCCESS,
         _ => {}
     }
+    // It is looked for while the rest gets ready.
+    let fonts = Fonts::load();
     install::update();
     // A relative path is from where it was called.
     if args.cwd.is_empty() {
@@ -201,7 +204,7 @@ fn main() -> ExitCode {
         .iter()
         .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
     let run = || -> Result<(), String> {
-        let mut h = Host::new(connect()?, cfg)?;
+        let mut h = Host::new(connect()?, cfg, fonts)?;
         match args.what {
             Do::Settings => h.open_settings(token),
             what => {

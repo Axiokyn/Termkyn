@@ -31,6 +31,7 @@ pub mod pane;
 pub mod prompt;
 pub mod raster;
 pub mod settings_ui;
+pub mod sheets;
 pub mod sketch;
 pub mod sysinfo;
 pub mod termfont;

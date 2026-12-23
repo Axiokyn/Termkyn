@@ -73,21 +73,27 @@ impl Rgba {
         self.mix(Rgba::BLACK.with_alpha(self.a), k)
     }
 
+    /// To paint with it: in the order of the pixels (see `gfx`), blue first.
     pub fn to_skia(self) -> tiny_skia::Color {
         tiny_skia::Color::from_rgba(
-            self.r.clamp(0.0, 1.0),
-            self.g.clamp(0.0, 1.0),
             self.b.clamp(0.0, 1.0),
+            self.g.clamp(0.0, 1.0),
+            self.r.clamp(0.0, 1.0),
             self.a.clamp(0.0, 1.0),
         )
         .unwrap_or(tiny_skia::Color::TRANSPARENT)
     }
 
-    /// Premultiplied components in 0..=255.
+    /// Red, green and blue in 0..=255, without the opacity.
+    pub fn bytes(self) -> [u8; 3] {
+        [self.r, self.g, self.b].map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+    }
+
+    /// As a pixel (see `gfx`): blue, green, red and opacity, already multiplied by it.
     pub fn premul8(self) -> [u8; 4] {
         let a = self.a.clamp(0.0, 1.0);
         let q = |c: f32| (c.clamp(0.0, 1.0) * a * 255.0 + 0.5) as u8;
-        [q(self.r), q(self.g), q(self.b), (a * 255.0 + 0.5) as u8]
+        [q(self.b), q(self.g), q(self.r), (a * 255.0 + 0.5) as u8]
     }
 
     pub fn to_hex(&self) -> String {

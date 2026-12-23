@@ -5,11 +5,11 @@ use super::*;
 use crate::app::{Edge as Side, Pointer};
 use crate::chrome::{Hit, ResizeEdge};
 use crate::face::{Face, WindowState};
-use crate::gfx::Res;
+use crate::gfx::{Res, again};
 use crate::text::Fonts;
 use crate::view::Area;
 use termkyn_vt::keys::{self as vt, Button, Kind};
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapMut};
 
 /// Its size when opened, and the minimum (without the shadow).
 pub const SIZE: (f32, f32) = (980.0, 700.0);
@@ -285,22 +285,26 @@ impl Face for SettingsWin {
     }
 
     fn render(&mut self, now: f64) {
-        if !self.dirty && !self.ui.needs_frame() || self.size.0 <= 0.0 {
+        let (w, h) = self.pixels();
+        let kept = self.pm.take().filter(|p| (p.width(), p.height()) == (w, h));
+        let blank = kept.is_none();
+        let Some(mut pm) = kept.or_else(|| Pixmap::new(w, h)) else { return };
+        self.render_to(&mut pm.as_mut(), blank, now);
+        self.pm = Some(pm);
+    }
+
+    fn render_to(&mut self, pm: &mut PixmapMut, blank: bool, now: f64) {
+        if !self.dirty && !blank && !self.ui.needs_frame() || self.size.0 <= 0.0 {
             return;
         }
         (self.dirty, self.drawn) = (false, now);
-        let (w, h) = ((self.size.0 * self.scale).round() as u32, (self.size.1 * self.scale).round() as u32);
-        if self.pm.as_ref().is_none_or(|p| (p.width(), p.height()) != (w, h)) {
-            self.pm = Pixmap::new(w.max(1), h.max(1));
-        }
-        let Some(pm) = &mut self.pm else { return };
         let pal = Palette::resolve(&self.cfg, &self.sys);
         self.ui.chrome.style = chrome::ButtonStyle::of(self.cfg.general.window_buttons);
         // Twice if drawings were missing: they get made in between, and the page never shows without
         // them.
         for _ in 0..2 {
             self.ui.tick(now);
-            let mut p = Painter::new(pm.as_mut(), self.scale, &mut self.res);
+            let mut p = Painter::new(again(pm), self.scale, &mut self.res);
             let (changed, cmds) = self.ui.frame(&mut p, &mut self.cfg, &pal, &self.sys, &self.info);
             drop(p);
             self.cmds.extend(cmds);
@@ -313,7 +317,20 @@ impl Face for SettingsWin {
                 break;
             }
         }
-        self.damage = vec![Area::new(0, 0, w as i32, h as i32)];
+        self.damage = vec![Area::new(0, 0, pm.width() as i32, pm.height() as i32)];
+    }
+
+    fn whole(&self) -> bool {
+        true
+    }
+
+    fn drop_image(&mut self) {
+        self.pm = None;
+    }
+
+    fn pixels(&self) -> (u32, u32) {
+        let px = |v: f32| (v * self.scale).round().max(1.0) as u32;
+        (px(self.size.0), px(self.size.1))
     }
 
     fn damage(&mut self) -> Vec<Area> {

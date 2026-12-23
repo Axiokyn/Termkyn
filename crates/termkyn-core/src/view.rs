@@ -7,7 +7,7 @@ use crate::i18n;
 use crate::termfont::{Drawn, Glyph, Ink, TermFont, joins};
 use std::collections::HashMap;
 use std::rc::Rc;
-use termkyn_vt::grid::Row;
+use termkyn_vt::grid::{Head, Row};
 use termkyn_vt::image::Placement;
 use termkyn_vt::select::{Match, Selection};
 use termkyn_vt::term::Core;
@@ -50,7 +50,8 @@ impl Area {
     }
 }
 
-/// A drawing of RGBA pixels with the opacity already applied.
+/// An image to draw on, with pixels like those of `gfx`. The colors that arrive as three bytes are
+/// red, green and blue, as programs give them.
 pub struct Canvas<'a> {
     pub data: &'a mut [u8],
     pub w: i32,
@@ -82,7 +83,7 @@ impl Canvas<'_> {
         let r = r.meet(&self.area());
         for y in r.y0..r.y1 {
             if r.x0 < r.x1 {
-                self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0.fill([c[0], c[1], c[2], 255]);
+                self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0.fill([c[2], c[1], c[0], 255]);
             }
         }
     }
@@ -129,7 +130,7 @@ impl Canvas<'_> {
             return;
         }
         let (skip, n) = ((r.x0 - x) as usize, (r.x1 - r.x0) as usize);
-        let c = c.map(u32::from);
+        let c = [c[2], c[1], c[0]].map(u32::from);
         for py in r.y0..r.y1 {
             let row = (py - y) as usize * g.w + skip;
             let out = self.span(r.x0, r.x1, py).as_chunks_mut::<4>().0;
@@ -190,17 +191,19 @@ impl Canvas<'_> {
         if (u64::from(sw), u64::from(sh)) == (tw, th) {
             let left = sx as usize + (r.x0 - to.x0) as usize;
             let n = ((r.x1 - r.x0) as usize).min((p.image.w as usize).saturating_sub(left));
+            let mut buf = Vec::new();
             for y in r.y0..r.y1 {
-                let from = ((sy as usize + (y - to.y0) as usize) * p.image.w as usize + left) * 4;
-                let Some(row) = p.image.rgba.get(from..from + n * 4) else { return };
+                let row = p.image.row(sy + (y - to.y0) as u32, &mut buf);
+                let Some(row) = row.get(left * 4..(left + n) * 4) else { return };
                 let out = self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0;
                 for (o, s) in out.iter_mut().zip(row.as_chunks::<4>().0) {
                     match u32::from(s[3]) {
                         0 => {}
-                        255 => *o = *s,
+                        255 => *o = [s[2], s[1], s[0], 255],
                         a => {
                             for c in 0..3 {
-                                o[c] = (div255(u32::from(s[c]) * a) + div255(u32::from(o[c]) * (255 - a))) as u8;
+                                let old = div255(u32::from(o[2 - c]) * (255 - a));
+                                o[2 - c] = (div255(u32::from(s[c]) * a) + old) as u8;
                             }
                             o[3] = (a + div255(u32::from(o[3]) * (255 - a))) as u8;
                         }
@@ -212,20 +215,26 @@ impl Canvas<'_> {
         let at = |v: i32, o: i32, n: u32, t: u64| (((v - o) as u64 * 2 + 1) * u64::from(n) / (2 * t)) as u32;
         // When shrinking, the average of the points that fall inside.
         let (kx, ky) = ((u64::from(sw) / tw).clamp(1, 8) as u32, (u64::from(sh) / th).clamp(1, 8) as u32);
+        let mut bufs: [Vec<u8>; 8] = Default::default();
         for y in r.y0..r.y1 {
             let iy = sy + at(y, to.y0, sh, th);
             let w = p.image.w;
+            let mut bufs = bufs.iter_mut().zip(0..ky);
+            let rows: [&[u8]; 8] = std::array::from_fn(|_| match bufs.next() {
+                Some((b, j)) => p.image.row((iy + j).saturating_sub(ky / 2), b),
+                None => &[],
+            });
             let out = self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0;
             for (o, x) in out.iter_mut().zip(r.x0..) {
                 let ix = sx + at(x, to.x0, sw, tw);
                 let mut sum = [0u32; 4];
                 let mut n = 0;
-                for j in 0..ky {
+                for row in &rows[..ky as usize] {
                     for i in 0..kx {
-                        let (px, py) = ((ix + i).saturating_sub(kx / 2), (iy + j).saturating_sub(ky / 2));
-                        if px < w && py < p.image.h {
-                            let k = ((py * w + px) * 4) as usize;
-                            if let Some(s) = p.image.rgba.get(k..k + 4) {
+                        let px = (ix + i).saturating_sub(kx / 2);
+                        if px < w {
+                            let k = px as usize * 4;
+                            if let Some(s) = row.get(k..k + 4) {
                                 let a = u32::from(s[3]);
                                 for c in 0..3 {
                                     sum[c] += u32::from(s[c]) * a;
@@ -241,7 +250,7 @@ impl Canvas<'_> {
                 }
                 let a = sum[3] / n;
                 for c in 0..3 {
-                    o[c] = (div255(sum[c] / n) + div255(u32::from(o[c]) * (255 - a))).min(255) as u8;
+                    o[2 - c] = (div255(sum[c] / n) + div255(u32::from(o[2 - c]) * (255 - a))).min(255) as u8;
                 }
                 o[3] = (a + div255(u32::from(o[3]) * (255 - a))).min(255) as u8;
             }
@@ -254,8 +263,7 @@ pub fn plain_text(pm: &mut tiny_skia::Pixmap, font: &mut TermFont, text: &str, (
     let (w, h) = (pm.width() as i32, pm.height() as i32);
     let mut canvas = Canvas { data: pm.data_mut(), w, h };
     let all = canvas.area();
-    let [r, g, b, _] = c.with_alpha(1.0).premul8();
-    let ink = [r, g, b];
+    let ink = c.bytes();
     for (i, ch) in text.chars().enumerate() {
         let d = font.char(ch, Style { bold: false, italic: false }, 1, false);
         for g in d.iter() {
@@ -315,10 +323,6 @@ impl Shine {
         }
         let x = (x - self.from) as f32;
         let bell = |w: f32| (-((x - light) / w).powi(2)).exp();
-        let rgb = |c: &Rgba| {
-            let [r, g, b, _] = c.with_alpha(1.0).premul8();
-            [r, g, b]
-        };
         let (full, spark) = match front {
             Some(f) => {
                 let in_it = (f - x).clamp(0.0, 1.0);
@@ -326,7 +330,7 @@ impl Shine {
             }
             None => (bell(7.0), bell(2.6) * 0.5),
         };
-        mix(mix(c, rgb(tint), full * show), rgb(glow), spark * show)
+        mix(mix(c, tint.bytes(), full * show), glow.bytes(), spark * show)
     }
 }
 
@@ -481,7 +485,7 @@ impl View {
                 continue;
             }
             let abs = (top + i).checked_sub(1).filter(|_| ex.shift != 0 || (1..=rows).contains(&i));
-            let row = abs.and_then(|a| core.grid.line(a));
+            let row = abs.and_then(|a| core.grid.head(a));
             let mut h = Hash(0xcbf2_9ce4_8422_2325);
             h.add(row.map_or(0, |r| r.seq)).add(font.generation).add(self.epoch).add(y as u64);
             h.add(core.modes.reverse_screen.into());
@@ -542,8 +546,8 @@ impl View {
                 let pad = if half { ch / 6 } else { 0 };
                 c.blend(Area::new(x, y + pad, x + bar, y + ch - if half { ch / 8 } else { 0 }).meet(&band), color);
             }
-            if let Some(row) = row {
-                let line = Line { row, abs: a, y, band, cursor: here.map(|_| cx), note, live };
+            if let Some(row) = core.grid.line(a) {
+                let line = Line { row: &row, abs: a, y, band, cursor: here.map(|_| cx), note, live };
                 self.line(c, core, font, tones, ex, &line, &pictures);
             }
             damage.push(band);
@@ -562,8 +566,8 @@ impl View {
         let mut out = Vec::new();
         let first = top.saturating_sub(400).max(core.grid.span().0);
         for l in first..(top + rows + 1).min(core.grid.span().1) {
-            let Some(list) = core.grid.line(l).and_then(|r| r.images.as_deref()) else { continue };
-            for p in list {
+            let Some(row) = core.grid.head(l) else { continue };
+            for p in row.images {
                 let y = self.y + shift + (l as i32 - top as i32) * ch + i32::from(p.dy);
                 let x = self.x + i32::from(p.col) * cw + i32::from(p.dx);
                 // Zero means “whatever the cells measure”.
@@ -579,7 +583,7 @@ impl View {
     }
 
     /// The mark on the side: how the command typed on that line ended.
-    fn mark(&self, core: &Core, r: &Row, t: &Tones) -> Option<(Rgba, bool)> {
+    fn mark(&self, core: &Core, r: Head, t: &Tones) -> Option<(Rgba, bool)> {
         let id = (r.prompt != 0).then_some(r.prompt)?;
         let c = core.command(id)?;
         let color = match (c.took, c.exit) {
@@ -591,7 +595,7 @@ impl View {
     }
 
     /// How long the command on that line took (if it took any time) and what error it ended with.
-    fn note(&self, core: &Core, r: &Row) -> Option<(String, bool)> {
+    fn note(&self, core: &Core, r: Head) -> Option<(String, bool)> {
         let c = core.command((r.prompt != 0).then_some(r.prompt)?)?;
         let bad = c.exit.filter(|e| *e != 0);
         let took = c.took?;
@@ -630,8 +634,7 @@ impl View {
         if t.readable && !tip && !cell.attr.has(Attr::HIDDEN) {
             f = *self.contrast.entry((f, back)).or_insert_with(|| {
                 let to = |c: [u8; 3]| Rgba::rgb8(c[0], c[1], c[2]);
-                let [r, g, b, _] = crate::theme::readable(to(f), to(back), 4.5).premul8();
-                [r, g, b]
+                crate::theme::readable(to(f), to(back), 4.5).bytes()
             });
         }
         (f, b)
@@ -786,11 +789,10 @@ impl View {
             let n = text.chars().count();
             if used + n + 3 <= cols {
                 let color = if *bad { t.bad } else { Rgba::rgb8(core.theme.fg[0], core.theme.fg[1], core.theme.fg[2]) };
-                let [r, g, b, _] = color.with_alpha(1.0).premul8();
                 let strength = (if *bad { 0.85 } else { 0.45 } * t.strength * 255.0) as u32;
                 for (i, k) in text.chars().enumerate() {
                     for d in font.char(k, Style::default(), 1, false).iter() {
-                        c.glyph(d, at(cols - n + i), y, [r, g, b], strength, &l.band);
+                        c.glyph(d, at(cols - n + i), y, color.bytes(), strength, &l.band);
                     }
                 }
             }
@@ -1119,7 +1121,7 @@ pub mod tests {
             let Ok(dir) = std::env::var("TERMKYN_SHOTS") else { return };
             let mut p = tiny_skia::Pixmap::new(self.w as u32, self.h as u32).unwrap();
             p.data_mut().copy_from_slice(&self.px);
-            p.save_png(format!("{dir}/{name}.png")).unwrap();
+            crate::gfx::save_png(&p, &format!("{dir}/{name}.png"));
         }
     }
 
@@ -1186,27 +1188,39 @@ pub mod tests {
     fn direct_image_equals_the_general_one() {
         let (w, h) = (23u32, 17u32);
         let rgba: Vec<u8> = (0..w * h * 4).map(|i| (i.wrapping_mul(2_654_435_761) >> 23) as u8).collect();
-        let image = std::rc::Rc::new(termkyn_vt::image::Image { w, h, rgba });
+        // Another one that is nearly empty: it is stored in another way.
+        let mut few = rgba.clone();
+        few.as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| i / 5 % 6 != 0)
+            .for_each(|(_, p)| *p = [0; 4]);
+        let images = [rgba, few].map(|d| std::rc::Rc::new(termkyn_vt::image::Image::new(w, h, d)));
+        assert!(images[1].bytes() < images[0].bytes() / 2);
         let clip = Area::new(0, 0, 40, 30);
-        for (x, y, src) in [(5, 4, (0, 0, w, h)), (-7, -3, (0, 0, w, h)), (30, 20, (0, 0, w, h)), (2, 2, (4, 3, 11, 9))]
-        {
+        let spots = [(5, 4, (0, 0, w, h)), (-7, -3, (0, 0, w, h)), (30, 20, (0, 0, w, h)), (2, 2, (4, 3, 11, 9))];
+        for (image, (x, y, src)) in images.iter().flat_map(|i| spots.map(|s| (i, s))) {
             let (image, px) = (image.clone(), (src.2, src.3));
             let p = Placement { image, id: 0, pid: 0, key: 1, col: 0, cols: 1, rows: 1, dx: 0, dy: 0, px, src, z: 0 };
             let (sw, sh) = (src.2 as i32, src.3 as i32);
             let mut a = vec![90u8; 40 * 30 * 4];
             Canvas { data: &mut a, w: 40, h: 30 }.picture(&p, Area::new(x, y, x + sw, y + sh), &clip);
             // Point by point, without the function.
+            let mut buf = Vec::new();
             let mut b = vec![90u8; 40 * 30 * 4];
             for (j, i) in (0..sh).flat_map(|j| (0..sw).map(move |i| (j, i))) {
                 let (px, py) = (x + i, y + j);
                 if !(0..40).contains(&px) || !(0..30).contains(&py) {
                     continue;
                 }
-                let s = &p.image.rgba[(((src.1 as i32 + j) * w as i32 + src.0 as i32 + i) * 4) as usize..][..4];
+                let row = p.image.row(src.1 + j as u32, &mut buf);
+                let s = &row[((src.0 as i32 + i) * 4) as usize..][..4];
                 let o = &mut b[((py * 40 + px) * 4) as usize..][..4];
                 let a = u32::from(s[3]);
                 for c in 0..3 {
-                    o[c] = (div255(u32::from(s[c]) * a) + div255(u32::from(o[c]) * (255 - a))).min(255) as u8;
+                    let old = div255(u32::from(o[2 - c]) * (255 - a));
+                    o[2 - c] = (div255(u32::from(s[c]) * a) + old).min(255) as u8;
                 }
                 o[3] = (a + div255(u32::from(o[3]) * (255 - a))).min(255) as u8;
             }
@@ -1222,7 +1236,7 @@ pub mod tests {
         b.t.feed(format!("\x1b_Ga=T,f=24,s=4,v=4,c=3,r=2,q=2;{red}\x1b\\").as_bytes());
         b.draw(&Extras::default());
         let (cw, ch) = (b.font.m.w, b.font.m.h);
-        let at = |x: usize, y: usize| b.px[((y + b.view.y as usize) * b.w as usize + x + b.view.x as usize) * 4];
+        let at = |x: usize, y: usize| b.px[((y + b.view.y as usize) * b.w as usize + x + b.view.x as usize) * 4 + 2];
         assert_eq!((at(cw * 3 - 1, ch * 2 - 1), at(0, 0)), (255, 255));
         assert_ne!(at(cw * 3 + 1, ch * 2 - 1), 255);
         assert_ne!(at(0, ch * 2 + 1), 255);

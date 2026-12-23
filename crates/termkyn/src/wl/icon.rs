@@ -4,7 +4,7 @@
 use super::State;
 use smithay_client_toolkit::shm::Shm;
 use smithay_client_toolkit::shm::slot::{Buffer, SlotPool};
-use termkyn_core::{gfx, glyphs};
+use termkyn_core::glyphs;
 use wayland_client::globals::GlobalList;
 use wayland_client::protocol::wl_shm::Format;
 use wayland_client::{QueueHandle, delegate_noop};
@@ -45,7 +45,6 @@ fn draw(pool: &mut SlotPool, n: u32) -> Option<Buffer> {
     let side = n as i32;
     let (b, to) = pool.create_buffer(side, side, side * 4, Format::Argb8888).ok()?;
     to.copy_from_slice(pm.data());
-    gfx::rgba_to_bgra(to);
     Some(b)
 }
 

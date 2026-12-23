@@ -97,12 +97,9 @@ pub enum Underline {
     Dashed = 5,
 }
 
-/// Mark of composed characters: the rest of the number is their place in the table.
-const CLUSTER: u32 = 1 << 31;
-
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Cell {
-    /// The character (0: empty) or, with `CLUSTER`, a composed one from the table.
+    /// The character (0: empty) or, with `Cell::CLUSTER`, a composed one from the table.
     pub(crate) ch: u32,
     pub fg: Color,
     pub bg: Color,
@@ -112,6 +109,9 @@ pub struct Cell {
 }
 
 impl Cell {
+    /// Mark of composed characters: the rest of the number is their place in the table.
+    pub(crate) const CLUSTER: u32 = 1 << 31;
+
     pub fn set_char(&mut self, c: char) {
         self.ch = c as u32;
     }
@@ -121,7 +121,7 @@ impl Cell {
     }
 
     pub fn is_cluster(&self) -> bool {
-        self.ch & CLUSTER != 0
+        self.ch & Self::CLUSTER != 0
     }
 
     /// The character, if it is a single one (a space if empty).
@@ -150,7 +150,7 @@ const MAX_CLUSTER_LEN: usize = 64;
 
 impl Clusters {
     pub fn get(&self, cell: &Cell) -> &str {
-        self.list.get((cell.ch & !CLUSTER) as usize).map_or(" ", |s| s)
+        self.list.get((cell.ch & !Cell::CLUSTER) as usize).map_or(" ", |s| s)
     }
 
     /// Adds `c` to the character of the cell.
@@ -172,7 +172,7 @@ impl Clusters {
             }
             None => return,
         };
-        cell.ch = CLUSTER | id;
+        cell.ch = Cell::CLUSTER | id;
     }
 
     /// Appends the text of the cell to `out` (a space if empty).

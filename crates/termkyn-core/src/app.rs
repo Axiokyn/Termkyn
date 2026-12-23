@@ -15,7 +15,7 @@ pub mod tests;
 pub(crate) mod work;
 
 use crate::actions::{Action, Keymap};
-use crate::chrome::{self, ButtonStyle, Chrome, ResizeEdge};
+use crate::chrome::{self, ButtonStyle, Chrome, ResizeEdge, WinButton};
 use crate::config::{Bell, Config, OpenWith};
 use crate::field::Field;
 use crate::geom::Rect;
@@ -245,6 +245,7 @@ pub struct App {
     pub dropdown: bool,
     size: (f32, f32),
     pub scale: f32,
+    /// The window, when it is not drawn straight on what the desktop reads.
     pm: Option<Pixmap>,
     base: draw::Base,
     pub tabs: Vec<Tab>,
@@ -275,6 +276,8 @@ pub struct App {
     /// The color of the line that tells where you are, as it was drawn.
     warned: Option<crate::color::Rgba>,
     typing: bool,
+    /// The window button drawn lit, and whether it is drawn pressed.
+    lit: Option<(WinButton, bool)>,
     /// Something that floats was drawn halfway through its animation.
     moving: bool,
     title: String,
@@ -364,6 +367,7 @@ impl App {
             blink_on: true,
             warned: None,
             typing: true,
+            lit: None,
             title: String::new(),
             names: Vec::new(),
             moving: false,
@@ -413,10 +417,15 @@ impl App {
 
     /// The exact size for that many columns and rows, with the frame.
     pub fn natural(&self, cols: usize, rows: usize) -> (f32, f32) {
-        let f = TermFont::new(&self.cfg.text, self.cfg.text.size, 1.0, None);
+        let cell = |f: &TermFont| (f.m.w, f.m.h);
+        let (cw, ch) = if (self.scale, self.zoom) == (1.0, 1.0) {
+            cell(&self.font)
+        } else {
+            cell(&TermFont::new(&self.cfg.text, self.cfg.text.size, 1.0, None))
+        };
         let (l, t, r, b) = self.paddings();
         let m = 2.0 * self.chrome.margin();
-        ((cols * f.m.w) as f32 + l + r + m, (rows * f.m.h) as f32 + t + b + self.bar_h().max(chrome::TABS_H) + m)
+        ((cols * cw) as f32 + l + r + m, (rows * ch) as f32 + t + b + self.bar_h().max(chrome::TABS_H) + m)
     }
 
     /// The configuration or the look of the system changed.
@@ -463,13 +472,12 @@ impl App {
 
     /// New size (in logical points, with the shadow margin) and scale.
     pub fn resize(&mut self, w: f32, h: f32, scale: f32) {
-        if self.size == (w, h) && self.scale == scale && self.pm.is_some() {
+        if self.size == (w, h) && self.scale == scale {
             return;
         }
         let rescale = self.scale != scale;
         (self.size, self.scale) = ((w, h), scale);
-        let px = |v: f32| (v * scale).round().max(1.0) as u32;
-        self.pm = Pixmap::new(px(w), px(h));
+        self.pm = None;
         if rescale {
             self.remake_font();
         }

@@ -438,6 +438,48 @@ fr: Sobres
 de: Dezent
 it: Sobri
 
+en: Ocean
+es: Océano
+pt: Oceano
+fr: Océan
+de: Ozean
+it: Oceano
+
+en: Sunset
+es: Atardecer
+pt: Pôr do sol
+fr: Coucher de soleil
+de: Abendrot
+it: Tramonto
+
+en: Forest
+es: Bosque
+pt: Floresta
+fr: Forêt
+de: Wald
+it: Bosco
+
+en: Fire
+es: Fuego
+pt: Fogo
+fr: Feu
+de: Feuer
+it: Fuoco
+
+en: Grape
+es: Uva
+pt: Uva
+fr: Raisin
+de: Traube
+it: Uva
+
+en: Your own
+es: A tu gusto
+pt: Do seu jeito
+fr: À votre goût
+de: Eigene
+it: A modo tuo
+
 en: Water
 es: Agua
 pt: Água
@@ -3464,12 +3506,89 @@ fr: Couleurs de l’invite
 de: Farben der Eingabezeile
 it: Colori del prompt
 
-en: They come from the text colors, so they always match
-es: Salen de los colores del texto, así siempre combinan
-pt: Saem das cores do texto, assim sempre combinam
-fr: Elles viennent des couleurs du texte, donc elles vont toujours ensemble
-de: Sie stammen aus den Textfarben und passen so immer zusammen
-it: Vengono dai colori del testo, così si abbinano sempre
+en: comes from the text colors, so it always matches
+es: sale de los colores del texto, así siempre combina
+pt: vem das cores do texto, assim sempre combina
+fr: vient des couleurs du texte, donc va toujours avec
+de: stammt aus den Textfarben und passt so immer
+it: viene dai colori del testo, così si abbina sempre
+
+en: has its own colors, whatever the text ones are
+es: tiene colores propios, sean cuales sean los del texto
+pt: tem cores próprias, sejam quais forem as do texto
+fr: a ses propres couleurs, quelles que soient celles du texte
+de: hat eigene Farben, egal welche der Text hat
+it: ha colori propri, qualunque siano quelli del testo
+
+en: you choose the color of each part
+es: elegís el color de cada parte
+pt: você escolhe a cor de cada parte
+fr: vous choisissez la couleur de chaque partie
+de: du wählst die Farbe jedes Teils
+it: scegli tu il colore di ogni parte
+
+en: User color
+es: Color del usuario
+pt: Cor do usuário
+fr: Couleur de l’utilisateur
+de: Farbe des Benutzers
+it: Colore dell’utente
+
+en: Your user and the machine name
+es: Tu usuario y el nombre del equipo
+pt: O seu usuário e o nome do computador
+fr: Votre utilisateur et le nom de la machine
+de: Dein Benutzer und der Gerätename
+it: Il tuo utente e il nome del computer
+
+en: Folder color
+es: Color de la carpeta
+pt: Cor da pasta
+fr: Couleur du dossier
+de: Farbe des Ordners
+it: Colore della cartella
+
+en: Where you are
+es: Dónde estás
+pt: Onde você está
+fr: Où vous êtes
+de: Wo du bist
+it: Dove sei
+
+en: Branch color
+es: Color de la rama
+pt: Cor do branch
+fr: Couleur de la branche
+de: Farbe des Branches
+it: Colore del branch
+
+en: The git branch of the project
+es: La rama de git del proyecto
+pt: O branch do git do projeto
+fr: La branche git du projet
+de: Der Git-Branch des Projekts
+it: Il branch di git del progetto
+
+en: Python color
+es: Color de Python
+pt: Cor do Python
+fr: Couleur de Python
+de: Farbe von Python
+it: Colore di Python
+
+en: The environment, when one is active
+es: El entorno, cuando hay uno activo
+pt: O ambiente, quando há um ativo
+fr: L’environnement, quand il y en a un d’actif
+de: Die Umgebung, wenn eine aktiv ist
+it: L’ambiente, quando ce n’è uno attivo
+
+en: Time color
+es: Color de la hora
+pt: Cor da hora
+fr: Couleur de l’heure
+de: Farbe der Uhrzeit
+it: Colore dell’ora
 
 en: What it shows
 es: Qué muestra
@@ -3695,6 +3814,20 @@ fr: En plus de ce que tu as déjà utilisé, ce qui est installé et ce qu’il 
 de: Neben dem, was du schon benutzt hast, auch Installiertes und der Inhalt des Ordners
 it: Oltre a quello che hai già usato, ciò che è installato e ciò che c’è nella cartella
 
+en: Tab accepts it
+es: Aceptarla con Tab
+pt: Aceitar com Tab
+fr: L’accepter avec Tab
+de: Mit Tab übernehmen
+it: Accettarlo con Tab
+
+en: With nothing suggested, or if you press it again, it completes as always
+es: Si no hay ninguna, o si lo volvés a apretar, completa como siempre
+pt: Se não há nenhuma, ou se você apertar de novo, completa como sempre
+fr: S’il n’y en a pas, ou si tu appuies encore, il complète comme d’habitude
+de: Ohne Vorschlag, oder beim nächsten Druck, ergänzt es wie immer
+it: Se non ce n’è, o se lo premi di nuovo, completa come sempre
+
 en: How visible they are
 es: Cuánto se notan
 pt: Quanto aparecem
@@ -3709,12 +3842,12 @@ fr: Plus bas, c’est plus pâle que ce que tu écris
 de: Niedriger heißt blasser als dein Text
 it: Più basso è più tenue di quello che scrivi
 
-en: → or End accepts all of it, and Ctrl + → one word at a time. Esc hides it. They come from your history and from what is on this computer: nothing is sent anywhere.
-es: Con → o Fin la aceptás entera, y con Ctrl + → de a una palabra. Con Esc se va. Salen de tu historial y de lo que hay en este equipo: nada se manda a ningún lado.
-pt: Com → ou End você aceita tudo, e com Ctrl + → uma palavra por vez. Com Esc some. Vêm do seu histórico e do que há neste computador: nada é enviado a lugar nenhum.
-fr: → ou Fin l’accepte en entier, et Ctrl + → mot par mot. Échap la fait partir. Elles viennent de ton historique et de ce qu’il y a sur cet ordinateur : rien n’est envoyé nulle part.
-de: Mit → oder Ende übernimmst du alles, mit Strg + → ein Wort. Mit Esc verschwindet es. Sie kommen aus deinem Verlauf und von diesem Computer: Nichts wird irgendwohin gesendet.
-it: Con → o Fine lo accetti tutto, e con Ctrl + → una parola alla volta. Con Esc sparisce. Vengono dalla tua cronologia e da ciò che c’è su questo computer: niente viene inviato da nessuna parte.
+en: → or End also accept all of it, and Ctrl + → one word at a time. Esc hides it. They come from your history and from what is on this computer: nothing is sent anywhere.
+es: Con → o Fin también la aceptás entera, y con Ctrl + → de a una palabra. Con Esc se va. Salen de tu historial y de lo que hay en este equipo: nada se manda a ningún lado.
+pt: Com → ou End você também aceita tudo, e com Ctrl + → uma palavra por vez. Com Esc some. Vêm do seu histórico e do que há neste computador: nada é enviado a lugar nenhum.
+fr: → ou Fin l’accepte aussi en entier, et Ctrl + → mot par mot. Échap la fait partir. Elles viennent de ton historique et de ce qu’il y a sur cet ordinateur : rien n’est envoyé nulle part.
+de: Mit → oder Ende übernimmst du auch alles, mit Strg + → ein Wort. Mit Esc verschwindet es. Sie kommen aus deinem Verlauf und von diesem Computer: Nichts wird irgendwohin gesendet.
+it: Anche con → o Fine lo accetti tutto, e con Ctrl + → una parola alla volta. Con Esc sparisce. Vengono dalla tua cronologia e da ciò che c’è su questo computer: niente viene inviato da nessuna parte.
 
 en: Passwords
 es: Contraseñas

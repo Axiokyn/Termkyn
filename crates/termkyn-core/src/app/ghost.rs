@@ -1,5 +1,5 @@
 //! The dimmed letters that appear after the cursor: how the command being typed could go on.
-//! → (or End) accepts them; until then they are not part of anything.
+//! → (or End, or Tab) accepts them; until then they are not part of anything.
 
 use super::*;
 use crate::hints::{self, Place};
@@ -31,6 +31,9 @@ pub(super) struct Asked {
     rest: String,
     /// Escape was pressed with this typed.
     off: Option<(PaneId, String)>,
+    /// The last key was a Tab that went to the shell. The ones that follow do too: it may be
+    /// showing its list, or waiting for the second one to show it.
+    tab: bool,
 }
 
 impl App {
@@ -122,6 +125,7 @@ impl App {
 
     /// The keys that accept the suggestion, whole or word by word. `false`: it was not for that.
     pub(super) fn accept(&mut self, i: &Input) -> bool {
+        let again = std::mem::replace(&mut self.asked.tab, i.key == Key::Tab);
         let Some(g) = &self.ghost else { return false };
         let m = i.mods;
         // What is shown may be from before the last thing typed.
@@ -131,6 +135,8 @@ impl App {
         }
         let text = match i.key {
             Key::Right | Key::End if !m.ctrl && !m.alt => g.rest.as_str(),
+            // Without a suggestion in view, or with this off, Tab is the shell's.
+            Key::Tab if !m.ctrl && !m.alt && self.cfg.typing.tab && !again => g.rest.as_str(),
             Key::Right if m.ctrl != m.alt => hints::first_word(&g.rest),
             Key::Escape if !m.ctrl && !m.alt => {
                 // Escape also belongs to the shell: it just stops being shown.
@@ -146,6 +152,7 @@ impl App {
             p.selection = None;
         }
         self.cmds.push(Cmd::Write(pane, b));
+        self.asked.tab = false;
         self.dirty.text = true;
         true
     }

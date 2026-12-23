@@ -128,6 +128,15 @@ pub struct Parser {
     utf_n: usize,
 }
 
+/// How many bytes of plain text there are at the start. In blocks: the processor looks at each one
+/// all at once.
+fn plain(d: &[u8]) -> usize {
+    let ok = |b: &u8| (0x20..0x7f).contains(b);
+    let whole = d.as_chunks::<16>().0.iter().take_while(|c| c.iter().fold(true, |all, b| all & ok(b)));
+    let n = whole.count() * 16;
+    n + d[n..].iter().position(|b| !ok(b)).unwrap_or(d.len() - n)
+}
+
 impl Default for Parser {
     fn default() -> Self {
         Parser {
@@ -191,7 +200,7 @@ impl Parser {
         if self.utf_n > 0 {
             return self.utf_more(d, out);
         }
-        let run = d.iter().position(|b| !(0x20..0x7f).contains(b)).unwrap_or(d.len());
+        let run = plain(d);
         if run > 0 {
             out.print_ascii(&d[..run]);
             return run;

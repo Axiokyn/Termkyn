@@ -58,52 +58,59 @@ impl App {
         }
     }
 
+    /// Writes the ones that were waiting for what is known about the machine.
+    pub(super) fn write_greetings(&mut self) {
+        let now = self.now;
+        for p in self.panes.values_mut() {
+            let Hello::Waiting(until) = &mut p.hello else { continue };
+            if p.told == (0, 0) {
+                continue;
+            }
+            let until = *until.get_or_insert(now + PATIENCE);
+            match (&self.facts, self.vitals) {
+                (Some(f), Some(v)) => {
+                    let hour = self.hour.unwrap_or_else(clock);
+                    p.hello = match Sheet::new(&self.cfg.welcome, f, &v, p.told, hour) {
+                        Some(sheet) => {
+                            p.term.feed(sheet.ansi().as_bytes());
+                            Hello::Shown(Box::new(Shown {
+                                sheet,
+                                key: 0,
+                                t0: now,
+                                at: 0.0,
+                                stale: true,
+                                hidden: false,
+                                seen: Vitals { cpu: Some(0.0), ..v },
+                                want: v,
+                                asked: now,
+                            }))
+                        }
+                        None => Hello::No,
+                    };
+                    self.dirty.text = true;
+                }
+                // The shell should not be delayed by this.
+                _ if now >= until => p.hello = Hello::No,
+                _ => continue,
+            }
+        }
+    }
+
     /// Writes the ones that were waiting and advances the ones that move.
     pub(super) fn greetings(&mut self, dt: f32) {
+        self.write_greetings();
         let now = self.now;
         let ids: Vec<PaneId> = self.panes.values().filter(|p| !matches!(p.hello, Hello::No)).map(|p| p.id).collect();
         for id in ids {
             let shown = self.visible().contains(&id);
             let Some(p) = self.panes.get_mut(&id) else { continue };
-            if let Hello::Waiting(until) = &mut p.hello {
-                if p.told == (0, 0) {
-                    continue;
-                }
-                let until = *until.get_or_insert(now + PATIENCE);
-                match (&self.facts, self.vitals) {
-                    (Some(f), Some(v)) => {
-                        let hour = self.hour.unwrap_or_else(clock);
-                        p.hello = match Sheet::new(&self.cfg.welcome, f, &v, p.told, hour) {
-                            Some(sheet) => {
-                                p.term.feed(sheet.ansi().as_bytes());
-                                Hello::Shown(Box::new(Shown {
-                                    sheet,
-                                    key: 0,
-                                    t0: now,
-                                    at: 0.0,
-                                    stale: true,
-                                    hidden: false,
-                                    seen: Vitals { cpu: Some(0.0), ..v },
-                                    want: v,
-                                    asked: now,
-                                }))
-                            }
-                            None => Hello::No,
-                        };
-                        self.dirty.text = true;
-                    }
-                    // The shell should not be delayed by this.
-                    _ if now >= until => p.hello = Hello::No,
-                    _ => continue,
-                }
-            }
             let Hello::Shown(s) = &mut p.hello else { continue };
             // Does not fit even squeezed: only the text stays; the drawing returns when there is room.
             let hide = p.term.cols() < s.sheet.cols;
             if s.hidden != hide {
                 (s.hidden, s.stale) = (hide, true);
                 if hide && s.key != 0 {
-                    p.term.repaint(s.key, Rc::new(Image { w: 1, h: 1, rgba: vec![0; 4] }), (1, 1));
+                    p.term.repaint(s.key, Rc::new(Image::new(1, 1, vec![0; 4])), (1, 1));
                     self.dirty.text = true;
                 }
             }

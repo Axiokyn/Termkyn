@@ -97,6 +97,8 @@ impl Page {
 const DARKS: &[u32] = &[0x1a1b21, 0x000000, 0x12151c, 0x10201f, 0x231a2c, 0x2a1b1b, 0x2b2d33];
 const LIGHTS: &[u32] = &[0xf6f6fa, 0xffffff, 0xfdf6e3, 0xeef4ee, 0xeaf1fb, 0xfaeef2, 0xe4e5ea];
 
+const TINTS: &[u32] = &[0xff6b6b, 0xffa552, 0xf2cf5b, 0x6fcf8e, 0x5cc8c8, 0x6aa9f7, 0xb48cf2, 0xf48fb1];
+
 fn rgb(list: &[u32]) -> Vec<Rgba> {
     list.iter().map(|&v| crate::theme::hex(v)).collect()
 }
@@ -524,6 +526,13 @@ fn typing(f: &mut Form, cfg: &mut Config) {
             Art::Shot(Shot::GhostFile),
             |c| c.typing.files = true,
         );
+        f.toggle(
+            "Tab accepts it",
+            "With nothing suggested, or if you press it again, it completes as always",
+            &mut t.tab,
+            Art::Part(Part::TabKey),
+            |c| c.typing.tab = true,
+        );
         f.slider(
             "How visible they are",
             "Lower means dimmer than what you type",
@@ -535,7 +544,7 @@ fn typing(f: &mut Form, cfg: &mut Config) {
             Some(Art::Shot(Shot::GhostFaint)),
         );
         f.y += 6.0;
-        f.note("→ or End accepts all of it, and Ctrl + → one word at a time. Esc hides it. They come from your history and from what is on this computer: nothing is sent anywhere.");
+        f.note("→ or End also accept all of it, and Ctrl + → one word at a time. Esc hides it. They come from your history and from what is on this computer: nothing is sent anywhere.");
     }
     f.section("Passwords");
     f.choice(
@@ -668,13 +677,22 @@ fn prompt(f: &mut Form, cfg: &mut Config) {
     }
     f.choice(
         "Prompt colors",
-        |_| "They come from the text colors, so they always match",
+        |c| match c {
+            PromptColors::Vivid | PromptColors::Cool | PromptColors::Warm | PromptColors::Gray => {
+                "comes from the text colors, so it always matches"
+            }
+            PromptColors::Own => "you choose the color of each part",
+            _ => "has its own colors, whatever the text ones are",
+        },
         &mut p.colors,
         PromptColors::ALL,
         PromptColors::label,
         Art::Shot(Shot::Prompt),
         |c, v| c.prompt.colors = v,
     );
+    if p.colors == PromptColors::Own {
+        prompt_colors(f, p);
+    }
     f.section("What it shows");
     f.toggle(
         "Who you are",
@@ -714,6 +732,19 @@ fn prompt(f: &mut Form, cfg: &mut Config) {
         Art::Part(Part::Prompt(Bit::Gap)),
         |_| {},
     );
+}
+
+/// One row per part, with its color.
+fn prompt_colors(f: &mut Form, p: &mut crate::config::Prompt) {
+    let list = rgb(TINTS);
+    let mut row = |label, desc, v: &mut Rgba, glyph| {
+        f.colors(label, desc, v, &list, Art::Part(Part::PromptColor(glyph)), |_| {});
+    };
+    row("User color", "Your user and the machine name", &mut p.user_color, "user");
+    row("Folder color", "Where you are", &mut p.folder_color, "folder");
+    row("Branch color", "The git branch of the project", &mut p.git_color, "branch");
+    row("Python color", "The environment, when one is active", &mut p.env_color, "code");
+    row("Time color", "When the previous command finished", &mut p.clock_color, "clock");
 }
 
 fn work(f: &mut Form, cfg: &mut Config) {

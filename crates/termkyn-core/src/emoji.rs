@@ -47,7 +47,8 @@ fn layers(font: &FontRef, g: GlyphId, w: u32, h: u32) -> Option<Pixmap> {
     };
     let palettes = font.color_palettes();
     let pal = palettes.get(0)?;
-    let colors = pal.colors().iter().map(|c| Color::from_rgba8(c.red, c.green, c.blue, c.alpha)).collect();
+    // With the order of the pixels: blue first.
+    let colors = pal.colors().iter().map(|c| Color::from_rgba8(c.blue, c.green, c.red, c.alpha)).collect();
     let mut c = Canvas {
         font,
         layers: vec![(Pixmap::new(w, h)?, BlendMode::SourceOver)],
@@ -68,12 +69,15 @@ fn picture(font: &FontRef, g: GlyphId, w: u32, h: u32) -> Option<Pixmap> {
     let strikes = font.bitmap_strikes();
     let b = strikes.glyph_for_size(Size::new(h as f32), g)?;
     let src = match &b.data {
-        BitmapData::Png(d) => Pixmap::decode_png(d).ok()?,
+        BitmapData::Png(d) => {
+            let mut p = Pixmap::decode_png(d).ok()?;
+            crate::gfx::swap_red_blue(p.data_mut());
+            p
+        }
         BitmapData::Bgra(d) => {
             let mut p = Pixmap::new(b.width, b.height)?;
-            for (o, i) in p.data_mut().chunks_exact_mut(4).zip(d.chunks_exact(4)) {
-                o.copy_from_slice(&[i[2], i[1], i[0], i[3]]);
-            }
+            let n = d.len().min(p.data().len());
+            p.data_mut()[..n].copy_from_slice(&d[..n]);
             p
         }
         BitmapData::Mask(_) => return None,

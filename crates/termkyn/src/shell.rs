@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use termkyn_core::config::Config;
+use termkyn_core::theme::{self, SystemLook};
 use termkyn_core::xdg;
 use termkyn_core::{prompt, sysinfo, welcome};
 
@@ -57,9 +58,9 @@ fn data_dir() -> PathBuf {
 }
 
 /// Leaves the chosen prompt where the shells read it, including the ones already open.
-pub fn style(cfg: &Config) {
+pub fn style(cfg: &Config, sys: &SystemLook) {
     let logo = welcome::brand(&sysinfo::ids(Path::new("/"))).map(|b| b.0);
-    write(&data_dir().join("style"), &prompt::line(&cfg.prompt, logo));
+    write(&data_dir().join("style"), &prompt::line(&cfg.prompt, logo, theme::background(cfg, sys)));
 }
 
 fn write(p: &Path, text: &str) {
@@ -186,6 +187,7 @@ fn integrate(l: &mut Launch, d: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termkyn_core::color::Rgba;
 
     #[test]
     fn launches() {
@@ -244,8 +246,10 @@ mod tests {
         use termkyn_core::config::{Prompt, PromptColors, PromptStyle};
         let mut out = Vec::new();
         for (i, style) in PromptStyle::ALL.iter().copied().filter(|s| *s != PromptStyle::Own).enumerate() {
-            let colors = PromptColors::ALL[i % PromptColors::ALL.len()];
+            // One from the text colors, and one of its own.
+            let colors = PromptColors::ALL[i % 4];
             out.push(Prompt { style, colors, ..Prompt::default() });
+            let colors = PromptColors::ALL[4 + i % (PromptColors::ALL.len() - 4)];
             out.push(Prompt { style, colors, user: false, own_line: true, space: true, ..Prompt::default() });
             out.push(Prompt { style, colors, git: false, ..Prompt::default() });
         }
@@ -269,7 +273,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().expect("folder")).and_then(|()| std::fs::write(p, t)).expect("file");
         }
         for (i, c) in cases().iter().enumerate() {
-            std::fs::write(d.join(format!("case{i}")), prompt::line(c, Some('L'))).expect("case");
+            std::fs::write(d.join(format!("case{i}")), prompt::line(c, Some('L'), Rgba::BLACK)).expect("case");
         }
         let args: Vec<String> = args.iter().map(|a| a.replace("HOME_DIR", &d.to_string_lossy())).collect();
         let child = Command::new(&args[0])
@@ -307,7 +311,7 @@ mod tests {
             for failed in [false, true] {
                 let now =
                     prompt::Now { user: who, dir: "…/two/three/four", branch: TRAP, failed, ..Default::default() };
-                let want = prompt::render(c, Some('L'), &now).expect("with a style");
+                let want = prompt::render(c, Some('L'), Rgba::BLACK, &now).expect("with a style");
                 let said = got[i * 2 + usize::from(failed)];
                 assert_eq!(clean(said), clean(&want), "{name}: {c:?}");
             }

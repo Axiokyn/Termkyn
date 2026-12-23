@@ -44,16 +44,35 @@ pub fn data(path: &Path) -> Option<&'static [u8]> {
     if let Some(d) = open.get(path) {
         return Some(d);
     }
-    let d: &'static [u8] = Box::leak(map(path)?);
+    let d: &'static [u8] = (*Box::leak(bytes(path)?)).as_ref();
     open.insert(path.to_path_buf(), d);
     Some(d)
 }
 
-/// It is read whole into our own memory: a font file updated while the app is open cannot
-/// change the bytes underneath it.
-fn map(path: &Path) -> Option<Box<[u8]>> {
+fn bytes(path: &Path) -> Option<Box<dyn AsRef<[u8]>>> {
+    if let Some(m) = map(path) {
+        return Some(Box::new(m));
+    }
+    // It is read whole into our own memory: a font file updated while the app is open cannot change
+    // the bytes underneath it.
     let len = std::fs::metadata(path).ok()?.len();
-    (len < 96 * 1024 * 1024).then(|| std::fs::read(path).ok().map(Vec::into_boxed_slice))?
+    let d = (len < 96 * 1024 * 1024).then(|| std::fs::read(path).ok())??;
+    Some(Box::new(d.into_boxed_slice()))
+}
+
+/// The ones of the system are looked at where they are: of the megabytes of a font with every emoji,
+/// only the few that are drawn take up memory, and they are shared with the other programs.
+#[allow(unsafe_code)]
+fn map(path: &Path) -> Option<memmap2::Mmap> {
+    // One that the user could write over (`cp new.ttf ~/.local/share/fonts`) is read instead.
+    if rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_ok() {
+        return None;
+    }
+    let f = std::fs::File::open(path).ok()?;
+    // SAFETY: the bytes must not change while they are in use. Only the system can touch this file, and
+    // package managers never write over one: they put the new one in its place, and this one stays as it
+    // was for whoever has it open.
+    unsafe { memmap2::Mmap::map(&f) }.ok()
 }
 
 pub fn open(f: &Found) -> Option<FontRef<'static>> {
@@ -165,14 +184,15 @@ fn scan(dirs: &[PathBuf]) -> BTreeMap<String, Vec<Entry>> {
     files.dedup();
     let mut out: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for path in files {
-        let Some(bytes) = map(&path) else { continue };
-        let count = match skrifa::raw::FileRef::new(&bytes) {
+        let Some(bytes) = bytes(&path) else { continue };
+        let bytes = (*bytes).as_ref();
+        let count = match skrifa::raw::FileRef::new(bytes) {
             Ok(skrifa::raw::FileRef::Collection(c)) => c.len(),
             Ok(_) => 1,
             Err(_) => continue,
         };
         for index in 0..count {
-            let Ok(f) = FontRef::from_index(&bytes, index) else { continue };
+            let Ok(f) = FontRef::from_index(bytes, index) else { continue };
             let name = |id| f.localized_strings(id).english_or_first().map(|s| s.to_string());
             // The family as its author groups it (“JetBrains Mono”, and not “JetBrains Mono Light”).
             let Some(family) = name(StringId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| name(StringId::FAMILY_NAME)) else {

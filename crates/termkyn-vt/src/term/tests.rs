@@ -218,12 +218,38 @@ fn the_prompt_is_redrawn() {
     t.feed(b"output\r\n\x1b]133;A\x07someone@laptop $ \x1b]133;B\x07one long command");
     assert_eq!(t.cursor(), (13, 2));
     t.resize(40, 5);
-    assert_eq!(show(&t), ["output", "", "", "", ""]);
+    // Until the shell writes, the old one stays in view: otherwise it blinks.
+    let old = ["output", "someone@laptop $ one", " long command", "", ""];
+    assert_eq!(show(&t), old);
+    t.feed(b"");
+    assert_eq!((show(&t), t.cursor()), (old.map(String::from).to_vec(), (13, 2)));
     // The shell goes up the rows it took and writes again.
-    assert_eq!(t.cursor(), (13, 2));
+    t.feed(b"\r");
+    assert_eq!(show(&t), ["output", "", "", "", ""]);
     t.feed(b"\r\x1b[A\x1b[J\x1b]133;A\x07someone@laptop $ \x1b]133;B\x07one long command");
     assert_eq!(show(&t)[..2], ["output", "someone@laptop $ one long command"]);
     assert_eq!(t.shell, Shell::Input(17, 1));
+}
+
+/// Dragging the border sends many sizes before the shell gets to write.
+#[test]
+fn the_prompt_is_redrawn_after_several_sizes() {
+    let start = b"output that is long\r\n\x1b]133;A\x07me $ \x1b]133;B\x07ls \xe4\xb8\xad\xe6\x96\x87 file";
+    for sizes in [&[(30, 6), (40, 6)][..], &[(12, 6), (9, 4), (33, 7)], &[(24, 3), (24, 6)], &[(7, 6), (8, 2)]] {
+        let mut t = term(20, 6);
+        t.feed(start);
+        for &(cols, rows) in sizes {
+            t.resize(cols, rows);
+            let (_, y) = t.cursor();
+            assert!(show(&t)[y].starts_with("me $ ls"), "{sizes:?}: {:?}", show(&t));
+            assert_eq!(t.shell, Shell::Input(5, t.view_top() + y));
+        }
+        t.feed(b"\r\x1b[K");
+        let (_, y) = t.cursor();
+        assert!(show(&t)[y..].iter().all(String::is_empty), "{sizes:?}: {:?}", show(&t));
+        let all: String = t.all_text().split_whitespace().collect();
+        assert_eq!(all, "outputthatislong", "{sizes:?}");
+    }
 }
 
 #[test]
@@ -284,7 +310,7 @@ fn images() {
     t.feed(format!("\x1b[5;1H\x1bPq#1{}\x1b\\z", "~-".repeat(10)).as_bytes());
     assert_eq!(t.grid.history(), 2);
     assert_eq!(show(&t)[4], "z");
-    let (l, _) = t.grid.lines().find(|(_, r)| r.images.is_some()).unwrap();
+    let (l, _) = t.grid.heads().find(|(_, r)| !r.images.is_empty()).unwrap();
     assert_eq!(l, 4);
 }
 
@@ -292,18 +318,19 @@ fn images() {
 #[test]
 fn own_image() {
     let mut t = run(20, 5, "red\r\ntan\r\n");
-    let im = |v: u8| std::rc::Rc::new(image::Image { w: 1, h: 1, rgba: vec![v; 4] });
+    let im = |v: u8| std::rc::Rc::new(image::Image::new(1, 1, vec![v; 4]));
+    let first = |p: &Placement| p.image.row(0, &mut Vec::new())[0];
     let k = t.underlay(im(1), (0, 0), (10, 2));
     assert_eq!((t.cursor(), show(&t)[1].as_str(), t.image_line(k, 0..100)), ((0, 2), "tan", Some(0)));
     t.feed(b"a\r\nb\r\nc\r\nd\r\n");
     assert!(t.repaint(k, im(2), (10, 2)) && t.grid.history() > 0, "it is still in the scrollback");
-    assert_eq!(t.grid.line(0).unwrap().images.as_ref().unwrap()[0].image.rgba[0], 2);
+    assert_eq!(first(&t.grid.head(0).unwrap().images[0]), 2);
     // On the other screen (vim's), it is still there underneath.
     t.feed(b"\x1b[?1049h");
     assert!(t.repaint(k, im(3), (9, 2)) && t.image_line(k, 0..100).is_none());
     t.feed(b"\x1b[?1049l");
-    let p = &t.grid.line(0).unwrap().images.as_ref().unwrap()[0];
-    assert_eq!((p.image.rgba[0], p.cols, p.rows), (3, 9, 2));
+    let p = &t.grid.head(0).unwrap().images[0];
+    assert_eq!((first(p), p.cols, p.rows), (3, 9, 2));
     t.feed(b"\x1b[H\x1b[2J\x1b[3J");
     assert!(!t.repaint(k, im(2), (10, 2)), "it went away when clearing");
 }
@@ -409,7 +436,7 @@ fn width_round_trip() {
         t.resize(40, 10);
         assert_eq!(t.all_text().trim_end(), want.trim_end(), "seed {seed}: {sizes:?} and back");
         // Each line with its mark: it is what the window looks at to know what to redraw.
-        let mut marks: Vec<u64> = t.grid.lines().map(|(_, r)| r.seq).collect();
+        let mut marks: Vec<u64> = t.grid.heads().map(|(_, r)| r.seq).collect();
         marks.sort_unstable();
         assert!(marks[0] > 0 && marks.windows(2).all(|w| w[0] < w[1]), "seed {seed}: {sizes:?}, {marks:?}");
         assert_eq!(t.cursor().0, 0, "seed {seed}: {sizes:?}");
@@ -519,7 +546,9 @@ fn a_multiline_command_survives_a_resize() {
     let mut t = Term::new(30, 8, 100);
     t.feed(b"\x1b]133;A;redraw=last\x07$ \x1b]133;B\x07echo \"red\r\n\x1b]133;P;k=s\x07> tan");
     t.resize(40, 8);
+    assert_eq!(t.all_text().trim_end(), "$ echo \"red\n> tan");
     // The shell redraws only the bottom row.
+    t.feed(b"\r");
     assert_eq!(t.all_text().trim_end(), "$ echo \"red");
 }
 

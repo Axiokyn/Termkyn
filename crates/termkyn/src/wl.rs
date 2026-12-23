@@ -33,9 +33,10 @@ use termkyn_core::chrome::ResizeEdge;
 use termkyn_core::config::Edge;
 use termkyn_core::face::WindowState;
 use termkyn_core::geom::Rect;
+use termkyn_core::sheets::{Sheet, Sheets};
 use termkyn_core::view::Area;
 use termkyn_vt::keys::Kind;
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapMut};
 use wayland_client::backend::{ReadEventsGuard, WaylandError};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_keyboard::WlKeyboard;
@@ -54,10 +55,41 @@ enum Role {
     Layer(LayerSurface),
 }
 
-struct Buf {
+/// An image of the window that the compositor reads. Each one in its own piece of memory, so it can be
+/// given back.
+struct Page {
+    pool: SlotPool,
     b: Buffer,
-    /// What changed since it was used.
-    stale: Vec<Area>,
+}
+
+impl Page {
+    fn new(shm: &Shm, (w, h): (u32, u32)) -> Option<Page> {
+        let bytes = w as usize * h as usize * 4;
+        let made = SlotPool::new(bytes.next_multiple_of(64), shm).map_err(|e| e.to_string()).and_then(|mut pool| {
+            let (w, h) = (w as i32, h as i32);
+            // The one every compositor has.
+            let b = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888).map_err(|e| e.to_string())?.0;
+            Ok(Page { pool, b })
+        });
+        made.map_err(|e| eprintln!("termkyn: {e}")).ok()
+    }
+
+    fn size(&self) -> (i32, i32) {
+        (self.b.stride() / 4, self.b.height())
+    }
+}
+
+impl Sheet for Page {
+    fn busy(&self) -> bool {
+        self.b.slot().has_active_buffers()
+    }
+
+    fn bytes(&mut self) -> &mut [u8] {
+        let (w, h) = self.size();
+        let all = self.pool.raw_data_mut(&self.b.slot());
+        let n = all.len().min(w as usize * h as usize * 4);
+        &mut all[..n]
+    }
 }
 
 struct Win {
@@ -75,9 +107,7 @@ struct Win {
     configured: bool,
     shape: Option<Shape>,
     blur: Blur,
-    pool: Option<SlotPool>,
-    bufs: Vec<Buf>,
-    phys: (u32, u32),
+    sheets: Sheets<Page>,
     /// A callback was requested for the next frame, and when.
     waiting: Option<f64>,
     pointer: Pointer,
@@ -293,26 +323,37 @@ impl State {
         w.size = Some(size);
         w.measured = true;
     }
-}
 
-/// Copies the parts that changed, with the colors in the order the compositor asks for.
-fn copy_areas(dst: &mut [u8], src: &Pixmap, areas: &[Area], swap: bool) {
-    let (w, h) = (src.width() as i32, src.height() as i32);
-    let stride = w as usize * 4;
-    let full = Area::new(0, 0, w, h);
-    for a in areas {
-        let a = a.meet(&full);
-        if a.empty() {
-            continue;
+    /// Shows in a window the image that `pick` prepares.
+    fn put(
+        &mut self,
+        id: WinId,
+        damage: &[Area],
+        pick: impl for<'a> FnOnce(&'a mut Sheets<Page>, &Shm) -> Option<&'a Page>,
+    ) -> bool {
+        let Some(w) = self.wins.iter_mut().find(|w| w.id == id).filter(|w| w.configured) else { return false };
+        let surface = w.surface().clone();
+        let Some(page) = pick(&mut w.sheets, &self.shm) else { return false };
+        let (pw, ph) = page.size();
+        if let Err(e) = page.b.attach_to(&surface) {
+            eprintln!("termkyn: {e}");
+            w.sheets.clear();
+            return false;
         }
-        for y in a.y0..a.y1 {
-            let r = y as usize * stride + a.x0 as usize * 4..y as usize * stride + a.x1 as usize * 4;
-            let (Some(d), Some(s)) = (dst.get_mut(r.clone()), src.data().get(r)) else { continue };
-            d.copy_from_slice(s);
-            if swap {
-                termkyn_core::gfx::rgba_to_bgra(d);
-            }
+        if let (Some(v), Some(sh)) = (&w.viewport, &w.shape) {
+            surface.set_buffer_scale(1);
+            v.set_destination(sh.size.0.round() as i32, sh.size.1.round() as i32);
+        } else {
+            surface.set_buffer_scale(w.int_scale);
         }
+        for d in damage {
+            let d = d.meet(&Area::new(0, 0, pw, ph));
+            surface.damage_buffer(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0);
+        }
+        surface.frame(&self.qh, surface.clone());
+        surface.commit();
+        w.waiting = Some(now());
+        true
     }
 }
 
@@ -424,9 +465,7 @@ impl Screen for Wayland {
             configured: false,
             shape: None,
             blur: Blur::default(),
-            pool: None,
-            bufs: Vec::new(),
-            phys: (0, 0),
+            sheets: Sheets::default(),
             waiting: None,
             pointer: Pointer::Arrow,
             measured,
@@ -486,65 +525,28 @@ impl Screen for Wayland {
     }
 
     fn present(&mut self, id: WinId, pm: &Pixmap, damage: &[Area]) -> bool {
-        let s = &mut self.s;
-        let abgr = s.shm.formats().contains(&wl_shm::Format::Abgr8888);
-        let Some(w) = s.wins.iter_mut().find(|w| w.id == id).filter(|w| w.configured) else { return false };
-        let (pw, ph) = (pm.width(), pm.height());
-        let full = Area::new(0, 0, pw as i32, ph as i32);
-        if w.phys != (pw, ph) {
-            w.bufs.clear();
-            w.pool = None;
-            w.phys = (pw, ph);
-        }
-        for b in &mut w.bufs {
-            b.stale.extend_from_slice(damage);
-            if b.stale.len() > 256 {
-                b.stale = vec![full];
-            }
-        }
-        let size = (pw * ph * 4) as usize;
-        if w.pool.is_none() {
-            w.pool = SlotPool::new(size * 2, &s.shm).map_err(|e| eprintln!("termkyn: {e}")).ok();
-        }
-        let Some(pool) = w.pool.as_mut() else { return false };
-        let i = match w.bufs.iter().position(|b| b.b.canvas(pool).is_some()) {
-            Some(i) => i,
-            None if w.bufs.len() < 3 => {
-                let f = if abgr { wl_shm::Format::Abgr8888 } else { wl_shm::Format::Argb8888 };
-                match pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, f) {
-                    Ok((b, _)) => w.bufs.push(Buf { b, stale: vec![full] }),
-                    Err(e) => {
-                        eprintln!("termkyn: {e}");
-                        return false;
-                    }
-                }
-                w.bufs.len() - 1
-            }
-            None => return false,
-        };
-        let stale = std::mem::take(&mut w.bufs[i].stale);
-        if let Some(bytes) = w.bufs[i].b.canvas(pool) {
-            copy_areas(bytes, pm, &stale, !abgr);
-        }
-        let surface = w.surface().clone();
-        if let (Some(v), Some(sh)) = (&w.viewport, &w.shape) {
-            surface.set_buffer_scale(1);
-            v.set_destination(sh.size.0.round() as i32, sh.size.1.round() as i32);
-        } else {
-            surface.set_buffer_scale(w.int_scale);
-        }
-        for d in damage {
-            let d = d.meet(&full);
-            surface.damage_buffer(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0);
-        }
-        if let Err(e) = w.bufs[i].b.attach_to(&surface) {
-            eprintln!("termkyn: {e}");
-            return false;
-        }
-        surface.frame(&s.qh, surface.clone());
-        surface.commit();
-        w.waiting = Some(now());
+        let size = (pm.width(), pm.height());
+        self.s.put(id, damage, |sheets, shm| sheets.give(pm, damage, || Page::new(shm, size)))
+    }
+
+    fn lends(&self) -> bool {
         true
+    }
+
+    fn lend(&mut self, id: WinId, size: (u32, u32), whole: bool) -> Option<(PixmapMut<'_>, bool)> {
+        let shm = &self.s.shm;
+        let w = self.s.wins.iter_mut().find(|w| w.id == id)?;
+        w.sheets.lend(size, whole, || Page::new(shm, size))
+    }
+
+    fn show(&mut self, id: WinId, damage: &[Area]) -> bool {
+        self.s.put(id, damage, |sheets, _| sheets.show(damage))
+    }
+
+    fn rest(&mut self, id: WinId) {
+        if let Some(w) = self.s.win(id) {
+            w.sheets.rest();
+        }
     }
 
     fn title(&mut self, id: WinId, t: &str) {

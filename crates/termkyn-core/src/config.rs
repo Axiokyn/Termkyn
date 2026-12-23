@@ -2,6 +2,7 @@
 //! still works.
 
 use crate::color::Rgba;
+use crate::theme::hex;
 use crate::trf;
 use crate::xdg;
 use serde::{Deserialize, Serialize};
@@ -128,7 +129,24 @@ choice_enum!(
         Arrow => "Arrow",
     }
 );
-choice_enum!(PromptColors { Vivid => "Vivid", Cool => "Cool", Warm => "Warm", Gray => "Muted" });
+choice_enum!(
+    /// The first ones come from the text colors; the rest have their own.
+    PromptColors {
+        Vivid => "Vivid",
+        Cool => "Cool",
+        Warm => "Warm",
+        Gray => "Muted",
+        Ocean => "Ocean",
+        Sunset => "Sunset",
+        Forest => "Forest",
+        Pastel => "Pastel",
+        Neon => "Neon",
+        Fire => "Fire",
+        Grape => "Grape",
+        Rainbow => "Rainbow",
+        Own => "Your own",
+    }
+);
 choice_enum!(
     /// The animation of an update or a download.
     Effect {
@@ -413,6 +431,12 @@ pub struct Prompt {
     pub own_line: bool,
     /// An empty row between one command and the next.
     pub space: bool,
+    /// The color of each part, with `PromptColors::Own`.
+    pub user_color: Rgba,
+    pub folder_color: Rgba,
+    pub git_color: Rgba,
+    pub env_color: Rgba,
+    pub clock_color: Rgba,
 }
 
 impl Default for Prompt {
@@ -425,6 +449,11 @@ impl Default for Prompt {
             clock: false,
             own_line: false,
             space: false,
+            user_color: hex(0xb48cf2),
+            folder_color: hex(0x6aa9f7),
+            git_color: hex(0x6fcf8e),
+            env_color: hex(0xf2cf5b),
+            clock_color: hex(0x5cc8c8),
         }
     }
 }
@@ -452,6 +481,8 @@ pub struct Typing {
     pub suggest: bool,
     /// Also with the programs and the files in the folder.
     pub files: bool,
+    /// Tab accepts it. Without one in view, it is the shell's.
+    pub tab: bool,
     /// How noticeable it is, from 0 to 1.
     pub strength: f32,
     pub mask: Mask,
@@ -465,6 +496,7 @@ impl Default for Typing {
         Typing {
             suggest: false,
             files: true,
+            tab: true,
             strength: 0.45,
             mask: Mask::None,
             mask_color: MaskColor::Accent,
@@ -736,6 +768,11 @@ git = false
 clock = true
 own_line = false
 space = false
+user_color = "#b48cf2"
+folder_color = "#6aa9f7"
+git_color = "#6fcf8e"
+env_color = "#f2cf5b"
+clock_color = "#5cc8c8"
 [work]
 card = true
 effect = "blocks"
@@ -744,6 +781,7 @@ finish = "check"
 [typing]
 suggest = true
 files = true
+tab = true
 strength = 0.45
 mask = "dots"
 mask_color = "accent"

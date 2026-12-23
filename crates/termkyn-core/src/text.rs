@@ -2,10 +2,9 @@
 
 use crate::color::Rgba;
 use crate::fontdb;
-use ab_glyph::{Font, FontVec, GlyphId, PxScale, ScaleFont, point};
+use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont, VariableFont, point};
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tiny_skia::PixmapMut;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -24,44 +23,65 @@ pub struct GlyphBitmap {
     pub cov: Vec<u8>,
 }
 
+type Face = FontRef<'static>;
+
+/// One of the fonts. Finding out which one it is means asking another program: it is done in the
+/// background, and whoever needs it first waits.
+struct Slot {
+    bold: bool,
+    face: OnceLock<Option<Face>>,
+}
+
+impl Slot {
+    fn get(&self) -> Option<&Face> {
+        self.face.get_or_init(|| find(self.bold)).as_ref()
+    }
+
+    fn soon(bold: bool) -> Option<Arc<Slot>> {
+        let s = Arc::new(Slot { bold, face: OnceLock::new() });
+        let other = s.clone();
+        let _ = std::thread::Builder::new().spawn(move || {
+            other.get();
+        });
+        Some(s)
+    }
+}
+
+/// The one of the system or, if there is none, the one the app ships.
+fn find(bold: bool) -> Option<Face> {
+    let weight = if bold { 650.0 } else { 400.0 };
+    let open = |data: &'static [u8]| {
+        let mut f = FontRef::try_from_slice(data).ok()?;
+        // Variable fonts (Noto Sans on Fedora): choose the weight through the "wght" axis.
+        f.set_variation(b"wght", weight);
+        Some(f)
+    };
+    fontdb::sans(bold).and_then(|p| open(fontdb::data(&p)?)).or_else(|| open(crate::termfont::ROMAN))
+}
+
 pub struct Fonts {
-    regular: Option<Arc<FontVec>>,
-    bold: Option<Arc<FontVec>>,
+    regular: Option<Arc<Slot>>,
+    bold: Option<Arc<Slot>>,
     /// (weight, glyph, size in quarter pixels) → coverage map.
     cache: HashMap<(Weight, u16, u32), Option<Arc<GlyphBitmap>>>,
 }
 
-fn load_font(path: Option<PathBuf>, weight: f32) -> Option<Arc<FontVec>> {
-    use ab_glyph::VariableFont;
-    let p = path?;
-    let data = std::fs::read(&p).ok()?;
-    let mut f = FontVec::try_from_vec(data).ok()?;
-    // Variable fonts (Noto Sans on Fedora): choose the weight through the "wght" axis.
-    f.set_variation(b"wght", weight);
-    Some(Arc::new(f))
-}
-
-/// With no font on the system, the one the app ships.
-fn own(weight: f32) -> Option<Arc<FontVec>> {
-    use ab_glyph::VariableFont;
-    let mut f = FontVec::try_from_vec(crate::termfont::ROMAN.to_vec()).ok()?;
-    f.set_variation(b"wght", weight);
-    Some(Arc::new(f))
-}
-
-/// The same fonts, without reading them again.
+/// The same fonts, without looking for them again.
 impl Clone for Fonts {
     fn clone(&self) -> Fonts {
         Fonts { regular: self.regular.clone(), bold: self.bold.clone(), cache: HashMap::new() }
     }
 }
 
+fn pick<'a>(regular: &'a Option<Arc<Slot>>, bold: &'a Option<Arc<Slot>>, w: Weight) -> Option<&'a Face> {
+    let bold = bold.as_ref().filter(|_| w == Weight::Bold).and_then(|s| s.get());
+    bold.or_else(|| regular.as_ref().and_then(|s| s.get()))
+}
+
 impl Fonts {
-    /// Loads the system's sans-serif font (regular and bold).
+    /// Loads the system's sans-serif font (regular and bold), without waiting for it.
     pub fn load() -> Fonts {
-        let regular = load_font(fontdb::sans(false), 400.0).or_else(|| own(400.0));
-        let bold = load_font(fontdb::sans(true), 650.0).or_else(|| own(650.0));
-        Fonts { regular, bold, cache: HashMap::new() }
+        Fonts { regular: Slot::soon(false), bold: Slot::soon(true), cache: HashMap::new() }
     }
 
     pub fn empty() -> Fonts {
@@ -69,18 +89,15 @@ impl Fonts {
     }
 
     pub fn available(&self) -> bool {
-        self.regular.is_some()
+        self.font(Weight::Regular).is_some()
     }
 
-    fn font(&self, w: Weight) -> Option<&FontVec> {
-        match w {
-            Weight::Bold => self.bold.as_deref().or(self.regular.as_deref()),
-            Weight::Regular => self.regular.as_deref(),
-        }
+    fn font(&self, w: Weight) -> Option<&Face> {
+        pick(&self.regular, &self.bold, w)
     }
 
     /// Converts a "CSS" size (em) to the ab_glyph scale (ascent-descent height).
-    fn px_scale(font: &FontVec, size: f32) -> PxScale {
+    fn px_scale(font: &Face, size: f32) -> PxScale {
         let upem = font.units_per_em().unwrap_or(1000.0).max(1.0);
         PxScale::from(size * font.height_unscaled() / upem)
     }
@@ -197,11 +214,7 @@ impl Fonts {
             return 0.0;
         }
         let Fonts { regular, bold, cache } = self;
-        let font = match w {
-            Weight::Bold => bold.as_ref().or(regular.as_ref()),
-            Weight::Regular => regular.as_ref(),
-        };
-        let Some(font) = font else { return 0.0 };
+        let Some(font) = pick(regular, bold, w) else { return 0.0 };
         let scale = Self::px_scale(font, size);
         let sf = font.as_scaled(scale);
         let size_q = (size * 4.0).round() as u32;
@@ -239,7 +252,7 @@ impl Fonts {
     }
 }
 
-fn rasterize(font: &FontVec, id: GlyphId, scale: PxScale) -> Option<GlyphBitmap> {
+fn rasterize(font: &Face, id: GlyphId, scale: PxScale) -> Option<GlyphBitmap> {
     let glyph = id.with_scale_and_position(scale, point(0.0, 0.0));
     let og = font.outline_glyph(glyph)?;
     let b = og.px_bounds();

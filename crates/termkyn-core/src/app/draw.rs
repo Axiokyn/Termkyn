@@ -4,11 +4,11 @@ use super::input::Spot;
 use super::{App, Cmd, Dialog, Drag, Modal, Size, Tab};
 use crate::actions::Action;
 use crate::anim::ease_out_cubic;
-use crate::chrome::{SHADOW_BLUR, SHADOW_DY};
+use crate::chrome::{SHADOW_BLUR, SHADOW_DY, WinButton};
 use crate::color::Rgba;
 use crate::config::SideBar;
 use crate::geom::Rect;
-use crate::gfx::{HAlign, Painter, Res};
+use crate::gfx::{HAlign, Painter, Res, again};
 use crate::i18n::tr;
 use crate::layout::{Node, PaneId};
 use crate::menu::panel;
@@ -20,7 +20,7 @@ use crate::ui::{Key, note_control};
 use crate::view::{Area, Canvas, Caret, Extras};
 use std::time::Duration;
 use termkyn_vt::term::Progress;
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapMut};
 
 /// What has to be redone.
 #[derive(Default)]
@@ -57,12 +57,19 @@ pub struct Base {
 }
 
 impl Base {
-    fn take(pm: &Pixmap, side: usize) -> Base {
+    fn take(pm: &PixmapMut, side: usize) -> Base {
         let (w, h) = (pm.width() as usize, pm.height() as usize);
-        let side = side.min(w / 2);
+        // As far as something differs from the middle: the corners, and what shows of the shadow.
+        let most = side.min(w / 2);
+        let mut side = 0;
+        for r in pm.as_ref().data().chunks_exact(w * 4) {
+            let px = r.as_chunks::<4>().0;
+            let differs = |x: &usize| px[*x] != px[w / 2] || px[w - 1 - x] != px[w / 2];
+            side = (side..most).rev().find(differs).map_or(side, |x| x + 1);
+        }
         let (mut left, mut right) = (Vec::with_capacity(side * h * 4), Vec::with_capacity(side * h * 4));
         let mut rows = Vec::with_capacity(h);
-        for r in pm.data().chunks_exact(w * 4) {
+        for r in pm.as_ref().data().chunks_exact(w * 4) {
             left.extend_from_slice(&r[..side * 4]);
             right.extend_from_slice(&r[(w - side) * 4..]);
             let m = w / 2 * 4;
@@ -72,7 +79,7 @@ impl Base {
     }
 
     /// Leaves `r` as if nothing had been drawn.
-    fn restore(&self, pm: &mut Pixmap, r: Area) {
+    fn restore(&self, pm: &mut PixmapMut, r: Area) {
         let (w, s) = (self.w, self.side);
         let r = r.meet(&Area::new(0, 0, w as i32, self.rows.len() as i32));
         if r.empty() {
@@ -232,6 +239,21 @@ impl App {
         self.pm.as_ref()
     }
 
+    /// The window was shown as it is in its own image, which is no longer needed: it goes back to
+    /// drawing on the ones lent to it. With a menu open it stays: each click has to be drawn at once,
+    /// and there may be none to lend.
+    pub fn drop_image(&mut self) {
+        if self.modal.is_none() && self.damage.is_empty() {
+            self.pm = None;
+        }
+    }
+
+    /// The size of the window in pixels.
+    pub fn pixels(&self) -> (u32, u32) {
+        let px = |v: f32| (v * self.scale).round().max(1.0) as u32;
+        (px(self.size.0), px(self.size.1))
+    }
+
     /// Where the cursor is, to place the input method's little window.
     pub fn caret(&self) -> Option<Rect> {
         let p = self.current()?;
@@ -326,8 +348,35 @@ impl App {
         Some(t0 + (((now - t0) / 0.53).floor() + 1.0) * 0.53)
     }
 
-    /// Draws whatever is needed. What changed is left in `damage`.
+    /// Places the panes and writes the welcome, if there is a program waiting for that to start: this way
+    /// it does so while the window is drawn for the first time.
+    pub fn settle(&mut self, now: f64) {
+        let waits = self.cmds.iter().any(|c| matches!(c, Cmd::Spawn { .. }));
+        if waits && self.size.0 > 0.0 {
+            self.now = now;
+            if self.dirty.layout {
+                self.layout();
+                self.point();
+            }
+            self.write_greetings();
+        }
+    }
+
+    /// Draws whatever is needed on its own image. What changed is left in `damage`.
     pub fn render(&mut self, now: f64) {
+        let (w, h) = self.pixels();
+        let kept = self.pm.take().filter(|p| (p.width(), p.height()) == (w, h));
+        let blank = kept.is_none();
+        let Some(mut pm) = kept.or_else(|| Pixmap::new(w, h)) else { return };
+        self.render_to(&mut pm.as_mut(), blank, now);
+        self.pm = Some(pm);
+    }
+
+    /// The same on an image that has the previous frame, or nothing yet (`blank`).
+    pub fn render_to(&mut self, pm: &mut PixmapMut, blank: bool, now: f64) {
+        if blank {
+            self.dirty.everything();
+        }
         let dt = (now - self.last).clamp(0.0, 0.1) as f32;
         (self.last, self.now) = (now, now);
         if self.size.0 <= 0.0 || self.tabs.is_empty() {
@@ -366,6 +415,11 @@ impl App {
         if self.warned != warned {
             (self.warned, self.dirty.all) = (warned, true);
         }
+        // A menu that opens or closes changes which window button is lit, without the mouse moving.
+        let lit = self.lit();
+        if self.lit != lit {
+            (self.lit, self.dirty.bar) = (lit, true);
+        }
         // A tab's name changes for many reasons: the title, the command, the folder.
         let names: Vec<String> = (0..self.tabs.len()).map(|i| self.tab_title(i)).collect();
         if self.names != names {
@@ -386,12 +440,10 @@ impl App {
             }
             self.dirty.over |= now - p.flash < 0.3;
         }
-        let Some(mut pm) = self.pm.take() else { return };
         let mut res = std::mem::replace(&mut self.res, Res::new(Fonts::empty()));
-        self.paint(&mut pm, &mut res, dt);
+        self.paint(pm, &mut res, dt);
         res.trim();
         self.res = res;
-        self.pm = Some(pm);
         // What is under the pointer may have changed without it moving: a new tab, a notice.
         if !self.damage.is_empty() && self.ui.pos.is_some() {
             self.point();
@@ -404,7 +456,7 @@ impl App {
         }
     }
 
-    fn paint(&mut self, pm: &mut Pixmap, res: &mut Res, dt: f32) {
+    fn paint(&mut self, pm: &mut PixmapMut, res: &mut Res, dt: f32) {
         let win = self.chrome.window(self.size.0, self.size.1);
         let full = Area::new(0, 0, pm.width() as i32, pm.height() as i32);
         let mut damage = Vec::new();
@@ -475,13 +527,13 @@ impl App {
     }
 
     /// The shadow, the background with its corners, and the border.
-    fn paint_base(&mut self, pm: &mut Pixmap, res: &mut Res, win: Rect) {
+    fn paint_base(&mut self, pm: &mut PixmapMut, res: &mut Res, win: Rect) {
         let s = self.scale;
         pm.fill(tiny_skia::Color::TRANSPARENT);
         let (r, margin) = (self.chrome.radius(), self.chrome.margin());
         let k = self.cfg.look.shadow;
         if margin > 0.0 && k > 0.0 {
-            let mut p = Painter::new(pm.as_mut(), s, res);
+            let mut p = Painter::new(again(pm), s, res);
             let a = if self.pal.dark { 0.75 } else { 0.45 } * k * if self.chrome.active { 1.0 } else { 0.6 };
             p.shadow(win, r, SHADOW_BLUR, Rgba::BLACK.with_alpha(a), SHADOW_DY);
         }
@@ -497,7 +549,7 @@ impl App {
             for l in &layers {
                 let k = clamp01((t - l[0].0) / (l[1].0 - l[0].0).max(0.001));
                 let o = l[0].1.mix(l[1].1, k);
-                for (c, v) in c.iter_mut().zip([o.r * o.a, o.g * o.a, o.b * o.a, o.a]) {
+                for (c, v) in c.iter_mut().zip([o.b * o.a, o.g * o.a, o.r * o.a, o.a]) {
                     *c = v + *c * (1.0 - o.a);
                 }
             }
@@ -520,7 +572,7 @@ impl App {
             });
         }
         if margin > 0.0 && self.pal.border.a > 0.0 {
-            let mut p = Painter::new(pm.as_mut(), s, res);
+            let mut p = Painter::new(again(pm), s, res);
             let line = 1.0_f32.max(1.0 / s);
             p.stroke_rrect(win.inset(line * 0.5), (r - 0.5).max(0.0), line, self.pal.border);
         }
@@ -531,8 +583,8 @@ impl App {
     }
 
     /// The lines between panes, and the one that tells where you are.
-    fn paint_lines(&self, pm: &mut Pixmap, res: &mut Res, only: Option<&[Area]>) {
-        let mut p = Painter::new(pm.as_mut(), self.scale, res);
+    fn paint_lines(&self, pm: &mut PixmapMut, res: &mut Res, only: Option<&[Area]>) {
+        let mut p = Painter::new(again(pm), self.scale, res);
         let clips = only.map_or(vec![None], |o| o.iter().map(|a| Some(self.logical(a))).collect());
         let focus = self.tab().and_then(|t| self.panes.get(&t.focus)).map(|p| p.rect);
         let all = self.tab().is_some_and(|t| t.all);
@@ -572,7 +624,7 @@ impl App {
         }
     }
 
-    fn paint_text(&mut self, pm: &mut Pixmap, damage: &mut Vec<Area>) {
+    fn paint_text(&mut self, pm: &mut PixmapMut, damage: &mut Vec<Area>) {
         let (w, h) = (pm.width() as i32, pm.height() as i32);
         let mut c = Canvas { data: pm.data_mut(), w, h };
         let focus = self.tab().map(|t| (t.focus, t.all));
@@ -607,7 +659,7 @@ impl App {
         }
     }
 
-    fn paint_bars(&mut self, pm: &mut Pixmap, res: &mut Res, damage: &mut Vec<Area>) {
+    fn paint_bars(&mut self, pm: &mut PixmapMut, res: &mut Res, damage: &mut Vec<Area>) {
         let now = self.now;
         for id in self.visible() {
             let (Some(strip), Some(thumb), Some(p)) = (self.bar_strip(id), self.thumb(id), self.panes.get(&id)) else {
@@ -648,7 +700,7 @@ impl App {
             self.base.restore(pm, a);
             damage.push(a);
             if show > 0.0 {
-                let mut q = Painter::new(pm.as_mut(), self.scale, res);
+                let mut q = Painter::new(again(pm), self.scale, res);
                 q.alpha = show;
                 let w = if hot { 7.0 } else { 4.0 };
                 let x = strip.right() - w - 1.5;
@@ -712,7 +764,7 @@ impl App {
         }
     }
 
-    fn window_buttons(&self, win: Rect) -> Vec<(crate::chrome::WinButton, Rect)> {
+    fn window_buttons(&self, win: Rect) -> Vec<(WinButton, Rect)> {
         if self.dropdown || self.fullscreen { Vec::new() } else { self.chrome.buttons(win) }
     }
 
@@ -742,7 +794,7 @@ impl App {
         moving
     }
 
-    fn paint_bar(&mut self, pm: &mut Pixmap, res: &mut Res, damage: &mut Vec<Area>) {
+    fn paint_bar(&mut self, pm: &mut PixmapMut, res: &mut Res, damage: &mut Vec<Area>) {
         self.buttons.retain(|(_, s)| {
             !matches!(s, Spot::Tab(_) | Spot::TabClose(_) | Spot::NewTab | Spot::Menu | Spot::Window(_))
         });
@@ -755,7 +807,7 @@ impl App {
         let a = self.area(&bar);
         self.base.restore(pm, a);
         damage.push(a);
-        let mut p = Painter::new(pm.as_mut(), self.scale, res);
+        let mut p = Painter::new(again(pm), self.scale, res);
         let pal = &self.pal;
         let warn = self.warning();
         if let Some((c, _)) = warn {
@@ -854,6 +906,14 @@ impl App {
         }
     }
 
+    /// The window button under the mouse, and whether it is pressed.
+    fn lit(&self) -> Option<(WinButton, bool)> {
+        let (x, y) = self.ui.pos.filter(|_| self.modal.is_none())?;
+        let win = self.chrome.window(self.size.0, self.size.1);
+        let (b, r) = self.window_buttons(win).into_iter().find(|(_, r)| r.contains(x, y))?;
+        Some((b, self.ui.down && self.ui.press_pos.is_some_and(|(x, y)| r.contains(x, y))))
+    }
+
     pub(super) fn round_button(&self, p: &mut Painter, r: Rect, glyph: &str, s: Spot, size: f32, ink: f32) {
         let hot = self.hover_spot == Some(s);
         if hot {
@@ -920,11 +980,11 @@ impl App {
             || self.hover_spot.is_some() && !self.tip_done && (tip..tip + 0.3).contains(&now)
     }
 
-    fn paint_over(&mut self, pm: &mut Pixmap, res: &mut Res, win: Rect) {
+    fn paint_over(&mut self, pm: &mut PixmapMut, res: &mut Res, win: Rect) {
         self.buttons.retain(|(_, s)| {
             matches!(s, Spot::Tab(_) | Spot::TabClose(_) | Spot::NewTab | Spot::Menu | Spot::Window(_))
         });
-        let mut p = Painter::new(pm.as_mut(), self.scale, res);
+        let mut p = Painter::new(again(pm), self.scale, res);
         // Nothing leaves the window: the corners belong to the shadow.
         p.set_clip(Some(win.inset(1.0)));
         for id in self.visible() {

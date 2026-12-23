@@ -6,7 +6,7 @@ use crate::chrome::Chrome;
 use crate::geom::Rect;
 use crate::view::Area;
 use termkyn_vt::keys::{Button, Input};
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapMut};
 
 pub trait Face {
     fn chrome(&self) -> &Chrome;
@@ -21,7 +21,21 @@ pub trait Face {
     fn press(&mut self, b: Button, x: f32, y: f32, now: f64);
     fn release(&mut self, b: Button, x: f32, y: f32, now: f64);
     fn wheel(&mut self, dx: f32, dy: f32, exact: bool, now: f64);
+    /// What can be decided before drawing, so that programs start as soon as possible.
+    fn settle(&mut self, _now: f64) {}
+    /// Draws what changed on its own image, `pixmap`.
     fn render(&mut self, now: f64);
+    /// The same on an image that is lent to it, which has the previous frame, or nothing yet
+    /// (`blank`).
+    fn render_to(&mut self, pm: &mut PixmapMut, blank: bool, now: f64);
+    /// Does it draw everything in each frame? Then what the image has does not matter.
+    fn whole(&self) -> bool {
+        false
+    }
+    /// Its own image, already shown, is no longer needed: the next frame goes on one lent to it.
+    fn drop_image(&mut self);
+    /// The size of the window in pixels.
+    fn pixels(&self) -> (u32, u32);
     fn damage(&mut self) -> Vec<Area>;
     fn pixmap(&self) -> Option<&Pixmap>;
     fn caret(&self) -> Option<Rect>;
@@ -176,8 +190,24 @@ impl Face for App {
         App::wheel(self, dx, dy, exact, now);
     }
 
+    fn settle(&mut self, now: f64) {
+        App::settle(self, now);
+    }
+
     fn render(&mut self, now: f64) {
         App::render(self, now);
+    }
+
+    fn render_to(&mut self, pm: &mut PixmapMut, blank: bool, now: f64) {
+        App::render_to(self, pm, blank, now);
+    }
+
+    fn drop_image(&mut self) {
+        App::drop_image(self);
+    }
+
+    fn pixels(&self) -> (u32, u32) {
+        App::pixels(self)
     }
 
     fn damage(&mut self) -> Vec<Area> {

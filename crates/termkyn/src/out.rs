@@ -38,7 +38,7 @@ fn decode_png(d: &[u8]) -> Option<Image> {
         png::ColorType::Grayscale => buf.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
         png::ColorType::Indexed => return None,
     };
-    (rgba.len() == w as usize * h as usize * 4).then_some(Image { w, h, rgba })
+    (rgba.len() == w as usize * h as usize * 4).then(|| Image::new(w, h, rgba))
 }
 
 fn decode_jpeg(d: &[u8]) -> Option<Image> {
@@ -54,7 +54,7 @@ fn decode_jpeg(d: &[u8]) -> Option<Image> {
         return None;
     }
     let rgba = dec.decode().ok()?;
-    (rgba.len() == w * h * 4).then_some(Image { w: w as u32, h: h as u32, rgba })
+    (rgba.len() == w * h * 4).then(|| Image::new(w as u32, h as u32, rgba))
 }
 
 pub fn inflate(d: &[u8], max: usize) -> Option<Vec<u8>> {
@@ -289,7 +289,7 @@ mod tests {
             e.set_color(png::ColorType::Rgb);
             e.write_header().unwrap().write_image_data(&[1, 2, 3, 4, 5, 6]).unwrap();
         }
-        assert_eq!(decode_image(&p), Some(Image { w: 2, h: 1, rgba: vec![1, 2, 3, 255, 4, 5, 6, 255] }));
+        assert_eq!(decode_image(&p), Some(Image::new(2, 1, vec![1, 2, 3, 255, 4, 5, 6, 255])));
         assert_eq!(decode_image(b"nothing"), None);
         assert_eq!(inflate(b"x\x9cKL\x04\x00\x01\xc5\x00\xc5", 100).as_deref(), None);
     }

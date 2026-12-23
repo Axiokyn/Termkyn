@@ -887,7 +887,7 @@ mod tests {
                 }
             }
             if let Ok(d) = std::env::var("TERMKYN_SHOTS") {
-                sheet.save_png(format!("{d}/effects-{}.png", if dark { "night" } else { "day" })).unwrap();
+                crate::gfx::save_png(&sheet, &format!("{d}/effects-{}.png", if dark { "night" } else { "day" }));
             }
         }
     }

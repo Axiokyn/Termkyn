@@ -54,6 +54,8 @@ pub enum Part {
     Wheel,
     SmartCopy,
     HideMouse,
+    /// Tab writes what is suggested.
+    TabKey,
     Blocks,
     Notify,
     Delay,
@@ -71,6 +73,8 @@ pub enum Part {
     Live,
     /// Something the start of each line can have.
     Prompt(Bit),
+    /// The color of one of the parts, and its icon.
+    PromptColor(&'static str),
     /// A background color of your own.
     Tint,
 }
@@ -104,7 +108,7 @@ impl Art {
         match self {
             // These are only a look: there is nothing to see happen.
             Art::Shot(s) => !matches!(s, Shot::Window | Shot::Colors | Shot::Cursor | Shot::Prompt),
-            Art::Part(p) => p != Part::Mode,
+            Art::Part(p) => !matches!(p, Part::Mode | Part::PromptColor(_)),
             Art::Accent => true,
             Art::Buttons | Art::Language | Art::Font | Art::Glyph(_) => false,
         }
@@ -982,6 +986,23 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
                 }
             }
         }
+        Part::PromptColor(glyph) => {
+            let c = &cfg.prompt;
+            let color = match glyph {
+                "user" => c.user_color,
+                "folder" => c.folder_color,
+                "branch" => c.git_color,
+                "code" => c.env_color,
+                _ => c.clock_color,
+            };
+            // The same way it is going to look on the window.
+            let paper = theme::background(cfg, env.sys);
+            let color = theme::readable(color, paper, crate::prompt::OWN_CONTRAST);
+            let r = Rect::centered(w * 0.5, h * 0.5, 62.0 * u, 26.0 * u);
+            p.fill_rrect(r, 6.0 * u, color);
+            p.glyph(glyph, Rect::centered(r.x + 15.0 * u, r.cy(), 15.0 * u, 15.0 * u), paper);
+            ink.line(p, r.x + 27.0 * u, r.cy() - 1.6 * u, 25.0 * u, u, paper.with_alpha(0.75));
+        }
         Part::Prompt(bit) => prompt_bit(p, bit, &pal, &ink, (w, h, u), play),
         Part::Tint => {
             let k = play.map_or(0.0, |t| smoothstep(t / 0.4));
@@ -1065,6 +1086,15 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             key_cap(p, "Ctrl", Rect::new(w * 0.1, y, 27.0 * u, 21.0 * u), u, &ink);
             key_cap(p, "C", Rect::new(w * 0.1 + 31.0 * u, y, 20.0 * u, 21.0 * u), u, &ink);
             p.glyph("copy", Rect::new(w * 0.7, h * 0.29, 22.0 * u, 22.0 * u), ink.mark);
+        }
+        Part::TabKey => {
+            // Pressing it turns what was dimmed into text.
+            let on = play.map_or(1.0, |t| turns(t, 1.1));
+            let y = h * 0.17 + if play.is_some() { 2.0 * u * on } else { 0.0 };
+            key_cap(p, "Tab", Rect::new(w * 0.5 - 18.0 * u, y, 36.0 * u, 21.0 * u), u, &ink);
+            let (x, y) = (w * 0.5 - 34.0 * u, h * 0.74);
+            ink.line(p, x, y, 20.0 * u, u, ink.text);
+            ink.line(p, x + 24.0 * u, y, 44.0 * u, u, ink.ghost.with_alpha(0.5).mix(ink.mark, on));
         }
         Part::HideMouse => {
             ink.line(p, w * 0.16, h * 0.4, w * 0.36, u, ink.ghost);

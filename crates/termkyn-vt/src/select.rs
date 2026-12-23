@@ -1,6 +1,6 @@
 //! Getting text out of the screen and the history: selection, search and links.
 
-use crate::cell::{Attr, Cell};
+use crate::cell::Attr;
 use crate::term::Core;
 
 /// A place: absolute line and column.
@@ -72,7 +72,7 @@ impl Selection {
     fn stamp(&self, core: &Core) -> u64 {
         // With many lines the first ones are enough: the ones that can change are those on the screen.
         let from = self.start.0.max(core.grid.top().min(self.end.0));
-        (from..=self.end.0).take(500).filter_map(|l| core.grid.line(l)).map(|r| r.seq).fold(0, u64::wrapping_add)
+        (from..=self.end.0).take(500).filter_map(|l| core.grid.head(l)).map(|r| r.seq).fold(0, u64::wrapping_add)
     }
 
     /// Is what is selected still what it was?
@@ -155,7 +155,7 @@ impl Core {
     /// The first and last line of the one that contains `l` (if it was wrapped by the width).
     pub fn logical(&self, l: usize) -> (usize, usize) {
         let (min, max) = self.grid.span();
-        let wrapped = |l: usize| self.grid.line(l).is_some_and(|r| r.wrapped);
+        let wrapped = |l: usize| self.grid.head(l).is_some_and(|r| r.wrapped);
         let mut a = l;
         while a > min && l - a < 2000 && wrapped(a - 1) {
             a -= 1;
@@ -233,7 +233,7 @@ impl Core {
         let (mut l, max) = self.grid.span();
         while l < max {
             let mut end = l;
-            while end + 1 < max && self.grid.line(end).is_some_and(|r| r.wrapped) {
+            while end + 1 < max && self.grid.head(end).is_some_and(|r| r.wrapped) {
                 end += 1;
             }
             self.spots((l, end), &mut s);
@@ -261,17 +261,17 @@ impl Core {
         let extra = row.at(p.1).extra;
         if let Some((url, id)) = self.extras.get(extra).and_then(|e| e.link.clone()) {
             // The cells of the same link that are next to each other are joined.
-            let same = |q: Point| {
-                let c = self.grid.line(q.0).map_or(Cell::default(), |r| r.at(q.1));
+            let same = |x: usize| {
+                let c = row.at(x);
                 c.extra == extra
                     || self.extras.get(c.extra).and_then(|e| e.link.as_ref()).is_some_and(|l| l.0 == url && l.1 == id)
             };
             let cols = self.cols();
             let (mut a, mut b) = (p, p);
-            while a.1 > 0 && same((a.0, a.1 - 1)) {
+            while a.1 > 0 && same(a.1 - 1) {
                 a.1 -= 1;
             }
-            while b.1 + 1 < cols && same((b.0, b.1 + 1)) {
+            while b.1 + 1 < cols && same(b.1 + 1) {
                 b.1 += 1;
             }
             return Some(Link { target: url.to_string(), start: a, end: (b.0, b.1 + 1), url: true });
@@ -348,7 +348,7 @@ impl Core {
         let g = self.main_grid();
         let mut prompt = None;
         let mut out = None;
-        for (l, r) in g.lines() {
+        for (l, r) in g.heads() {
             if r.prompt == id {
                 prompt = Some(l);
             }
@@ -381,7 +381,7 @@ impl Core {
         let g = self.main_grid();
         let (min, _) = g.span();
         (min..=l).rev().find_map(|k| {
-            let r = g.line(k)?;
+            let r = g.head(k)?;
             let id = if r.prompt != 0 { r.prompt } else { r.output };
             (id != 0).then_some(id)
         })
@@ -389,7 +389,7 @@ impl Core {
 
     /// The line of the prompt before (or after) line `l`.
     pub fn prompt_near(&self, l: usize, back: bool) -> Option<usize> {
-        let mut it = self.grid.lines().filter(|(_, r)| r.prompt != 0).map(|(k, _)| k);
+        let mut it = self.grid.heads().filter(|(_, r)| r.prompt != 0).map(|(k, _)| k);
         if back { it.rfind(|k| *k < l) } else { it.find(|k| *k > l) }
     }
 

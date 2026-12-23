@@ -337,11 +337,6 @@ pub fn colors(s: Scheme, dark: bool) -> Colors {
     Colors { bg, fg, c }
 }
 
-fn rgb(c: Rgba) -> [u8; 3] {
-    let [r, g, b, _] = c.with_alpha(1.0).premul8();
-    [r, g, b]
-}
-
 /// The colors the engine uses: those of the scheme over the chosen background.
 pub fn terminal(cfg: &Config, sys: &SystemLook) -> Theme {
     let bg = background(cfg, sys);
@@ -350,7 +345,7 @@ pub fn terminal(cfg: &Config, sys: &SystemLook) -> Theme {
     let pal = Palette::over_terminal(cfg, sys);
     let fg = hex(s.fg);
     let cursor = if cfg.text.cursor_accent { readable(pal.accent, bg, 2.0) } else { fg };
-    Theme { fg: rgb(fg), bg: rgb(bg), cursor: rgb(cursor), palette: s.c.map(|c| rgb(hex(c))), dark }
+    Theme { fg: fg.bytes(), bg: bg.bytes(), cursor: cursor.bytes(), palette: s.c.map(|c| hex(c).bytes()), dark }
 }
 
 #[cfg(test)]

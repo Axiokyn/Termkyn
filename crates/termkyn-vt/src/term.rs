@@ -7,7 +7,7 @@ mod osc;
 mod tests;
 
 use crate::cell::{Attr, Cell, Clusters, Color, Extra, Extras};
-use crate::grid::{Grid, Row, split_wide};
+use crate::grid::{Grid, Head, split_wide};
 use crate::image::{self, Image, Placement};
 use crate::parser::{Params, Parser, Sink};
 pub use osc::percent_decode;
@@ -271,6 +271,8 @@ pub struct Core {
     redraws: bool,
     /// Where the “continues below” row of a multi-line command starts.
     secondary: Option<usize>,
+    /// The width changed: from this line on, what is seen is from before, until the shell redraws.
+    stale: Option<usize>,
     pub commands: VecDeque<Command>,
     pub progress: Option<Progress>,
     /// Size of a cell in pixels.
@@ -321,6 +323,7 @@ impl Term {
                 redraw_last: false,
                 redraws: true,
                 secondary: None,
+                stale: None,
                 commands: VecDeque::new(),
                 progress: None,
                 cell_px: (8, 16),
@@ -332,6 +335,11 @@ impl Term {
     }
 
     pub fn feed(&mut self, data: &[u8]) {
+        // The old prompt stays in view until the new one arrives: emptying it when the size
+        // changes would make it blink.
+        if let Some(line) = self.core.stale.take_if(|_| !data.is_empty()) {
+            self.core.grid.empty_from(line);
+        }
         self.parser.feed(data, &mut self.core);
     }
 
@@ -462,7 +470,8 @@ impl Core {
         if (cols, rows) == (self.cols(), self.rows()) {
             return;
         }
-        let redraw = self.redraw_from(cols);
+        let redraw = self.redraw_from(cols).map(|y| self.grid.top() + y);
+        let redraw = self.stale.into_iter().chain(redraw).min();
         match &mut self.other {
             Some(main) => {
                 (main.x, main.y) = main.grid.resize(cols, rows, (main.x, main.y), None);
@@ -479,11 +488,15 @@ impl Core {
             }
             None => {
                 let input = if let Shell::Input(x, line) = self.shell { Some((x, line)) } else { None };
-                let up = input.map(|(_, line)| (self.grid.top() + self.y).saturating_sub(line));
+                // Those lines keep their distance to the cursor.
+                let here = self.grid.top() + self.y;
                 (self.x, self.y) = self.grid.resize(cols, rows, (self.x, self.y), redraw);
-                if let (Some((x, _)), Some(up)) = (input, up) {
-                    self.shell = Shell::Input(x.min(cols - 1), (self.grid.top() + self.y).saturating_sub(up));
+                let now = self.grid.top() + self.y;
+                let moved = |line: usize| now.saturating_sub(here.saturating_sub(line));
+                if let Some((x, line)) = input {
+                    self.shell = Shell::Input(x.min(cols - 1), moved(line));
                 }
+                self.stale = redraw.map(moved);
             }
         }
         self.x = self.x.min(cols - 1);
@@ -572,7 +585,9 @@ impl Core {
         let id = self.extras.intern(&self.pen_extra).or_else(|| {
             // Table full: drop the ones no longer on any line.
             let used = |g: &Grid| {
-                g.lines().flat_map(|(_, r)| r.cells.iter().map(|c| c.extra)).collect::<std::collections::HashSet<_>>()
+                let mut all = std::collections::HashSet::new();
+                g.lines().for_each(|(_, r)| all.extend(r.cells.iter().map(|c| c.extra)));
+                all
             };
             let mut all = used(&self.grid);
             if let Some(o) = &self.other {
@@ -775,6 +790,7 @@ impl Core {
         self.titles.clear();
         self.view = 0;
         self.sync = None;
+        self.stale = None;
         self.progress = None;
         self.images = kitty::Store::default();
         self.events.push(Event::Progress(None));
@@ -865,17 +881,14 @@ impl Core {
             return false;
         }
         let grid = self.other.as_mut().map_or(&mut self.grid, |o| &mut o.grid);
-        let has = |r: &Row| r.images.as_deref().is_some_and(|v| v.iter().any(|p| p.key == key));
-        let Some(from) = grid.lines().find(|(_, r)| has(r)).map(|(l, _)| l) else { return false };
+        let has = |r: &Head| r.images.iter().any(|p| p.key == key);
+        let Some(from) = grid.heads().find(|(_, r)| has(r)).map(|(l, _)| l) else { return false };
         grid.rewrite(from, old, new)
     }
 
     /// Which line an `underlay` image is on, if it is one of those.
     pub fn image_line(&self, key: u64, lines: std::ops::Range<usize>) -> Option<usize> {
-        let has = |l: &usize| {
-            let images = self.grid.line(*l).and_then(|r| r.images.as_deref());
-            images.is_some_and(|v| v.iter().any(|p| p.key == key))
-        };
+        let has = |l: &usize| self.grid.head(*l).is_some_and(|r| r.images.iter().any(|p| p.key == key));
         lines.into_iter().find(has)
     }
 }

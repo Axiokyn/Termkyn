@@ -34,6 +34,7 @@ x11rb = { version = "0.14.0", features = ["xkb", "shm", "render", "randr", "xinp
 kbvm = { version = "0.2", default-features = false, features = ["compose", "x11"] }
 # (Others already bring it in: only to restore signals for the programs inside.)
 libc = "0.2"
+memmap2 = "0.9"
 rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "pipe", "process", "pty", "stdio", "termios", "time", "shm", "mm", "system"] }
 # Images inside the terminal.
 png = "0.17.16"
@@ -72,6 +73,36 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# What others wrote, small: it is start-up, configuration and talking to the desktop.
+[profile.release.package."*"]
+opt-level = "s"
+
+# Except what goes over pixels or a lot of data.
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.ab_glyph_rasterizer]
+opt-level = 3
+[profile.release.package.memchr]
+opt-level = 3
+[profile.release.package.base64]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.simd-adler32]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
 
 # Optimized for trying things by hand, without LTO.
 [profile.fast]

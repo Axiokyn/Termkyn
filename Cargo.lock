@@ -943,6 +943,7 @@ dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
  "harfrust",
+ "memmap2",
  "resvg",
  "rustix",
  "serde",

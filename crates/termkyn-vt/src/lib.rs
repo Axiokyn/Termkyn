@@ -5,10 +5,11 @@ pub mod cell;
 pub mod grid;
 pub mod image;
 pub mod keys;
+mod pack;
 pub mod parser;
 pub mod select;
 pub mod term;
 
 pub use cell::{Attr, Cell, Color, Extra, Underline};
-pub use grid::{Grid, Row};
+pub use grid::{Grid, Head, Row};
 pub use term::{Command, Event, Term};

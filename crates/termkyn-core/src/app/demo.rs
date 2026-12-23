@@ -184,7 +184,8 @@ impl Demo {
         let branch = if w < 120.0 { "" } else { "main" };
         let now = crate::prompt::Now { user, dir: &dir, branch, env: "", clock: "10:24", root: false, failed: false };
         // With no style, the one almost everybody has.
-        let line = crate::prompt::render(&cfg.prompt, logo, &now).unwrap_or_else(|| format!("{user}:{dir}$ "));
+        let paper = crate::theme::background(cfg, &self.a.sys);
+        let line = crate::prompt::render(&cfg.prompt, logo, paper, &now).unwrap_or_else(|| format!("{user}:{dir}$ "));
         self.say(&format!("{}ls\r\n\x1b[34msrc  docs\x1b[0m  {}\r\n", line.trim_start(), tr("README")));
         self.say(&line);
     }
