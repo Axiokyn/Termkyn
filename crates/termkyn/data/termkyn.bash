@@ -128,10 +128,21 @@ if [[ $- == *i* && -z ${__termkyn_ready-} && ${BASH_VERSINFO[0]} -ge 4 ]]; then
         PS1="$x"'\[\e]133;A;redraw=last\a\]'"$all"'\[\e]133;B\a\]'
     }
 
+    # What can be run besides the programs, to color what is typed: once, and again when it changes.
+    __termkyn_words() {
+        [[ ${__termkyn_had-} == "${#BASH_ALIASES[@]}:$PATH" ]] && return
+        __termkyn_had="${#BASH_ALIASES[@]}:$PATH"
+        local all
+        all=$(compgen -abk; compgen -A function -X '_*') 2>/dev/null
+        all=${all//$'\n'/ }
+        printf '\e]133;W;n=%s;p=%s\a' "${all//[[:cntrl:];]/}" "${PATH//[[:cntrl:];]/}"
+    }
+
     # Last: the prompt may change every time.
     __termkyn_after() {
         local code=$?
         __termkyn_prompt $code
+        __termkyn_words
         [[ $PS1 == *'133;A'* ]] || PS1='\[\e]133;A;redraw=last\a\]'$PS1'\[\e]133;B\a\]'
         [[ $PS2 == *'133;P'* ]] || PS2='\[\e]133;P;k=s\a\]'$PS2
         [[ ${PS0-} == *'133;C'* ]] || PS0='\e]133;C\a'${PS0-}

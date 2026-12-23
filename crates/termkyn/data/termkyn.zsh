@@ -6,6 +6,7 @@ __termkyn_notice() {
     local code=$?
     print -rn -- $'\e]133;D;'$code$'\a\e]7;file://'$HOST${PWD//\%/%25}$'\a'
     __termkyn_prompt $code
+    __termkyn_words
     if [[ $PS1 != *'133;A'* ]]; then
         PS1=$'%{\e]133;A\a%}'$PS1$'%{\e]133;B\a%}'
     fi
@@ -133,6 +134,21 @@ __termkyn_prompt() {
     x=''
     [[ $c[11] == 1 ]] && x=$'\n'
     PS1="$x"$'%{\e]133;A\a%}'"$all"$'%{\e]133;B\a%}'
+}
+
+# What can be run besides the programs, to color what is typed: once, and again when it changes.
+__termkyn_words() {
+    local notes=
+    [[ -o interactivecomments ]] || notes='#off'
+    emulate -L zsh
+    zmodload zsh/parameter 2>/dev/null || return
+    local had="$#aliases:$#functions:$notes:$PATH"
+    [[ $had == ${__termkyn_had-} ]] && return
+    typeset -g __termkyn_had=$had
+    local -a all
+    all=(${(k)aliases} ${${(k)functions}:#_*} ${(k)builtins} $reswords $notes)
+    local names="${(j: :)all}" dirs=$PATH
+    print -rn -- $'\e]133;W;n='${names//[[:cntrl:];]/}';p='${dirs//[[:cntrl:];]/}$'\a'
 }
 
 __termkyn_run() {

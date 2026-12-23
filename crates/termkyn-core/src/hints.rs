@@ -21,7 +21,8 @@ const MAX_MINE: usize = 1000;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shelf {
     pub history: Vec<String>,
-    pub programs: Vec<String>,
+    /// In order. The terminals use them too.
+    pub programs: Arc<Vec<String>>,
 }
 
 /// What is in a folder: each name, and whether it is another folder.
@@ -146,6 +147,80 @@ const COMMON: &[&str] = &[
 /// What goes in front of another command.
 const BEFORE: &[&str] = &["sudo ", "doas ", "time ", "nohup "];
 
+/// Never offered as what was meant: a slip with these is expensive.
+const RISKY: &[&str] = &[
+    "dd", "fdisk", "halt", "kill", "killall", "mkswap", "parted", "pkill", "poweroff", "reboot", "rm", "rmdir",
+    "shred", "shutdown", "truncate", "wipefs",
+];
+
+/// What some programs can be told to do.
+const ORDERS: &[(&str, &str)] = &[
+    (
+        "git",
+        "add am apply archive bisect blame branch checkout cherry-pick clean clone commit config describe diff \
+         difftool fetch format-patch fsck gc gitk grep gui help init lfs log ls-files merge mergetool mv notes pull \
+         push range-diff rebase reflog remote reset restore revert rm shortlog show sparse-checkout stash status \
+         submodule switch tag version worktree",
+    ),
+    (
+        "cargo",
+        "add bench build check clean clippy doc fetch fix fmt help info init install locate-project login logout \
+         metadata new owner package publish remove report run rustc search test tree uninstall update vendor version \
+         yank",
+    ),
+    (
+        "docker",
+        "attach build builder buildx commit compose container context cp create diff events exec export help history \
+         image images import info inspect kill load login logout logs manifest network node pause plugin port ps pull \
+         push rename restart rm rmi run save search secret service stack start stats stop swarm system tag top \
+         unpause update version volume wait",
+    ),
+    (
+        "podman",
+        "attach auto-update build commit compose container cp create diff events exec export generate healthcheck \
+         help history image images import info init inspect kill kube load login logout logs machine manifest mount \
+         network pause play pod port ps pull push rename restart rm rmi run save search secret start stats stop \
+         system tag top unmount unpause unshare untag update version volume wait",
+    ),
+    (
+        "npm",
+        "access audit bugs cache ci completion config create dedupe deprecate diff dist-tag docs doctor edit exec \
+         explain explore find-dupes fund get help init install link list login logout ls org outdated owner pack ping \
+         pkg prefix profile prune publish query rebuild repo restart root run run-script search set start stop team \
+         test token undeprecate uninstall unpublish update version view whoami",
+    ),
+    (
+        "systemctl",
+        "cat condreload daemon-reexec daemon-reload disable edit enable get-default halt help hibernate is-active \
+         is-enabled is-failed isolate kill link list-dependencies list-jobs list-sockets list-timers list-unit-files \
+         list-units mask poweroff preset reboot reenable reload reload-or-restart reset-failed restart revert \
+         set-default set-property show start status stop suspend try-restart unmask",
+    ),
+    (
+        "dnf",
+        "advisory autoremove check check-update check-upgrade clean config-manager copr debuginfo-install distro-sync \
+         do downgrade download environment group help history info install leaves list makecache mark module needs-restarting \
+         offline provides reinstall remove replay repo repoinfo repolist repoquery search swap system-upgrade update \
+         updateinfo upgrade versionlock",
+    ),
+    (
+        "apt",
+        "autoclean autopurge autoremove build-dep changelog clean depends dist-upgrade download edit-sources \
+         full-upgrade help install list moo policy purge rdepends reinstall remove satisfy search show showsrc source \
+         update upgrade",
+    ),
+    (
+        "flatpak",
+        "build build-bundle build-export build-finish build-init config create-usb document-export documents enter \
+         history info install kill list make-current mask override permissions pin ps remote-add remote-delete \
+         remote-info remote-ls remote-modify remotes repair repo run search uninstall update upgrade",
+    ),
+    (
+        "go",
+        "build bug clean doc env fix fmt generate get help install list mod run telemetry test tool version vet work",
+    ),
+];
+
 /// Everything known for making suggestions.
 #[derive(Default)]
 pub struct Book {
@@ -170,6 +245,8 @@ pub struct Place<'a> {
     pub home: &'a str,
     /// Suggest programs and files too.
     pub files: bool,
+    /// What the shell itself has, in order: its own commands, the aliases, the functions.
+    pub names: &'a [String],
 }
 
 impl Book {
@@ -204,6 +281,7 @@ impl Book {
     /// A command ended: there may be new files.
     pub fn stale(&mut self) {
         self.folders.clear();
+        self.rev += 1;
     }
 
     /// How `typed` could go on.
@@ -282,6 +360,89 @@ impl Book {
         }
     }
 
+    /// What was meant by a command that went wrong, if it looks like a typo: whole, in `rest`.
+    pub fn mend(&self, cmd: &str, exit: i32, at: &Place) -> Answer {
+        let mut read = None;
+        let rest = self.mended(cmd, exit, at, &mut read).unwrap_or_default();
+        Answer { rest, read }
+    }
+
+    fn mended(&self, cmd: &str, exit: i32, at: &Place, read: &mut Option<String>) -> Option<String> {
+        if !usable(cmd) || exit == 130 {
+            return None;
+        }
+        let mut line = cmd;
+        while let Some(l) = BEFORE.iter().find_map(|b| line.strip_prefix(b)) {
+            line = l.trim_start();
+        }
+        let before = &cmd[..cmd.len() - line.len()];
+        let word = line.split(' ').next().filter(|w| !w.contains('/') && w.chars().all(plain))?;
+        let rest = &line[word.len()..];
+        if word == "cd.." {
+            return Some(format!("{before}cd ..{rest}"));
+        }
+        let has = |l: &[String], w: &str| l.binary_search_by(|p| p.as_str().cmp(w)).is_ok();
+        if !BUILT_IN.contains(&word) && !has(&self.shelf.programs, word) && !has(at.names, word) {
+            // `sudo` says it in its own way.
+            if exit != 127 && before.is_empty() {
+                return None;
+            }
+            let first = |c: &str| c.split(' ').next().unwrap_or_default().to_string();
+            let mine = self.mine.iter().map(|(c, _)| c);
+            let used: HashSet<String> = mine.chain(&self.shelf.history).map(|c| first(c)).collect();
+            let used = |c: &str| used.contains(c) || BUILT_IN.contains(&c) || COMMON.iter().any(|k| first(k) == c);
+            let all = self.shelf.programs.iter().chain(at.names).map(String::as_str).chain(BUILT_IN.iter().copied());
+            let good = nearest(word, all.filter(|c| !RISKY.contains(c) && !c.starts_with("mkfs")), used)?;
+            return Some(format!("{before}{good}{rest}"));
+        }
+        if exit == 127 {
+            return None;
+        }
+        if word == "cd" {
+            let to = rest.trim().trim_end_matches('/');
+            if to.is_empty() || !to.chars().all(plain) {
+                return None;
+            }
+            let (dir, name) = to.rsplit_once('/').map_or(("", to), |(_, n)| (&to[..to.len() - n.len()], n));
+            let f = self.folder(dir, at, read)?;
+            let dirs = || f.names.iter().filter(|(n, d)| *d && n.chars().all(plain)).map(|(n, _)| n.as_str());
+            let low = name.to_lowercase();
+            if dirs().any(|n| n == name) {
+                return None;
+            }
+            let good = dirs().find(|n| n.to_lowercase() == low).or_else(|| nearest(name, dirs(), |_| true))?;
+            return Some(format!("{before}cd {dir}{good}"));
+        }
+        let list = ORDERS.iter().find(|o| o.0 == word)?.1;
+        let sub = rest.split(' ').find(|w| !w.is_empty() && !w.starts_with("--"))?;
+        if sub.starts_with('-') || !sub.chars().all(plain) || list.split(' ').any(|s| s == sub) {
+            return None;
+        }
+        let good = nearest(sub, list.split(' '), |_| true)?;
+        let (a, b) = rest.split_once(&format!(" {sub}"))?;
+        Some(format!("{before}{word}{a} {good}{b}"))
+    }
+
+    /// A folder as it is written in a command. If it was not read yet, it is asked for.
+    fn folder(&self, dir: &str, at: &Place, read: &mut Option<String>) -> Option<&Folder> {
+        let base = if dir.starts_with('/') {
+            dir.to_string()
+        } else if let Some(d) = dir.strip_prefix("~/") {
+            format!("{}/{d}", at.home)
+        } else if dir.starts_with('~') || !at.cwd.starts_with('/') {
+            return None;
+        } else {
+            format!("{}/{dir}", at.cwd.trim_end_matches('/'))
+        };
+        let base = base.trim_end_matches('/');
+        let base = if base.is_empty() { "/" } else { base };
+        let f = self.folders.get(base);
+        if f.is_none() {
+            *read = Some(base.into());
+        }
+        f
+    }
+
     /// The rest of the file name being typed.
     fn file(&self, line: &str, at: &Place, read: &mut Option<String>) -> String {
         let word = line.rsplit(' ').next().unwrap_or_default();
@@ -292,21 +453,7 @@ impl Book {
         if part.is_empty() {
             return String::new();
         }
-        let base = if dir.starts_with('/') {
-            dir.to_string()
-        } else if let Some(d) = dir.strip_prefix("~/") {
-            format!("{}/{d}", at.home)
-        } else if dir.starts_with('~') || !at.cwd.starts_with('/') {
-            return String::new();
-        } else {
-            format!("{}/{dir}", at.cwd.trim_end_matches('/'))
-        };
-        let base = base.trim_end_matches('/');
-        let base = if base.is_empty() { "/" } else { base };
-        let Some(f) = self.folders.get(base) else {
-            *read = Some(base.into());
-            return String::new();
-        };
+        let Some(f) = self.folder(dir, at, read) else { return String::new() };
         let only_dirs = matches!(line.split(' ').next(), Some("cd" | "pushd" | "rmdir"));
         let hidden = part.starts_with('.');
         let best = f.names.iter().find(|(n, d)| {
@@ -317,8 +464,66 @@ impl Book {
 }
 
 /// What `line` is missing to be `cmd`. A lone space would not be visible.
-fn after<'a>(cmd: &'a str, line: &str) -> Option<&'a str> {
+pub fn after<'a>(cmd: &'a str, line: &str) -> Option<&'a str> {
     cmd.strip_prefix(line).filter(|r| !r.trim().is_empty())
+}
+
+/// The one that looks most like `w`, if any is close enough. `used`: more likely than the rest.
+fn nearest<'a>(w: &str, all: impl Iterator<Item = &'a str>, used: impl Fn(&str) -> bool) -> Option<&'a str> {
+    let w: Vec<char> = w.chars().collect();
+    let far = match w.len() {
+        0 | 1 => return None,
+        2..=5 => 1,
+        _ => 2,
+    };
+    let mut best = None;
+    for c in all {
+        let k: Vec<char> = c.chars().collect();
+        if k.len() < 2 || k.len().abs_diff(w.len()) > far {
+            continue;
+        }
+        let d = distance(&w, &k);
+        if d == 0 || d > far {
+            continue;
+        }
+        // Two letters in the wrong order is the most common slip.
+        let swap = d == 1 && k.len() == w.len() && k.iter().zip(&w).filter(|(a, b)| a != b).count() == 2;
+        let used = used(c);
+        // A program almost nobody uses, only if the word is long enough to tell.
+        if !swap && (w.len() == 2 || !used && (w.len() < 4 || k[0] != w[0])) {
+            continue;
+        }
+        let key = (d, !swap, !used, k[0] != w[0], k.len(), c);
+        if best.as_ref().is_none_or(|b| key < *b) {
+            best = Some(key);
+        }
+    }
+    best.map(|b| b.5)
+}
+
+/// How many slips separate two words: a letter missing, extra, changed or swapped with the next one.
+fn distance(a: &[char], b: &[char]) -> usize {
+    let mut old: Vec<usize> = Vec::new();
+    let mut last: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let mut d = (last[j - 1] + usize::from(a[i - 1] != b[j - 1])).min(last[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d = d.min(old[j - 2] + 1);
+            }
+            row.push(d);
+        }
+        old = std::mem::replace(&mut last, row);
+    }
+    last[b.len()]
+}
+
+/// When each folder last changed: with something new in one of them, the programs are read again.
+pub type Stamp = Vec<Option<std::time::SystemTime>>;
+
+pub fn stamp(path: &str) -> Stamp {
+    path.split(':').map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok()).collect()
 }
 
 /// Characters that don't need escaping in a file name.
@@ -362,7 +567,7 @@ pub fn read(home: &Path, shell: &str, path: &str) -> Shelf {
     let mut programs: Vec<String> = path.split(':').filter(|d| d.starts_with('/')).flat_map(executables).collect();
     programs.sort();
     programs.dedup();
-    Shelf { history, programs }
+    Shelf { history, programs: programs.into() }
 }
 
 /// The end of a file, starting at a whole line.
@@ -443,7 +648,7 @@ mod tests {
         let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         b.set_shelf(Arc::new(Shelf {
             history: v(&["git push origin main", "sudo dnf upgrade --refresh", "cd photos", "vim ~/notes"]),
-            programs: v(&["cargo", "dnf", "git", "ls", "python3", "python3-config", "vim"]),
+            programs: v(&["cargo", "dnf", "git", "ls", "python3", "python3-config", "vim"]).into(),
         }));
         b.set_folder(Folder {
             path: "/home/web".into(),
@@ -455,7 +660,7 @@ mod tests {
     }
 
     fn ask(b: &Book, typed: &str) -> String {
-        b.complete(typed, &Place { cwd: "/home/web", home: "/home", files: true }).rest
+        b.complete(typed, &Place { cwd: "/home/web", home: "/home", files: true, names: &[] }).rest
     }
 
     #[test]
@@ -504,15 +709,71 @@ mod tests {
         b.ran("gti status", "/home/web");
         b.forget("gti status");
         assert_eq!(ask(&b, "gti"), "");
-        let no_files = Place { cwd: "/home/web", home: "/home", files: false };
+        let no_files = Place { cwd: "/home/web", home: "/home", files: false, names: &[] };
         assert_eq!(b.complete("cd s", &no_files).rest, "");
         assert_eq!(b.complete("git st", &no_files).rest, "atus");
     }
 
     #[test]
+    fn typos() {
+        let mut b = book();
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut all = v(&["cargo", "cat", "dd", "df", "dnf", "docker", "flatpak", "git", "grep", "gtf", "ls", "mkdir"]);
+        all.extend(v(&["lld", "npm", "python3", "reboot", "rm", "sudo", "systemctl", "vim", "xzgrep", "zzuf"]));
+        all.sort();
+        b.set_shelf(Arc::new(Shelf { history: v(&["vim x"]), programs: all.into() }));
+        let names = v(&["echo", "ll", "nvm"]);
+        let at = Place { cwd: "/home/web", home: "/home", files: true, names: &names };
+        for (cmd, exit, want) in [
+            ("gti status", 127, "git status"),
+            ("sl", 127, "ls"),
+            ("lls -a", 127, "ls -a"),
+            ("grpe -rn x", 127, "grep -rn x"),
+            ("pyhton3 a.py", 127, "python3 a.py"),
+            ("dokcer ps", 127, "docker ps"),
+            ("nvim x", 127, "vim x"),
+            ("cd..", 127, "cd .."),
+            ("sudo sytemctl restart x", 1, "sudo systemctl restart x"),
+            ("ehco hi", 127, "echo hi"),
+            // Something else went wrong, or it does not look like anything.
+            ("gti status", 1, ""),
+            ("xz", 127, ""),
+            ("zzu", 127, ""),
+            ("foobar", 127, ""),
+            ("./gti", 127, ""),
+            ("x=$(gti)", 127, ""),
+            // Not even close: these cannot be undone.
+            ("rmm x", 127, ""),
+            ("rebot", 127, ""),
+            // What each one can be told to do.
+            ("git psuh origin", 1, "git push origin"),
+            ("git comit -m \"git comit\"", 1, "git commit -m \"git comit\""),
+            ("git push", 1, ""),
+            ("git zzz", 1, ""),
+            ("git -C x psuh", 1, ""),
+            ("cargo biuld --release", 101, "cargo build --release"),
+            ("sudo dnf isntall x", 2, "sudo dnf install x"),
+            ("systemctl --user stauts x", 1, "systemctl --user status x"),
+            ("npm isntall", 1, "npm install"),
+            // The folder.
+            ("cd SRC", 1, "cd src"),
+            ("cd scr", 1, "cd src"),
+            ("cd my-stuf/", 1, "cd my-stuff"),
+            ("cd ~/web", 1, ""),
+            ("cd README.m", 1, ""),
+            ("cd nothing", 1, ""),
+            // It was interrupted.
+            ("git psuh", 130, ""),
+        ] {
+            assert_eq!(b.mend(cmd, exit, &at).rest, want, "“{cmd}” {exit}");
+        }
+        assert_eq!(b.mend("cd ~/wbe", 1, &at).read.as_deref(), Some("/home"));
+    }
+
+    #[test]
     fn which_folder_to_read() {
         let b = book();
-        let read = |t: &str| b.complete(t, &Place { cwd: "/home/web", home: "/home", files: true }).read;
+        let read = |t: &str| b.complete(t, &Place { cwd: "/home/web", home: "/home", files: true, names: &[] }).read;
         assert_eq!(read("cat src/ma").as_deref(), Some("/home/web/src"));
         assert_eq!(read("cat /etc/ho").as_deref(), Some("/etc"));
         assert_eq!(read("cat /et").as_deref(), Some("/"));
@@ -547,7 +808,7 @@ mod tests {
         let f = list(d.to_str().unwrap());
         std::fs::remove_dir_all(&d).unwrap();
         assert_eq!(
-            (s.history, s.programs),
+            (s.history, s.programs.to_vec()),
             (vec!["make".into(), "git status".into(), "ls".into()], vec!["thing".to_string()])
         );
         assert!(f.names.contains(&("bin".into(), true)) && f.names.contains(&(".bash_history".into(), false)));

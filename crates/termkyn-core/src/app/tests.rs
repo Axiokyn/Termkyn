@@ -122,7 +122,7 @@ impl Rig {
     /// Where the cell (column, row) is, in points.
     pub fn cell(&self, x: usize, y: usize) -> (f32, f32) {
         let p = self.a.current().unwrap();
-        let (cw, ch, s) = (self.a.font.m.w as f32, self.a.font.m.h as f32, self.a.scale);
+        let (cw, ch, s) = (self.a.metrics().w as f32, self.a.metrics().h as f32, self.a.scale);
         ((p.text.x0 as f32 + (x as f32 + 0.5) * cw) / s, (p.text.y0 as f32 + (y as f32 + 0.5) * ch) / s)
     }
 
@@ -366,7 +366,7 @@ fn closing_something_busy_asks() {
 }
 
 #[test]
-fn scrollback_and_sticky_header() {
+fn scrollback() {
     let mut r = rig();
     r.feed("many\r\n\x1b]133;C;cmdline_url=many%20lines\x07");
     for i in 0..200 {
@@ -409,9 +409,9 @@ fn links_and_more() {
     r.key("ctrl++");
     r.check("bigger");
     r.save("big");
-    let w = r.a.current().unwrap().term.cols();
+    let n = r.a.current().unwrap().term.rows();
     r.key("ctrl+0");
-    assert!(r.a.current().unwrap().term.cols() > w);
+    assert!(r.a.current().unwrap().term.rows() > n);
     r.a.act(Action::RenameTab);
     r.settle();
     r.type_in("Server");
@@ -1058,7 +1058,7 @@ fn job_in_its_place() {
         r.save(&format!("job-place-{i}"));
         // With the search open and scrolled up, nothing overlaps.
         r.a.act(Action::Find);
-        let (ch, now) = (r.a.font.m.h, r.now);
+        let (ch, now) = (r.a.metrics().h, r.now);
         r.a.current_mut().unwrap().scroll(ch as f32 * 9.0, ch, false, now);
         r.wait(0.5);
         let c = r.card().unwrap();
@@ -1145,7 +1145,7 @@ impl Rig {
 
     /// The pixels of some cells.
     fn cells(&self, y: usize, xs: std::ops::Range<usize>) -> Vec<u8> {
-        let (t, m) = (self.a.current().unwrap().text, self.a.font.m);
+        let (t, m) = (self.a.current().unwrap().text, self.a.metrics());
         let pm = self.a.pixmap().unwrap();
         let (x0, x1) = (t.x0 as usize + xs.start * m.w, t.x0 as usize + xs.end * m.w);
         let y0 = t.y0 as usize + y * m.h;
@@ -1239,7 +1239,7 @@ fn letters_in_the_bar_of_each_program() {
         r.a.cfg.work.card = false;
         r.step(0.0);
         let text = r.cells(1, 0..to + 4);
-        let w = r.a.font.m.w * 4;
+        let w = r.a.metrics().w * 4;
         let row = (to + 4) * w;
         for (x, (a, b)) in shown.iter().zip(&text).enumerate() {
             let col = x % row / w;
@@ -1503,7 +1503,7 @@ fn letters_and_everything_else() {
     r.wait(0.5);
     r.say(&write(7));
     r.wait(0.3);
-    let (ch, now) = (r.a.font.m.h, r.now);
+    let (ch, now) = (r.a.metrics().h, r.now);
     r.a.current_mut().unwrap().scroll(ch as f32 * 40.0, ch, false, now);
     r.wait(2.5);
     assert!(r.wait(5.0) <= 2, "what is out of sight is not drawn");
@@ -1857,7 +1857,7 @@ fn typing(cfg: impl FnOnce(&mut Config)) -> Rig {
     let mut r = Rig::new(c, 700.0, 400.0, 1.0);
     r.feed(&format!("\x1b]7;file:///home/web\x07{AT_PROMPT}"));
     let programs = ["cargo", "git", "ls", "vim"].map(String::from).to_vec();
-    r.a.set_shelf(Arc::new(Shelf { history: vec!["git push origin main".into()], programs }));
+    r.a.set_shelf(Arc::new(Shelf { history: vec!["git push origin main".into()], programs: programs.into() }));
     r.settle();
     r.cmds.clear();
     r
@@ -2062,7 +2062,7 @@ fn password_covered() {
     r.check("covered");
     // The cursor goes after the last one.
     let at = |r: &Rig| r.a.current().unwrap().cursor_at();
-    let cw = r.a.font.m.w as f32;
+    let cw = r.a.metrics().w as f32;
     assert_eq!(at(&r).unwrap().0, (19.0 + mask::width(Mask::Tiny, true, 4)) * cw);
     // Erasing removes one; when still, it is not drawn again.
     r.key("backspace");
@@ -2102,7 +2102,7 @@ fn long_password_fits() {
         assert_eq!(m.is_none(), kind == Mask::None, "{kind:?}");
         let cols = r.a.current().unwrap().term.cols();
         assert!(m.is_none_or(|m| m.1 < cols), "{kind:?}: {m:?} of {cols}");
-        let end = r.a.current().unwrap().cursor_at().map_or(0.0, |c| c.0) / r.a.font.m.w as f32;
+        let end = r.a.current().unwrap().cursor_at().map_or(0.0, |c| c.0) / r.a.metrics().w as f32;
         assert!(end <= cols as f32 - 1.0, "{kind:?}: {end}");
         r.check(kind.label());
     }
@@ -2161,4 +2161,152 @@ fn password_with_its_own_asterisks() {
     assert_eq!(cover(&r), None, "that is not a password");
     r.feed("\r\n>>> **");
     assert_eq!(cover(&r), None, "neither is that");
+}
+
+#[test]
+fn letters_of_each_pane() {
+    let mut r = rig();
+    let size = |r: &Rig, id: PaneId| (r.a.panes[&id].term.cols(), r.a.panes[&id].term.rows());
+    let first = r.pane();
+    let (normal, h) = (size(&r, first), r.a.metrics().h);
+    let window = r.a.size;
+    // One more point each time, and it says how much fits.
+    r.a.act(Action::Bigger);
+    r.step(0.02);
+    assert_eq!(r.a.panes[&first].grown, 1.0);
+    assert_eq!(r.a.hint.map(|h| h.0), Some(first));
+    r.save("size");
+    r.check("its size");
+    r.step(draw::HINT + 0.05);
+    r.settle();
+    assert_eq!(r.a.hint, None);
+    r.check("bigger");
+    assert!(size(&r, first).1 < normal.1 && r.a.metrics().h > h);
+    assert_eq!(r.a.size, window);
+    // Another one opens as usual, and each keeps its own.
+    r.a.act(Action::SplitRight);
+    r.settle();
+    let second = r.pane();
+    assert_ne!(first, second);
+    assert_eq!((r.a.panes[&second].grown, r.a.metrics().h), (0.0, h));
+    r.key("ctrl+-");
+    assert_eq!((r.a.panes[&first].grown, r.a.panes[&second].grown), (1.0, -1.0));
+    r.check("one of each");
+    r.save("sizes");
+    // The wheel works on the one under the pointer.
+    let c = r.a.panes[&first].rect;
+    r.a.motion(c.cx(), c.cy(), r.now);
+    r.a.mods = Mods { ctrl: true, ..Mods::default() };
+    r.a.wheel(0.0, 1.0, false, r.now);
+    r.settle();
+    assert_eq!((r.a.panes[&first].grown, r.a.panes[&second].grown), (2.0, -1.0));
+    // It never gets smaller than what can be read, nor does it lose the way back.
+    (0..40).for_each(|_| r.a.wheel(0.0, -1.0, false, r.now));
+    r.settle();
+    assert_eq!(r.a.cfg.text.size + r.a.panes[&first].grown, 6.0);
+    r.check("the smallest");
+    r.a.mods = Mods::default();
+    r.a.focus_pane(first);
+    r.key("ctrl+0");
+    assert_eq!(r.a.panes[&first].grown, 0.0);
+    r.a.focus_pane(second);
+    r.a.act(Action::Close);
+    r.settle();
+    r.key("enter");
+    assert_eq!(size(&r, first), normal);
+    // A new size in the settings: what was changed by hand stays that much apart.
+    r.key("ctrl++");
+    let mut cfg = r.a.cfg.clone();
+    cfg.text.size += 4.0;
+    let sys = r.a.sys.clone();
+    r.a.set_config(cfg, sys);
+    r.settle();
+    assert_eq!(r.a.panes[&first].grown, 1.0);
+    r.check("with another size");
+}
+
+/// The shell says what it has, and leaves its prompt.
+const READY: &str = "\x1b]133;W;n=cd echo;p=/usr/bin:/opt/x\x07\x1b]133;A\x07$ \x1b]133;B\x07";
+
+fn typist() -> Rig {
+    let mut r = Rig::new(Config::factory(), 700.0, 400.0, 1.0);
+    let programs = ["git", "less", "ls", "vim"].map(String::from).to_vec();
+    r.a.set_shelf(Arc::new(Shelf { history: Vec::new(), programs: programs.into() }));
+    r.feed(READY);
+    r
+}
+
+#[test]
+fn what_is_typed_has_colors() {
+    let mut r = typist();
+    assert!(r.cmds.contains(&Cmd::Path("/usr/bin:/opt/x".into())));
+    let ink = |r: &Rig| {
+        let p = r.a.current().unwrap();
+        p.term.ink().iter().map(|t| (t.from, t.to, t.color)).collect::<Vec<_>>()
+    };
+    let c = termkyn_vt::Color::index;
+    r.feed("git log -5 | gti");
+    assert_eq!(ink(&r), [(2, 5, c(2)), (10, 12, c(6)), (13, 14, c(5)), (15, 18, c(1))]);
+    r.check("colors");
+    r.save("ink");
+    // They stay once it runs, and what the program writes is left alone.
+    r.feed("\r\n\x1b]133;C\x07git\r\n");
+    let of = |r: &Rig, y: usize, x: usize| r.a.current().unwrap().term.grid.row(y).at(x).fg;
+    assert_eq!((of(&r, 0, 2), of(&r, 0, 15), of(&r, 1, 0)), (c(2), c(1), termkyn_vt::Color::DEFAULT));
+    assert_eq!(ink(&r), []);
+    // It turned out to exist.
+    r.feed(&format!("\x1b]133;D;0\x07{}", READY.split_once('\x07').unwrap().1));
+    r.feed("mine x");
+    assert_eq!(ink(&r)[0].2, c(1));
+    r.feed("\r\n\x1b]133;C\x07\x1b]133;D;3\x07\x1b]133;A\x07$ \x1b]133;B\x07mine x");
+    assert_eq!(ink(&r)[0].2, c(2));
+    // Also if it is left halfway.
+    r.feed(" | ls^C\r\n\x1b]133;D;130\x07\x1b]133;A\x07$ \x1b]133;B\x07mine x");
+    assert_eq!([2, 9, 11, 13].map(|x| of(&r, 3, x)), [c(2), c(5), c(2), termkyn_vt::Color::DEFAULT]);
+    // On another machine, or with it off, nothing.
+    let id = r.pane();
+    let proc = r.a.panes[&id].proc.clone();
+    r.a.set_proc(id, Proc { remote: Some("server".into()), ..proc.clone() });
+    assert_eq!(ink(&r), []);
+    r.a.set_proc(id, proc);
+    assert_ne!(ink(&r), []);
+    let mut cfg = r.a.cfg.clone();
+    cfg.typing.colors = false;
+    let sys = r.a.sys.clone();
+    r.a.set_config(cfg, sys);
+    assert_eq!(ink(&r), []);
+    r.settle();
+    r.check("without colors");
+}
+
+#[test]
+fn a_typo_is_fixed() {
+    let mut r = typist();
+    let fail = |r: &mut Rig, cmd: &str, exit: i32| {
+        r.feed(&format!("{cmd}\r\n\x1b]133;C\x07"));
+        r.feed(&format!("oh no\r\n\x1b]133;D;{exit}\x07\x1b]133;A\x07$ \x1b]133;B\x07"));
+    };
+    let ghost = |r: &Rig| r.a.ghost.as_ref().map(|g| g.shown.clone());
+    fail(&mut r, "gti status", 127);
+    assert_eq!(ghost(&r).as_deref(), Some("git status"));
+    r.check("the good one");
+    r.save("fix");
+    r.written();
+    r.key("tab");
+    assert_eq!(r.written(), "git status");
+    r.feed("git sta");
+    assert_eq!(ghost(&r).as_deref(), Some("tus"));
+    // Running something else, or an empty line, leaves it behind.
+    r.feed("tus\r\n\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07");
+    assert_eq!(ghost(&r), None);
+    fail(&mut r, "gti log", 127);
+    assert_eq!(ghost(&r).as_deref(), Some("git log"));
+    r.key("enter");
+    assert_eq!(ghost(&r), None);
+    // Not what was typed with a space in front, nor with it off.
+    fail(&mut r, " gti log", 127);
+    assert_eq!(ghost(&r), None);
+    r.a.cfg.typing.fix = false;
+    fail(&mut r, "gti log", 127);
+    assert_eq!(ghost(&r), None);
 }

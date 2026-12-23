@@ -17,7 +17,7 @@ use termkyn_core::chrome::TABS_H;
 use termkyn_core::config::{Config, Greeting};
 use termkyn_core::face::{Due, Face};
 use termkyn_core::fontdb;
-use termkyn_core::hints::{self, Folder, Shelf};
+use termkyn_core::hints::{self, Folder, Shelf, Stamp};
 use termkyn_core::layout::PaneId;
 use termkyn_core::settings_ui::{self, Info, SettingsWin};
 use termkyn_core::sysinfo::{self, Facts, Sampler};
@@ -39,6 +39,8 @@ const SETTLE_MAX: f64 = 0.006;
 const FACTS_AGE: f64 = 120.0;
 /// And the shell history.
 const SHELF_AGE: f64 = 60.0;
+/// How many folders of programs are looked at.
+const MAX_DIRS: usize = 100;
 /// How long after the last frame a window is considered still.
 const STILL: f64 = 3.0;
 /// The most that is pasted at once.
@@ -140,9 +142,12 @@ pub struct Host {
     facts_at: Option<(f64, String)>,
     /// What was already used and the programs there are, for suggestions; and the folders that were
     /// looked at. Everything is read in another thread.
-    shelf: (Sender<Shelf>, Receiver<Shelf>),
+    shelf: (Sender<(Shelf, Stamp)>, Receiver<(Shelf, Stamp)>),
     shelf_known: Option<Arc<Shelf>>,
     shelf_at: Option<f64>,
+    /// Where the programs are, and when each folder had last changed when it was read.
+    dirs: Vec<String>,
+    stamp: Stamp,
     folders: (Sender<Folder>, Receiver<Folder>),
     sampler: Sampler,
     pipe: (OwnedFd, Arc<OwnedFd>),
@@ -197,6 +202,15 @@ fn show_pointer(screen: &mut dyn Screen, w: &mut Win) {
     }
 }
 
+/// Where the programs are, before any shell says so.
+fn program_dirs() -> Vec<String> {
+    let home = xdg::home();
+    // These are added by the shell on startup.
+    let own = [".local/bin", ".cargo/bin", "bin"].map(|d| home.join(d).to_string_lossy().into_owned());
+    let path = std::env::var("PATH").unwrap_or_default();
+    path.split(':').filter(|d| d.starts_with('/')).map(str::to_string).chain(own).collect()
+}
+
 impl Host {
     pub fn new(screen: Box<dyn Screen>, cfg: Config, fonts: Fonts) -> Result<Host, String> {
         use rustix::pipe::{PipeFlags, pipe_with};
@@ -219,6 +233,8 @@ impl Host {
             shelf: channel(),
             shelf_known: None,
             shelf_at: None,
+            dirs: program_dirs(),
+            stamp: Stamp::new(),
             folders: channel(),
             sampler: Sampler::default(),
             pipe: (rd, Arc::new(wr)),
@@ -261,19 +277,34 @@ impl Host {
             self.with(win, |w| w.app_mut().into_iter().for_each(|a| a.set_shelf(s.clone())));
         }
         let t = now();
-        if self.shelf_at.is_some_and(|at| t - at < SHELF_AGE) {
-            return;
+        // Shortly after, only if there is something new among the programs.
+        let recent = self.shelf_at.is_some_and(|at| t - at < SHELF_AGE);
+        if !recent {
+            self.shelf_at = Some(t);
         }
-        self.shelf_at = Some(t);
         let (to, wake, sh) = (self.shelf.0.clone(), self.waker(), shell::name(&self.cfg));
+        let (path, old) = (self.dirs.join(":"), self.stamp.clone());
         std::thread::spawn(move || {
-            let home = xdg::home();
-            // These are added by the shell on startup.
-            let own = [".local/bin", ".cargo/bin", "bin"].map(|d| home.join(d).to_string_lossy().into_owned());
-            let path = format!("{}:{}", std::env::var("PATH").unwrap_or_default(), own.join(":"));
-            let _ = to.send(hints::read(&home, &sh, &path));
-            wake();
+            let stamp = hints::stamp(&path);
+            if !recent || stamp != old {
+                let _ = to.send((hints::read(&xdg::home(), &sh, &path), stamp));
+                wake();
+            }
         });
+    }
+
+    /// The folders where a shell looks for programs: those of an environment, for example.
+    fn add_dirs(&mut self, path: &str, win: WinId) {
+        let before = self.dirs.len();
+        for d in path.split(':').filter(|d| d.starts_with('/')) {
+            if self.dirs.len() < MAX_DIRS && !self.dirs.iter().any(|k| k == d) {
+                self.dirs.push(d.into());
+            }
+        }
+        // If nobody asked yet, there is no hurry.
+        if self.dirs.len() > before && self.shelf_at.is_some() {
+            self.read_shelf(win);
+        }
     }
 
     /// Checks whether those programs are asking for a password.
@@ -511,8 +542,9 @@ impl Host {
                 }
                 self.known = Some(f);
             }
-            while let Ok(s) = self.shelf.1.try_recv() {
+            while let Ok((s, stamp)) = self.shelf.1.try_recv() {
                 let s = Arc::new(s);
+                self.stamp = stamp;
                 self.wins.iter_mut().filter_map(Win::app_mut).for_each(|a| a.set_shelf(s.clone()));
                 self.shelf_known = Some(s);
             }
@@ -881,6 +913,7 @@ impl Host {
                 });
             }
             Cmd::Shelf => self.read_shelf(win),
+            Cmd::Path(p) => self.add_dirs(&p, win),
             Cmd::List(path) => {
                 let (to, wake) = (self.folders.0.clone(), self.waker());
                 std::thread::spawn(move || {

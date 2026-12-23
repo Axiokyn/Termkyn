@@ -37,6 +37,10 @@ pub struct Pane {
     pub found: Vec<Match>,
     pub found_now: Option<usize>,
     pub proc: Proc,
+    /// The last command, if it went wrong, and its error.
+    pub slip: Option<(String, i32)>,
+    /// How many points its letters were made larger, or smaller.
+    pub grown: f32,
     /// The bell rang or something finished while nobody was looking.
     pub alert: bool,
     pub flash: f64,
@@ -145,6 +149,8 @@ impl Pane {
             found: Vec::new(),
             found_now: None,
             proc: Proc::default(),
+            slip: None,
+            grown: 0.0,
             alert: false,
             flash: -9.0,
             ended: None,
@@ -169,6 +175,11 @@ impl Pane {
     /// Where the screen is seen, in pixels from the end.
     fn pos(&self, ch: f32) -> f32 {
         self.term.view as f32 * ch + self.frac
+    }
+
+    /// Stops where it is, at a whole row: the letters are about to change size.
+    pub fn still(&mut self) {
+        (self.pending, self.frac, self.trip) = (0.0, 0.0, None);
     }
 
     fn go(&mut self, px: f32, ch: f32) {

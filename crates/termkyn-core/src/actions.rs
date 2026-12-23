@@ -81,7 +81,7 @@ actions! {
     Bottom, "scroll.bottom", "Go to the bottom", "chevron-down", ["shift+end"];
     Bigger, "text.bigger", "Larger text", "zoom-in", ["ctrl++", "ctrl+="];
     Smaller, "text.smaller", "Smaller text", "zoom-out", ["ctrl+-"];
-    NormalSize, "text.normal", "Normal text size", "text", ["ctrl+0"];
+    NormalSize, "text.normal", "Normal text size", "text", ["ctrl+0", "ctrl+alt+0"];
     Fullscreen, "window.full", "Full screen", "fullscreen", ["f11"];
     OpenFolder, "folder", "Open the folder in the file manager", "folder", [];
     SaveText, "save", "Save the text to a file", "download", ["ctrl+shift+s"];

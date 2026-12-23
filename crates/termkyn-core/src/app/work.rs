@@ -384,10 +384,7 @@ impl App {
         }
         let w = W.min(r.w - 28.0);
         // Room for whatever is already in that corner.
-        let mut top = 10.0;
-        if p.term.view > 0 && self.cfg.commands.sticky {
-            top += (self.font.m.h as f32 / self.scale + 10.0).max(28.0);
-        }
+        let mut top: f32 = 10.0;
         if self.find.as_ref().is_some_and(|f| f.pane == id) {
             top = top.max(56.0);
         }

@@ -1,6 +1,10 @@
 //! OSC commands: title, folder, colors, links, clipboard, notifications and command marks.
 
 use super::*;
+use crate::ink::{self, Tint, Words};
+
+/// The longest list of names a shell can send.
+const MAX_NAMES: usize = 1 << 18;
 
 /// `#rgb`, `#rrggbb` or `rgb:r/g/b` with 1 to 4 digits each.
 pub fn parse_color(s: &str) -> Option<[u8; 3]> {
@@ -223,6 +227,11 @@ impl Core {
         let opt = |k: &[u8]| opts.iter().find_map(|o| o.strip_prefix(k));
         let y = self.y;
         // The “>” of a command that continues on another row: it is not a new prompt.
+        let below = what == b'P' && opt(b"k=") == Some(b"s");
+        // (`D` while typing: it was left halfway, with Ctrl + C.)
+        if below || matches!(what, b'C' | b'D') {
+            self.keep_ink();
+        }
         self.secondary = (what == b'P' && opt(b"k=") == Some(b"s")).then(|| self.grid.top() + y);
         match what {
             b'A' => {
@@ -276,6 +285,13 @@ impl Core {
                 {
                     c.took = Some(c.started.elapsed());
                     c.exit = opts.first().and_then(|e| std::str::from_utf8(e).ok()).and_then(|e| e.parse().ok());
+                    // It exists, wherever it is.
+                    if let (Some(w), Some(0..=126)) = (c.text.split_whitespace().next(), c.exit)
+                        && !self.names.is_empty()
+                        && let Err(i) = self.names.binary_search_by(|n| n.as_str().cmp(w))
+                    {
+                        self.names.insert(i, w.to_string());
+                    }
                     self.events.push(Event::CommandDone(id));
                 }
                 if self.progress.take().is_some() {
@@ -283,7 +299,94 @@ impl Core {
                 }
                 self.shell = Shell::Idle;
             }
+            // Ours: what the shell has, and where it looks for the rest.
+            b'W' => {
+                if let Some(n) = opt(b"n=").filter(|n| n.len() < MAX_NAMES) {
+                    self.names = String::from_utf8_lossy(n).split_whitespace().map(str::to_string).collect();
+                    self.names.sort_unstable();
+                    self.names.dedup();
+                }
+                if let Some(p) = opt(b"p=").filter(|p| p.len() < MAX_NAMES) {
+                    self.events.push(Event::Path(String::from_utf8_lossy(p).into_owned()));
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// What the shell itself has: its own commands, the aliases and the functions.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The letters of what is being typed, with their line and column. It ends where the shell put a
+    /// color of its own: that one stays.
+    fn typed_cells(&self) -> Vec<(char, usize, usize)> {
+        let Shell::Input(from, line) = self.shell else { return Vec::new() };
+        let (mut out, mut from, mut gap) = (Vec::new(), from, 0);
+        for l in line..=self.grid.top() + self.y {
+            let Some(row) = self.grid.line(l) else { break };
+            for (x, c) in row.cells.iter().enumerate().skip(from) {
+                if c.attr.has(Attr::SPACER | Attr::SKIP) {
+                    continue;
+                }
+                gap = if c.is_blank() { gap + 1 } else { 0 };
+                // Further to the right it is the prompt's.
+                if gap >= 10 || !c.is_blank() && c.fg != Color::DEFAULT {
+                    return out;
+                }
+                out.push((c.char().filter(|_| !c.is_cluster()).unwrap_or('\u{fffd}'), l, x));
+            }
+            if !row.wrapped || out.len() > 4000 {
+                break;
+            }
+            from = 0;
+        }
+        out
+    }
+
+    /// Which color each thing of what is being typed takes.
+    pub fn ink(&self) -> Vec<Tint> {
+        let here = (self.grid.top() + self.y, self.x + usize::from(self.pending));
+        self.tints(Some(here))
+    }
+
+    fn tints(&self, cursor: Option<(usize, usize)>) -> Vec<Tint> {
+        let Some(programs) = self.programs.as_ref().filter(|_| !self.names.is_empty()) else { return Vec::new() };
+        if self.in_alt() || self.secondary.is_some() {
+            return Vec::new();
+        }
+        let mut cells = self.typed_cells();
+        // What the shell writes when canceling is not part of the command.
+        if cursor.is_none() {
+            cells.truncate(cells.iter().rposition(|c| c.0 != ' ').map_or(0, |i| i + 1));
+            if cells.last_chunk().is_some_and(|c: &[_; 2]| (c[0].0, c[1].0) == ('^', 'C')) {
+                cells.truncate(cells.len() - 2);
+            }
+        }
+        let text: Vec<char> = cells.iter().map(|c| c.0).collect();
+        let at = cursor.map(|p| cells.iter().position(|c| (c.1, c.2) >= p).unwrap_or(cells.len()));
+        let mut out: Vec<Tint> = Vec::new();
+        for (a, b, color) in ink::spans(&text, at, &Words { programs, names: &self.names }) {
+            let color = Color::index(color);
+            for &(_, line, x) in &cells[a..b] {
+                match out.last_mut() {
+                    Some(t) if (t.line, t.to, t.color) == (line, x, color) => t.to += 1,
+                    _ => out.push(Tint { line, from: x, to: x + 1, color }),
+                }
+            }
+        }
+        out
+    }
+
+    /// It is not going to change any more: the colors stay with the letters.
+    fn keep_ink(&mut self) {
+        let top = self.grid.top();
+        for t in self.tints(None) {
+            let Some(y) = t.line.checked_sub(top) else { continue };
+            for c in &mut self.grid.row_mut(y).cells[t.from..t.to] {
+                c.fg = t.color;
+            }
         }
     }
 

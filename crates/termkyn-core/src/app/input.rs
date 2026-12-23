@@ -27,7 +27,6 @@ pub enum Spot {
     Panel,
     CopyOutput(PaneId, u32),
     Again(PaneId, u32),
-    Header(PaneId, u32),
     ToBottom(PaneId),
     /// The close button of a job's card.
     HideJob(PaneId),
@@ -443,8 +442,15 @@ impl App {
         self.dividers.iter().find(|d| wide(&d.line, d.side).contains(x, y)).cloned()
     }
 
-    fn cell(&self) -> (usize, usize) {
-        (self.font.m.w, self.font.m.h)
+    /// The measures of the letters where you are.
+    pub(super) fn metrics(&self) -> crate::termfont::Metrics {
+        self.sizes.of(self.current().map_or(0.0, |p| p.grown)).m
+    }
+
+    /// How much a cell of that pane takes, in pixels.
+    fn cell(&self, id: PaneId) -> (usize, usize) {
+        let m = self.sizes.of(self.panes.get(&id).map_or(0.0, |p| p.grown)).m;
+        (m.w, m.h)
     }
 
     /// The link under the pointer, with Ctrl pressed (or if the program set it).
@@ -458,7 +464,7 @@ impl App {
         if px < t.x0 as f32 || px >= t.x1 as f32 || py < t.y0 as f32 || py >= t.y1 as f32 {
             return None;
         }
-        let at = p.cell_at(px, py, self.cell());
+        let at = p.cell_at(px, py, self.cell(id));
         let mut l = p.term.link_at(at)?;
         if !l.url {
             l.target = existing(&l.target, &p.folder(), &self.home)?.to_string_lossy().into_owned();
@@ -469,7 +475,7 @@ impl App {
     /// The command whose row is under the pointer, if it already finished.
     fn command_under(&self, id: PaneId, x: f32, y: f32) -> Option<(PaneId, u32)> {
         let p = self.panes.get(&id).filter(|p| self.cfg.commands.toolbar && !p.term.in_alt())?;
-        let (l, _) = p.cell_at(self.px(x), self.px(y), self.cell());
+        let (l, _) = p.cell_at(self.px(x), self.px(y), self.cell(id));
         let c = p.term.command_at(l)?;
         p.term.command(c).filter(|c| c.took.is_some())?;
         let (a, b, _) = p.term.command_lines(c)?;
@@ -478,7 +484,7 @@ impl App {
 
     fn report(&mut self, id: PaneId, what: Mouse, x: f32, y: f32) -> bool {
         let (px, py) = (self.px(x), self.px(y));
-        let (cell, mods, held) = (self.cell(), self.mods, self.last_cell);
+        let (cell, mods, held) = (self.cell(id), self.mods, self.last_cell);
         let Some(p) = self.panes.get_mut(&id) else { return false };
         let rx = (px - p.text.x0 as f32).clamp(0.0, (p.text.x1 - p.text.x0 - 1).max(0) as f32) as usize;
         let ry = (py - p.text.y0 as f32).clamp(0.0, (p.text.y1 - p.text.y0 - 1).max(0) as f32) as usize;
@@ -615,16 +621,8 @@ impl App {
                 self.focus_pane(p);
                 self.pick(crate::menu::Pick::Again(c));
             }
-            Spot::Header(id, c) => {
-                if let Some(p) = self.panes.get_mut(&id)
-                    && let Some((l, ..)) = p.term.command_lines(c)
-                {
-                    p.reveal(l, true, now);
-                    self.dirty.text = true;
-                }
-            }
             Spot::ToBottom(id) => {
-                let (ch, smooth) = (self.font.m.h, self.cfg.r#use.smooth_scroll);
+                let (ch, smooth) = (self.cell(id).1, self.cfg.r#use.smooth_scroll);
                 if let Some(p) = self.panes.get_mut(&id) {
                     p.scroll(f32::MIN / 4.0, ch, smooth, now);
                     self.dirty.text = true;
@@ -650,7 +648,7 @@ impl App {
             self.dirty.bars = true;
             return;
         }
-        let (px, py, cell, mods) = (self.px(x), self.px(y), self.cell(), self.mods);
+        let (px, py, cell, mods) = (self.px(x), self.px(y), self.cell(id), self.mods);
         if let Some(l) = self.panes.get(&id).and_then(|p| p.link.clone()).filter(|_| b == Button::Left && mods.ctrl) {
             self.pressed_link = Some(l);
             return;
@@ -748,7 +746,7 @@ impl App {
 
     fn drag_select(&mut self, id: PaneId) {
         let Some((x, y)) = self.ui.pos else { return };
-        let (px, py, cell) = (self.px(x), self.px(y), self.cell());
+        let (px, py, cell) = (self.px(x), self.px(y), self.cell(id));
         let Some(p) = self.panes.get_mut(&id) else { return };
         let edge = p.edge_at(px, py, cell);
         if let Some(s) = &mut p.selection {
@@ -761,7 +759,7 @@ impl App {
     /// When selecting past the edge, the screen follows.
     pub(super) fn autoscroll(&mut self, dt: f32) -> bool {
         let (Some(Drag::Select(id)), Some((_, y))) = (self.drag.clone(), self.ui.pos) else { return false };
-        let (py, ch, now) = (self.px(y), self.font.m.h, self.now);
+        let (py, ch, now) = (self.px(y), self.cell(id).1, self.now);
         let Some(p) = self.panes.get_mut(&id) else { return false };
         let over = if py < p.text.y0 as f32 {
             p.text.y0 as f32 - py
@@ -778,7 +776,7 @@ impl App {
 
     fn finish_select(&mut self, id: PaneId, x: f32, y: f32) {
         let copy = self.cfg.r#use.copy_on_select;
-        let (px, py, cell) = (self.px(x), self.px(y), self.cell());
+        let (px, py, cell) = (self.px(x), self.px(y), self.cell(id));
         let plain = self.mods.none();
         let Some(p) = self.panes.get_mut(&id) else { return };
         if p.selection.is_some_and(|s| !s.is_empty()) {
@@ -863,11 +861,11 @@ impl App {
             while self.wheel.abs() >= 1.0 {
                 let s = self.wheel.signum();
                 self.wheel -= s;
-                self.act(if s > 0.0 { Action::Bigger } else { Action::Smaller });
+                self.grow(id, Some(s));
             }
             return;
         }
-        let ch = self.font.m.h as f32;
+        let ch = self.cell(id).1 as f32;
         let lines = if exact { self.px(dy) / ch } else { dy * self.cfg.r#use.wheel_lines };
         let Some(p) = self.panes.get_mut(&id) else { return };
         let takes = p.term.modes.mouse != MouseMode::Off && !self.mods.shift;
@@ -941,7 +939,7 @@ impl App {
     pub(super) fn thumb(&self, id: PaneId) -> Option<Rect> {
         let r = self.bar_strip(id)?;
         let p = self.panes.get(&id)?;
-        let ch = self.font.m.h as f32;
+        let ch = self.cell(id).1 as f32;
         let (rows, hist) = (p.term.rows() as f32, p.term.grid.history() as f32);
         let h = (r.h * rows / (rows + hist)).max(28.0).min(r.h);
         let pos = p.term.view as f32 + p.frac / ch;
@@ -950,7 +948,7 @@ impl App {
     }
 
     fn drag_bar(&mut self, id: PaneId, top: f32) {
-        let (Some(r), Some(t), ch, now) = (self.bar_strip(id), self.thumb(id), self.font.m.h as f32, self.now) else {
+        let (Some(r), Some(t), ch, now) = (self.bar_strip(id), self.thumb(id), self.cell(id).1 as f32, self.now) else {
             return;
         };
         let k = ((top - r.y) / (r.h - t.h).max(1.0)).clamp(0.0, 1.0);

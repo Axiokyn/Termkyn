@@ -459,22 +459,7 @@ impl Sheet {
             _ => b.ribbon(&mut p),
         }
         drop(p);
-        let mut rgba = pm.take();
-        // The terminal's images have the red first and don't have the opacity applied.
-        // (With the divisions already done: it is half a million pixels per frame.)
-        let inverse: [u32; 256] =
-            std::array::from_fn(|a| if a == 0 { 0 } else { ((255 << 16) + a as u32 / 2) / a as u32 });
-        for px in rgba.as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-            let a = px[3];
-            if a != 0 && a != 255 {
-                let k = inverse[usize::from(a)];
-                for c in &mut px[..3] {
-                    *c = ((u32::from(*c) * k + (1 << 15)) >> 16).min(255) as u8;
-                }
-            }
-        }
-        Some(Rc::new(Image::new(w as u32, h as u32, rgba)))
+        Some(Rc::new(Image::ready(w as u32, h as u32, pm.take())))
     }
 }
 
@@ -883,15 +868,11 @@ fn halo(p: &mut Painter, path: &Path, r: Rect, c: Rgba) {
         return;
     }
     // It is a blob: making it small and stretching it is enough.
-    const STEP: f32 = 4.0;
+    const STEP: f32 = SOFT as f32;
     let down = r.h * 0.05;
     let (x, y) = ((r.x - far).floor(), (r.y - far).floor());
     let (w, h) = (((r.w + far * 2.0) / STEP).ceil() + 1.0, ((r.h + far * 2.0 + down) / STEP).ceil() + 1.0);
-    let (Some(mut small), Some(mut full)) =
-        (Pixmap::new(w as u32, h as u32), Pixmap::new((w * STEP) as u32, (h * STEP) as u32))
-    else {
-        return;
-    };
+    let Some(mut small) = Pixmap::new(w as u32, h as u32) else { return };
     // Each contour separately: that way the holes end up filled.
     let mut whole = Vec::new();
     let mut b = PathBuilder::new();
@@ -915,23 +896,40 @@ fn halo(p: &mut Painter, path: &Path, r: Rect, c: Rgba) {
     }
     let mut soft: Vec<u8> = small.pixels().iter().map(|p| p.alpha()).collect();
     box_blur(&mut soft, w as usize, h as usize, (far / STEP / 1.5).round().max(2.0) as usize);
-    for (px, a) in small.pixels_mut().iter_mut().zip(soft) {
-        let [x, y, z, a] = c.fade(f32::from(a) / 255.0).premul8();
-        *px = tiny_skia::PremultipliedColorU8::from_rgba(x.min(a), y.min(a), z.min(a), a).unwrap_or(*px);
-    }
-    let smooth = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
-    full.draw_pixmap(0, 0, small.as_ref(), &smooth, Transform::from_scale(STEP, STEP), None);
+    let (fw, mut full) = stretched(&soft, w as usize);
     // Only what is fully covered: the figure's antialiased edge rests on the glow.
-    let Some(mut inside) = Mask::new(full.width(), full.height()) else { return };
+    let Some(mut inside) = Mask::new(fw as u32, (full.len() / fw) as u32) else { return };
     for c in &whole {
         inside.fill_path(c, FillRule::Winding, true, Transform::from_translate(-x, -y));
     }
-    for (px, m) in full.pixels_mut().iter_mut().zip(inside.data()) {
-        if *m == 255 {
-            *px = tiny_skia::PremultipliedColorU8::TRANSPARENT;
-        }
+    for (v, m) in full.iter_mut().zip(inside.data()) {
+        *v = if *m == 255 { 0 } else { *v };
     }
-    p.image(&full, Rect::new(x, y, w * STEP, h * STEP), 1.0);
+    p.tint(&full, fw, (x as i32, y as i32), c);
+}
+
+/// How many times smaller the glow is made.
+const SOFT: usize = 4;
+
+/// The glow at its size, without steps between one point and the next. Returns the new width too.
+fn stretched(small: &[u8], w: usize) -> (usize, Vec<u8>) {
+    // Where each point falls among the small ones: after which one, and how many eighths further.
+    let place = |i: usize, n: usize| {
+        let (at, part) = ((i + SOFT / 2) / SOFT, [5, 7, 1, 3][i % SOFT]);
+        (at.saturating_sub(1), at.min(n - 1), part)
+    };
+    let (h, fw) = (small.len() / w, w * SOFT);
+    let across: Vec<(usize, usize, u16)> = (0..fw).map(|x| place(x, w)).collect();
+    let mut out = Vec::with_capacity(fw * h * SOFT);
+    let mut row = vec![0u16; w];
+    for y in 0..h * SOFT {
+        let (a, b, k) = place(y, h);
+        for ((v, a), b) in row.iter_mut().zip(&small[a * w..]).zip(&small[b * w..]) {
+            *v = u16::from(*a) * (8 - k) + u16::from(*b) * k;
+        }
+        out.extend(across.iter().map(|&(a, b, k)| ((row[a] * (8 - k) + row[b] * k + 32) >> 6) as u8));
+    }
+    (fw, out)
 }
 
 fn own_box(r: Rect) -> Rect {

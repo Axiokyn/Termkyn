@@ -27,7 +27,7 @@ use crate::menu::{Entry, Menu, Pick};
 use crate::palette::{Choice, CommandPalette, Item};
 use crate::pane::{Hello, Pane, Proc};
 use crate::sysinfo::{Facts, Vitals};
-use crate::termfont::{TermFont, Wake};
+use crate::termfont::{Sizes, TermFont, Wake};
 use crate::text::Fonts;
 use crate::theme::{self, Palette, SystemLook};
 use crate::trf;
@@ -86,6 +86,8 @@ pub enum Cmd {
     Shelf,
     /// Read what is in that folder; it arrives through `App::set_folder`.
     List(String),
+    /// The folders where a shell looks for programs.
+    Path(String),
     /// The last folder and the open tabs changed (to open them again).
     Session,
     // From the settings window.
@@ -234,9 +236,9 @@ pub struct App {
     pal: Palette,
     /// The resources for the window buttons and the menus.
     res: Res,
-    font: TermFont,
-    /// How much the font was enlarged in this window.
-    pub zoom: f32,
+    sizes: Sizes,
+    /// The pane whose size is being told, in columns and rows, and since when.
+    hint: Option<(PaneId, f64)>,
     wake: Option<Wake>,
     pub decoders: Option<Decoders>,
     pub chrome: Chrome,
@@ -318,6 +320,14 @@ pub struct App {
     hour: Option<u32>,
 }
 
+/// The smallest and the largest the letters can get, in points.
+const SIZES: (f32, f32) = (6.0, 72.0);
+
+/// How many points over `size` it ends up being, without going past the limits.
+fn grown(size: f32, by: f32) -> f32 {
+    (((size + by).clamp(SIZES.0, SIZES.1) - size) * 100.0).round() / 100.0
+}
+
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -326,13 +336,13 @@ fn next_id() -> u64 {
 impl App {
     pub fn new(cfg: Config, sys: SystemLook, fonts: Fonts, wake: Option<Wake>) -> App {
         let pal = Palette::over_terminal(&cfg, &sys);
-        let font = TermFont::new(&cfg.text, cfg.text.size, 1.0, wake.clone());
+        let sizes = Sizes::new(|_| TermFont::new(&cfg.text, cfg.text.size, 1.0, wake.clone()));
         let mut a = App {
             keys: Keymap::new(&cfg),
             pal,
             res: Res::new(fonts),
-            font,
-            zoom: 1.0,
+            sizes,
+            hint: None,
             wake,
             decoders: None,
             chrome: Chrome { top: chrome::TABS_H, ..Chrome::default() },
@@ -418,8 +428,8 @@ impl App {
     /// The exact size for that many columns and rows, with the frame.
     pub fn natural(&self, cols: usize, rows: usize) -> (f32, f32) {
         let cell = |f: &TermFont| (f.m.w, f.m.h);
-        let (cw, ch) = if (self.scale, self.zoom) == (1.0, 1.0) {
-            cell(&self.font)
+        let (cw, ch) = if self.scale == 1.0 {
+            cell(self.sizes.of(0.0))
         } else {
             cell(&TermFont::new(&self.cfg.text, self.cfg.text.size, 1.0, None))
         };
@@ -439,7 +449,7 @@ impl App {
         self.keys = Keymap::new(&self.cfg);
         self.pal = Palette::over_terminal(&self.cfg, &self.sys);
         if font {
-            self.remake_font();
+            self.remake_fonts();
         }
         let colors = theme::terminal(&self.cfg, &self.sys);
         for p in self.panes.values_mut() {
@@ -452,6 +462,7 @@ impl App {
                 self.cmds.push(Cmd::Write(p.id, reply));
             }
         }
+        self.share_programs();
         self.style_window();
         self.redraw_greetings();
         self.dirty.everything();
@@ -462,9 +473,22 @@ impl App {
         (self.chrome.can_minimize, self.chrome.can_maximize) = (!self.dropdown, !self.dropdown);
     }
 
-    fn remake_font(&mut self) {
-        let size = (self.cfg.text.size * self.zoom).clamp(5.0, 72.0);
-        self.font = TermFont::new(&self.cfg.text, size, self.scale, self.wake.clone());
+    /// The letters of each size in use: the ones missing are made, and all of them if `anew`.
+    fn make_fonts(&mut self, anew: bool) {
+        let (text, scale, wake) = (&self.cfg.text, self.scale, &self.wake);
+        let make = |grown: f32| TermFont::new(text, text.size + grown, scale, wake.clone());
+        if anew {
+            self.sizes = Sizes::new(make);
+        }
+        let used: Vec<f32> = self.panes.values().map(|p| p.grown).collect();
+        self.sizes.keep(&used, make);
+    }
+
+    fn remake_fonts(&mut self) {
+        // The chosen size may have changed: none goes past the limits.
+        let size = self.cfg.text.size;
+        self.panes.values_mut().for_each(|p| p.grown = grown(size, p.grown));
+        self.make_fonts(true);
         self.redraw_greetings();
         self.dirty.layout = true;
         self.dirty.everything();
@@ -479,7 +503,7 @@ impl App {
         (self.size, self.scale) = ((w, h), scale);
         self.pm = None;
         if rescale {
-            self.remake_font();
+            self.remake_fonts();
         }
         self.dirty.layout = true;
         self.dirty.everything();
@@ -536,6 +560,7 @@ impl App {
         let mut p = Pane::new(id, t, self.now);
         p.proc.cwd.clone_from(&cwd);
         self.panes.insert(id, p);
+        self.share_programs();
         // With whatever size it gets: it is sent when the panes are laid out.
         self.cmds.push(Cmd::Spawn { pane: id, cwd, argv, size: Size::default() });
         self.dirty.layout = true;
@@ -813,7 +838,9 @@ impl App {
                     self.cmds.push(Cmd::Notify { title, body, pane: id });
                 }
             }
+            Event::Path(p) => self.cmds.push(Cmd::Path(p)),
             Event::CommandStarted(n) => {
+                p.slip = None;
                 let Some(c) = p.term.command(n).filter(|c| !c.text.is_empty()) else { return };
                 let (text, private, cwd) = (c.text.clone(), c.private, c.cwd.clone());
                 self.job_started(id, n, &text);
@@ -828,6 +855,9 @@ impl App {
             Event::CommandDone(n) => {
                 let Some(c) = p.term.command(n) else { return };
                 self.book.stale();
+                // It may have installed something, or written a new name.
+                self.asked.again();
+                p.slip = c.exit.filter(|e| *e != 0 && !c.private).map(|e| (c.text.clone(), e));
                 if c.exit == Some(127) {
                     self.book.forget(&c.text);
                 }
@@ -869,6 +899,7 @@ impl App {
         if let Some(p) = self.panes.get_mut(&id).filter(|p| p.proc != proc) {
             p.proc = proc;
             self.dirty.bar = true;
+            self.share_programs();
         }
     }
 
@@ -975,7 +1006,7 @@ impl App {
         use Action::*;
         let alt = self.current().is_some_and(|p| p.term.in_alt());
         let panes = self.tab().map_or(0, |t| t.root.leaves().len());
-        let ch = self.font.m.h as f32;
+        let ch = self.metrics().h as f32;
         match a {
             NewTab => {
                 self.open_tab(String::new(), Vec::new());
@@ -1142,9 +1173,17 @@ impl App {
                 p.scroll(by, ch as usize, smooth, now);
                 self.dirty.text = true;
             }
-            Bigger => self.set_zoom(self.zoom * 1.1),
-            Smaller => self.set_zoom(self.zoom / 1.1),
-            NormalSize => self.set_zoom(1.0),
+            Bigger | Smaller | NormalSize => {
+                let Some(id) = self.tab().map(|t| t.focus) else { return false };
+                self.grow(
+                    id,
+                    match a {
+                        Bigger => Some(1.0),
+                        Smaller => Some(-1.0),
+                        _ => None,
+                    },
+                );
+            }
             Fullscreen => self.cmds.push(Cmd::Fullscreen),
             OpenFolder => {
                 if let Some(d) = self.current().map(Pane::folder).filter(|d| !d.is_empty()) {
@@ -1182,14 +1221,26 @@ impl App {
         did
     }
 
-    fn set_zoom(&mut self, z: f32) {
-        let z = if (z - 1.0).abs() < 0.04 { 1.0 } else { z.clamp(0.4, 4.0) };
-        if z != self.zoom {
-            self.zoom = z;
-            self.remake_font();
+    /// Makes the letters of a pane that many points larger, or leaves them as they were chosen. The
+    /// window keeps its size: what changes is how many columns and rows fit.
+    fn grow(&mut self, id: PaneId, by: Option<f32>) {
+        let size = self.cfg.text.size;
+        let Some(p) = self.panes.get_mut(&id) else { return };
+        let to = by.map_or(0.0, |by| grown(size, p.grown + by));
+        self.hint = Some((id, self.now));
+        self.dirty.over = true;
+        if to == p.grown {
+            return;
         }
-        let text = crate::i18n::percent(self.zoom * 100.0);
-        self.say(&text, if z < 1.0 { "zoom-out" } else { "zoom-in" });
+        p.grown = to;
+        p.still();
+        p.view.forget();
+        if let Hello::Shown(s) = &mut p.hello {
+            s.stale = true;
+        }
+        self.make_fonts(false);
+        self.dirty.layout = true;
+        self.dirty.everything();
     }
 
     fn pick(&mut self, p: Pick) {

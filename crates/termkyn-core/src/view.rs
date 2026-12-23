@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use termkyn_vt::grid::{Head, Row};
 use termkyn_vt::image::Placement;
+use termkyn_vt::ink::Tint;
 use termkyn_vt::select::{Match, Selection};
 use termkyn_vt::term::Core;
 use termkyn_vt::{Attr, Cell, Color, Underline};
@@ -130,24 +131,12 @@ impl Canvas<'_> {
             return;
         }
         let (skip, n) = ((r.x0 - x) as usize, (r.x1 - r.x0) as usize);
-        let c = [c[2], c[1], c[0]].map(u32::from);
+        let c = [c[2], c[1], c[0], 255];
         for py in r.y0..r.y1 {
             let row = (py - y) as usize * g.w + skip;
             let out = self.span(r.x0, r.x1, py).as_chunks_mut::<4>().0;
             match &g.ink {
-                Ink::Mask(m) => {
-                    for (p, cov) in out.iter_mut().zip(&m[row..row + n]) {
-                        let a = div255(u32::from(*cov) * alpha);
-                        if a == 0 {
-                            continue;
-                        }
-                        let inv = 255 - a;
-                        for k in 0..3 {
-                            p[k] = div255(c[k] * a + u32::from(p[k]) * inv) as u8;
-                        }
-                        p[3] = (a + div255(u32::from(p[3]) * inv)) as u8;
-                    }
-                }
+                Ink::Mask(m) => crate::gfx::tint_row(out, &m[row..row + n], c, alpha as u8),
                 Ink::Color(m) => {
                     for (p, s) in out.iter_mut().zip(m[row * 4..(row + n) * 4].as_chunks::<4>().0) {
                         let s = s.map(|v| div255(u32::from(v) * alpha));
@@ -195,8 +184,12 @@ impl Canvas<'_> {
             for y in r.y0..r.y1 {
                 let row = p.image.row(sy + (y - to.y0) as u32, &mut buf);
                 let Some(row) = row.get(left * 4..(left + n) * 4) else { return };
-                let out = self.span(r.x0, r.x1, y).as_chunks_mut::<4>().0;
-                for (o, s) in out.iter_mut().zip(row.as_chunks::<4>().0) {
+                let out = self.span(r.x0, r.x1, y);
+                if p.image.ready {
+                    crate::gfx::blend_row(out, row, 255);
+                    continue;
+                }
+                for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks::<4>().0) {
                     match u32::from(s[3]) {
                         0 => {}
                         255 => *o = [s[2], s[1], s[0], 255],
@@ -237,7 +230,9 @@ impl Canvas<'_> {
                             if let Some(s) = row.get(k..k + 4) {
                                 let a = u32::from(s[3]);
                                 for c in 0..3 {
-                                    sum[c] += u32::from(s[c]) * a;
+                                    // The ones that are ready have the red last and the opacity applied.
+                                    sum[c] +=
+                                        if p.image.ready { u32::from(s[2 - c]) * 255 } else { u32::from(s[c]) * a };
                                 }
                                 sum[3] += a;
                                 n += 1;
@@ -365,6 +360,8 @@ pub struct Extras<'a> {
     pub mask: Option<&'a Shine>,
     /// How what is being typed could continue, after the cursor, and how much of it is seen.
     pub ghost: Option<(&'a str, f32)>,
+    /// The colors of what is being typed.
+    pub ink: &'a [Tint],
 }
 
 pub struct View {
@@ -522,6 +519,9 @@ impl View {
                     text.bytes().for_each(|b| _ = h.add(b.into()));
                 }
             }
+            for t in ex.ink.iter().filter(|t| t.line == a) {
+                h.add(7 << 40 | (t.from as u64) << 20 | t.to as u64).add(t.color.bits().into());
+            }
             let mark = row.filter(|_| tones.marks).and_then(|r| self.mark(core, r, tones));
             if let Some((col, _)) = mark {
                 h.add(col.premul8().iter().fold(5, |a, b| a << 8 | u64::from(*b)));
@@ -663,7 +663,13 @@ impl View {
         let mut x = 0;
         let mut colors: Vec<([u8; 3], Option<[u8; 3]>)> = Vec::with_capacity(used);
         for i in 0..used {
-            colors.push(self.colors(core, &l.row.at(i), t));
+            let mut cell = l.row.at(i);
+            if cell.fg == Color::DEFAULT
+                && let Some(t) = ex.ink.iter().find(|t| t.line == l.abs && (t.from..t.to).contains(&i))
+            {
+                cell.fg = t.color;
+            }
+            colors.push(self.colors(core, &cell, t));
         }
         // What the drawing of a progress covers, and how much of what is below still shows.
         let art = l.live.and_then(|s| match &s.fill {

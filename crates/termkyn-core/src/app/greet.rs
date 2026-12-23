@@ -131,7 +131,8 @@ impl App {
                 continue;
             }
             s.step(dt, anim);
-            let ink = Ink { theme: &p.term.theme, accent: self.pal.accent, cell: (self.font.m.w, self.font.m.h) };
+            let m = self.sizes.of(p.grown).m;
+            let ink = Ink { theme: &p.term.theme, accent: self.pal.accent, cell: (m.w, m.h) };
             let t = if anim { now - s.t0 } else { ENTER };
             let Some(im) = s.sheet.draw(&mut self.res, &ink, &s.seen, t) else { continue };
             // The last frame is the one that stays: with everything in place.

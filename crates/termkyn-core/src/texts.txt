@@ -410,6 +410,13 @@ fr: Flèche
 de: Pfeil
 it: Freccia
 
+en: Bright
+es: Brillante
+pt: Brilhante
+fr: Éclatant
+de: Leuchtend
+it: Brillante
+
 en: Vivid
 es: Vivos
 pt: Vivas
@@ -1646,13 +1653,6 @@ pt: Nada
 fr: Aucun
 de: Keine
 it: Nulla
-
-en: Go to where it starts
-es: Ir a donde empieza
-pt: Ir para onde começa
-fr: Aller là où elle commence
-de: Zum Anfang springen
-it: Vai a dove inizia
 
 en: Cancel
 es: Cancelar
@@ -2891,20 +2891,6 @@ fr: Avec la souris sur la commande : copier sa réponse ou la répéter
 de: Mit der Maus über dem Befehl: Ausgabe kopieren oder wiederholen
 it: Con il mouse sul comando: copia la risposta o ripetilo
 
-en: Keep the command in view
-es: Comando a la vista
-pt: Comando à vista
-fr: Commande visible
-de: Befehl im Blick
-it: Comando in vista
-
-en: While you scroll a long output, its command stays at the top
-es: Al subir por una respuesta larga, arriba queda qué comando fue
-pt: Ao subir por uma resposta longa, em cima fica qual foi o comando
-fr: En remontant une longue réponse, la commande reste en haut
-de: Beim Scrollen in langen Ausgaben bleibt der Befehl oben stehen
-it: Scorrendo una risposta lunga, in alto resta il comando
-
 en: Notify when it finishes
 es: Avisar cuando termina
 pt: Avisar quando termina
@@ -3793,12 +3779,47 @@ fr: Pendant que tu écris une commande, sa fin possible apparaît en plus pâle
 de: Während du einen Befehl tippst, erscheint blasser, wie er enden könnte
 it: Mentre scrivi un comando appare, più tenue, come potrebbe finire
 
-en: Suggestions need “Recognize commands”.
-es: Para las sugerencias hace falta «Reconocer los comandos».
-pt: Para as sugestões é preciso “Reconhecer os comandos”.
-fr: Les suggestions ont besoin de « Reconnaître les commandes ».
-de: Vorschläge brauchen „Befehle erkennen“.
-it: Per i suggerimenti serve «Riconosci i comandi».
+en: Colors
+es: Colores
+pt: Cores
+fr: Couleurs
+de: Farben
+it: Colori
+
+en: Color what you type
+es: Colorear lo que escribís
+pt: Colorir o que você digita
+fr: Colorer ce que tu écris
+de: Einfärben, was du tippst
+it: Colorare ciò che scrivi
+
+en: Green if the command exists and red if it doesn’t, with its options and what is in quotes apart
+es: Verde si el comando existe y rojo si no, y aparte sus opciones y lo que va entre comillas
+pt: Verde se o comando existe e vermelho se não, e à parte suas opções e o que vai entre aspas
+fr: Vert si la commande existe et rouge sinon, et à part ses options et ce qui est entre guillemets
+de: Grün, wenn es den Befehl gibt, sonst rot; Optionen und Text in Anführungszeichen extra
+it: Verde se il comando esiste e rosso se no, e a parte le sue opzioni e ciò che è tra virgolette
+
+en: Colors and suggestions need “Recognize commands”.
+es: Para los colores y las sugerencias hace falta «Reconocer los comandos».
+pt: Para as cores e as sugestões é preciso “Reconhecer os comandos”.
+fr: Les couleurs et les suggestions ont besoin de « Reconnaître les commandes ».
+de: Farben und Vorschläge brauchen „Befehle erkennen“.
+it: Per i colori e i suggerimenti serve «Riconosci i comandi».
+
+en: Fix typos
+es: Corregir errores de tipeo
+pt: Corrigir erros de digitação
+fr: Corriger les fautes de frappe
+de: Tippfehler korrigieren
+it: Correggere gli errori di battitura
+
+en: If a command fails because it was misspelled, the next line suggests it well written
+es: Si un comando falla porque está mal escrito, en la línea siguiente te sugiere el correcto
+pt: Se um comando falha por estar mal escrito, a linha seguinte sugere o correto
+fr: Si une commande échoue car elle est mal écrite, la ligne suivante suggère la bonne
+de: Schlägt ein vertippter Befehl fehl, schlägt die nächste Zeile den richtigen vor
+it: Se un comando fallisce perché è scritto male, la riga dopo suggerisce quello giusto
 
 en: Programs and files too
 es: También programas y archivos

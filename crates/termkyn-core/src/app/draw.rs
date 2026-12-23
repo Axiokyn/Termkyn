@@ -105,6 +105,9 @@ impl Base {
     }
 }
 
+/// For how long the size of a pane is told after it changes, in seconds.
+pub(super) const HINT: f64 = 1.0;
+
 /// How far floating things stick out, because of the shadow.
 pub(super) const HALO: f32 = 24.0;
 
@@ -144,10 +147,13 @@ impl App {
     /// Lays out the panes and tells the programs if their size changed.
     fn layout(&mut self) {
         self.dirty.layout = false;
+        // Panes may have come from another window, or left.
+        self.make_fonts(false);
         let body = self.body();
         let (l, t, r, b) = self.paddings();
-        let (cw, ch, s) = (self.font.m.w, self.font.m.h, self.scale);
+        let s = self.scale;
         let mut sizes = Vec::new();
+        let mut told = false;
         self.dividers.clear();
         for (i, tab) in self.tabs.iter().enumerate() {
             let (places, lines) = if tab.zoomed { (vec![(tab.focus, body)], Vec::new()) } else { tab.root.place(body) };
@@ -156,6 +162,8 @@ impl App {
             }
             for (id, rect) in places {
                 let Some(p) = self.panes.get_mut(&id) else { continue };
+                let m = self.sizes.of(p.grown).m;
+                let (cw, ch) = (m.w, m.h);
                 let (x0, y0) = (((rect.x + l) * s).round() as i32, ((rect.y + t) * s).round() as i32);
                 let w = ((rect.right() - r) * s).floor() as i32 - x0;
                 let h = ((rect.bottom() - b) * s).floor() as i32 - y0;
@@ -196,6 +204,8 @@ impl App {
                     {
                         s.fit(&mut p.term, cols);
                     }
+                    // Not while the window is still being placed.
+                    told |= p.told != (0, 0) && i == self.active && id == tab.focus && self.now - p.born > 1.0;
                     p.told = (cols, rows);
                     p.selection = None;
                     p.found.clear();
@@ -205,6 +215,10 @@ impl App {
                     sizes.push((id, Size::of((cols, rows), (cw, ch))));
                 }
             }
+        }
+        if told {
+            self.hint = self.tabs.get(self.active).map(|t| (t.focus, self.now));
+            self.dirty.over = true;
         }
         if !sizes.is_empty()
             && let Some(f) = &mut self.find
@@ -258,7 +272,8 @@ impl App {
     pub fn caret(&self) -> Option<Rect> {
         let p = self.current()?;
         let (x, y) = p.term.cursor();
-        let (cw, ch, s) = (self.font.m.w as f32, self.font.m.h as f32, self.scale);
+        let (m, s) = (self.sizes.of(p.grown).m, self.scale);
+        let (cw, ch) = (m.w as f32, m.h as f32);
         Some(Rect::new((p.text.x0 as f32 + x as f32 * cw) / s, (p.text.y0 as f32 + y as f32 * ch) / s, cw / s, ch / s))
     }
 
@@ -311,6 +326,12 @@ impl App {
                 return Some(now);
             }
             sooner(t.t0 + t.stay());
+        }
+        if let Some((_, t0)) = self.hint {
+            if now >= t0 + HINT {
+                return Some(now);
+            }
+            sooner(t0 + HINT);
         }
         if let Some(f) = &self.find
             && f.stale
@@ -396,7 +417,7 @@ impl App {
         self.lives(dt);
         self.secrets(dt);
         self.suggest();
-        if self.font.poll() {
+        if self.sizes.poll() {
             self.dirty.text = true;
         }
         let blink = self.blinks().is_none_or(|t0| ((now - t0) / 0.53) as u64 % 2 == 0);
@@ -426,11 +447,11 @@ impl App {
             (self.names, self.dirty.bar) = (names, true);
         }
         self.autoscroll(dt);
-        let cell = (self.font.m.w, self.font.m.h);
         let smooth = self.cfg.text.smooth_cursor && self.cfg.general.animations && self.chrome.active;
         for id in self.visible() {
             let Some(p) = self.panes.get_mut(&id) else { continue };
-            if p.tick(dt, cell, smooth, now) {
+            let m = self.sizes.of(p.grown).m;
+            if p.tick(dt, (m.w, m.h), smooth, now) {
                 self.dirty.text = true;
             }
             self.dirty.bars |= p.bar_on || now - p.moved_at < 1.6;
@@ -494,8 +515,8 @@ impl App {
             self.moving = moving;
             for r in &old {
                 self.base.restore(pm, *r);
-                let ch = self.font.m.h;
                 for p in self.panes.values_mut() {
+                    let ch = self.sizes.of(p.grown).m.h;
                     let shift = p.frac.round() as i32;
                     p.view.spoiled(r, ch, shift);
                     p.bar_key = 0;
@@ -642,6 +663,7 @@ impl App {
             let width = (self.cfg.text.cursor_width * self.scale).round() as i32;
             let typing = on && window && self.modal.is_none() && self.find.as_ref().is_none_or(|f| f.pane != id);
             let shown = p.term.modes.cursor && p.ended.is_none() && (self.blink_on || !typing);
+            let ink = p.term.ink();
             let ex = Extras {
                 selection: p.selection.as_ref().filter(|s| !s.is_empty()),
                 found: &p.found,
@@ -654,8 +676,9 @@ impl App {
                 live: &p.live.shines,
                 mask: p.secret.shine.as_ref(),
                 ghost: self.ghost.as_ref().filter(|g| g.pane == id && typing).map(|g| (g.shown.as_str(), g.show)),
+                ink: &ink,
             };
-            p.view.draw(&mut c, &p.term, &mut self.font, &self.base.rows, &tones, &ex, damage);
+            p.view.draw(&mut c, &p.term, self.sizes.of_mut(p.grown), &self.base.rows, &tones, &ex, damage);
         }
     }
 
@@ -970,6 +993,7 @@ impl App {
     fn over_moving(&self, now: f64) -> bool {
         let tip = self.hover_since + 0.55;
         self.toast.is_some()
+            || self.hint.is_some()
             || self.visible().iter().any(|id| self.panes.get(id).is_some_and(|p| now - p.flash < 0.3))
             || match &self.modal {
                 Some(Modal::Menu(m)) => m.animating(now),
@@ -988,13 +1012,14 @@ impl App {
         // Nothing leaves the window: the corners belong to the shadow.
         p.set_clip(Some(win.inset(1.0)));
         for id in self.visible() {
-            self.paint_header(&mut p, id);
+            self.paint_return(&mut p, id);
             self.paint_job(&mut p, id);
             self.paint_party(&mut p, id);
             self.paint_flash(&mut p, id);
         }
         self.paint_toolbar(&mut p);
         self.paint_find(&mut p);
+        self.paint_size(&mut p);
         self.paint_toast(&mut p, win);
         if self.modal.is_none() {
             self.paint_tip(&mut p, win);
@@ -1047,12 +1072,10 @@ impl App {
         self.dirty.text |= self.modal.is_none() && self.dirty.over;
     }
 
-    /// The command of the output being viewed, pinned at the top.
-    fn paint_header(&mut self, p: &mut Painter, id: PaneId) {
-        let ch = self.font.m.h as f32 / self.scale;
+    /// The button to go back to the end, at the bottom right, while looking at what came before.
+    fn paint_return(&mut self, p: &mut Painter, id: PaneId) {
         let Some(pane) = self.panes.get(&id).filter(|p| p.term.view > 0 && !p.term.in_alt()) else { return };
         let r = pane.rect;
-        // To go back to the end, at the bottom right.
         if pane.rect.w > 120.0 && pane.rect.h > 80.0 {
             let b = Rect::new(r.right() - 48.0, r.bottom() - 44.0, 32.0, 32.0);
             panel(p, &self.pal, b, 16.0);
@@ -1060,37 +1083,6 @@ impl App {
             self.buttons.push((b, Spot::ToBottom(id)));
             self.over.push(b.inset(-HALO));
         }
-        if !self.cfg.commands.sticky {
-            return;
-        }
-        let top = pane.term.view_top();
-        let Some(c) = pane.term.command_at(top) else { return };
-        if pane.term.command_lines(c).is_none_or(|(a, ..)| a >= top) {
-            return;
-        }
-        let Some(cmd) = pane.term.command(c).filter(|c| !c.text.trim().is_empty()) else { return };
-        let bar = Rect::new(r.x + 4.0, r.y + 2.0, r.w - 18.0, (ch + 10.0).max(28.0));
-        panel(p, &self.pal, bar, 9.0);
-        let spot = Spot::Header(id, c);
-        if self.hover_spot == Some(spot) {
-            p.fill_rrect(bar.inset(1.0), 8.0, self.pal.hover);
-        }
-        let color = match (cmd.took, cmd.exit) {
-            (None, _) => self.pal.warn,
-            (_, Some(0) | None) => self.pal.good,
-            _ => self.pal.bad,
-        };
-        p.fill_circle(bar.x + 14.0, bar.cy(), 3.5, color);
-        let time = cmd.took.filter(|t| t.as_millis() >= 1000).map(crate::view::duration).unwrap_or_default();
-        let tw = if time.is_empty() { 0.0 } else { p.measure(&time, 12.0, Weight::Regular) + 12.0 };
-        let text = cmd.text.lines().next().unwrap_or_default();
-        let tr = Rect::new(bar.x + 26.0, bar.y, bar.w - 38.0 - tw, bar.h);
-        let text = p.ellipsize(text, 13.0, Weight::Regular, tr.w);
-        p.text_in(&text, tr, 13.0, Weight::Regular, self.pal.fg, HAlign::Left);
-        let right = Rect::new(bar.right() - tw - 8.0, bar.y, tw, bar.h);
-        p.text_in(&time, right, 12.0, Weight::Regular, self.pal.fg_dim, HAlign::Right);
-        self.buttons.push((bar, spot));
-        self.over.push(bar.inset(-HALO));
     }
 
     fn paint_flash(&mut self, p: &mut Painter, id: PaneId) {
@@ -1112,7 +1104,7 @@ impl App {
             return;
         }
         let s = self.scale;
-        let ch = self.font.m.h as f32 / s;
+        let ch = self.sizes.of(pane.grown).m.h as f32 / s;
         let y = (pane.text.y0 as f32 + pane.frac.round()) / s + (line - top) as f32 * ch;
         let h = 28.0;
         let r = Rect::new(pane.rect.right() - 16.0 - 60.0, (y + ch * 0.5 - h * 0.5).max(pane.rect.y + 1.0), 60.0, h);
@@ -1164,6 +1156,24 @@ impl App {
         self.over.push(r.inset(-HALO));
     }
 
+    /// How many columns and rows fit, in the middle of the pane, for a moment after it changes.
+    fn paint_size(&mut self, p: &mut Painter) {
+        let Some((id, t0)) = self.hint else { return };
+        let left = (t0 + HINT - self.now) as f32 / 0.15 + 1.0;
+        let Some(pane) = self.panes.get(&id).filter(|_| left > 0.0 && self.visible().contains(&id)) else {
+            self.hint = None;
+            return;
+        };
+        let text = format!("{} × {}", pane.term.cols(), pane.term.rows());
+        let w = p.measure(&text, 15.0, Weight::Regular).ceil() + 36.0;
+        let r = Rect::new((pane.rect.cx() - w * 0.5).round(), (pane.rect.cy() - 20.0).round(), w, 40.0);
+        p.alpha = clamp01(left);
+        panel(p, &self.pal, r, 12.0);
+        p.text_in(&text, r, 15.0, Weight::Regular, self.pal.fg, HAlign::Center);
+        p.alpha = 1.0;
+        self.over.push(r.inset(-HALO));
+    }
+
     fn paint_toast(&mut self, p: &mut Painter, win: Rect) {
         let Some(t) = &self.toast else { return };
         let (age, end) = ((self.now - t.t0) as f32, t.stay() as f32 + 0.25);
@@ -1204,7 +1214,6 @@ impl App {
             Spot::Again(..) => Some(tr("Run the command again").into()),
             Spot::ToBottom(_) => action(Action::Bottom),
             Spot::HideJob(_) => Some(tr("Hide").into()),
-            Spot::Header(..) => Some(tr("Go to where it starts").into()),
             Spot::Tab(id) => {
                 let i = self.tabs.iter().position(|t| t.id == id)?;
                 let t = self.tab_title(i);
@@ -1243,7 +1252,8 @@ impl App {
     fn paint_links(&mut self, p: &mut Painter, list: &[(String, termkyn_vt::select::Link)], typed: &str) {
         let Some(pane) = self.current() else { return };
         let s = self.scale;
-        let (cw, ch) = (self.font.m.w as f32 / s, self.font.m.h as f32 / s);
+        let m = self.sizes.of(pane.grown).m;
+        let (cw, ch) = (m.w as f32 / s, m.h as f32 / s);
         let top = pane.term.view_top();
         let rect = pane.rect;
         for (name, l) in list.iter().filter(|(n, _)| n.starts_with(typed)) {

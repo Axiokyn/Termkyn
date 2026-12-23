@@ -182,6 +182,10 @@ pub struct Thumbs {
     pub still: bool,
     /// The big preview that is running.
     reel: RefCell<Option<demo::Reel>>,
+    /// Likewise, the small one with the pointer over it.
+    mini: RefCell<Option<demo::Reel>>,
+    /// The wallpaper of the big one: painting it again for each frame cost more than the preview.
+    wall: Wall,
     /// Everything that was drawn: for which option and how it turned out.
     #[cfg(test)]
     pub log: Vec<(String, usize, Rc<Pixmap>)>,
@@ -227,6 +231,8 @@ impl Default for Thumbs {
             on: true,
             still: false,
             reel: RefCell::new(None),
+            mini: RefCell::new(None),
+            wall: RefCell::new(None),
             #[cfg(test)]
             log: Vec::new(),
             #[cfg(test)]
@@ -256,6 +262,8 @@ impl Thumbs {
         self.map.clear();
         self.jobs.clear();
         self.reel.take();
+        self.mini.take();
+        self.wall.take();
     }
 
     /// Changes when something that is drawn changes.
@@ -317,8 +325,20 @@ impl Thumbs {
         // The one that was running is dropped when this one goes still.
         if ask.option == STAGE && play.is_none() {
             self.reel.take();
+            self.wall.take();
         }
-        let env = Env { cfg: &cfg, sys, reel: (ask.option == STAGE).then_some((&self.reel, self.rev)) };
+        let big = ask.option == STAGE;
+        let env = Env {
+            cfg: &cfg,
+            sys,
+            reel: match ask.art {
+                _ if big => Some((&self.reel, self.rev)),
+                // (Each option has its own configuration.)
+                Art::Shot(Shot::Hello | Shot::Work) if play.is_some() => Some((&self.mini, self.rev ^ key)),
+                _ => None,
+            },
+            wall: (big && play.is_some()).then_some(&self.wall),
+        };
         let pix = Rc::new(draw(res, ask.art, &env, ask.size, *scale, play)?);
         #[cfg(test)]
         {
@@ -344,7 +364,7 @@ impl Thumbs {
                 if i > 0 && t0.elapsed() > if j.seen { IN_VIEW } else { AHEAD } {
                     break;
                 }
-                let env = Env { cfg: &j.cfg, sys, reel: None };
+                let env = Env { cfg: &j.cfg, sys, reel: None, wall: None };
                 out.push((i, draw(&mut res, j.art, &env, j.size, *scale, None)));
             }
             out
@@ -373,12 +393,16 @@ impl Thumbs {
     }
 }
 
+/// A wallpaper already painted: dark or light, and at which scale.
+type Wall = RefCell<Option<(bool, f32, Pixmap)>>;
+
 struct Env<'a> {
     cfg: &'a Config,
     sys: &'a SystemLook,
-    /// Where the big preview is kept from one frame to the next, and with which version of the
+    /// Where a running preview is kept from one frame to the next, and with which version of the
     /// configuration.
     reel: Option<(&'a RefCell<Option<demo::Reel>>, u64)>,
+    wall: Option<&'a Wall>,
 }
 
 impl Env<'_> {
@@ -424,11 +448,33 @@ fn draw(res: &mut Res, art: Art, env: &Env, (w, h): (f32, f32), scale: f32, play
         }
     });
     let mut pm = c.pm;
-    let mut mask = Mask::new(pw, ph)?;
-    let path = rrect_path(Rect::new(0.0, 0.0, pw as f32, ph as f32), THUMB_RADIUS * scale)?;
-    mask.fill_path(&path, tiny_skia::FillRule::Winding, true, Transform::identity());
-    pm.apply_mask(&mask);
+    round(&mut pm, THUMB_RADIUS * scale)?;
     Some(pm)
+}
+
+/// Rounds the corners. Only they are touched: the rest is most of the drawing and stays the same.
+fn round(pm: &mut Pixmap, radius: f32) -> Option<()> {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    let side = 2 * (radius.ceil() as usize + 1);
+    let (tw, th) = (side.min(w), side.min(h));
+    // The four together, as if they were a drawing with nothing in between.
+    let mut mask = Mask::new(tw as u32, th as u32)?;
+    let path = rrect_path(Rect::new(0.0, 0.0, tw as f32, th as f32), radius)?;
+    mask.fill_path(&path, tiny_skia::FillRule::Winding, true, Transform::identity());
+    let mut tile = Pixmap::new(tw as u32, th as u32)?;
+    let far = |i: usize, t: usize, all: usize| if i < t / 2 { i } else { all - t + i };
+    for y in 0..th {
+        for x in 0..tw {
+            tile.pixels_mut()[y * tw + x] = pm.pixels()[far(y, th, h) * w + far(x, tw, w)];
+        }
+    }
+    tile.apply_mask(&mask);
+    for y in 0..th {
+        for x in 0..tw {
+            pm.pixels_mut()[far(y, th, h) * w + far(x, tw, w)] = tile.pixels()[y * tw + x];
+        }
+    }
+    Some(())
 }
 
 /// Where the icon goes in the drawings that are only that.
@@ -472,7 +518,20 @@ fn paste_shot(c: &mut Canvas, s: Shot, env: &Env, play: Option<f32>) -> (f32, f3
 
 fn shot(c: &mut Canvas, s: Shot, env: &Env, play: Option<f32>) {
     let pal = env.pal();
-    backdrop(c, pal.dark);
+    match env.wall {
+        Some(kept) => {
+            let old = kept.take().filter(|(dark, k, pm)| {
+                (*dark, *k, pm.width(), pm.height()) == (pal.dark, c.scale, c.pm.width(), c.pm.height())
+            });
+            if let Some((.., pm)) = &old {
+                c.pm.data_mut().copy_from_slice(pm.data());
+            } else {
+                backdrop(c, pal.dark);
+            }
+            kept.replace(Some(old.unwrap_or_else(|| (pal.dark, c.scale, c.pm.clone()))));
+        }
+        None => backdrop(c, pal.dark),
+    }
     let at = paste_shot(c, s, env, play);
     let h = c.h;
     match s {
@@ -721,7 +780,7 @@ fn half_and_half(c: &mut Canvas, env: &Env) {
         cfg.general.theme_mode = mode;
         let Some(pm) = Pixmap::new(c.pm.width(), c.pm.height()) else { return };
         let mut side = Canvas { pm, w: c.w, h: c.h, scale: c.scale, res: c.res };
-        shot(&mut side, Shot::Window, &Env { cfg: &cfg, sys: env.sys, reel: None }, None);
+        shot(&mut side, Shot::Window, &Env { cfg: &cfg, sys: env.sys, reel: None, wall: None }, None);
         let (w, half) = (side.pm.width() as usize * 4, side.pm.width() as usize * 2 & !3);
         for (to, from) in c.pm.data_mut().chunks_exact_mut(w).zip(side.pm.data().chunks_exact(w)) {
             let r = if right { half..w } else { 0..half };

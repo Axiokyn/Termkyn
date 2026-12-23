@@ -36,7 +36,6 @@ pub enum Shot {
     Bell,
     Marks,
     Toolbar,
-    Sticky,
     Root,
     Split,
     CloseAsk,
@@ -52,6 +51,9 @@ pub enum Shot {
     Ghost,
     GhostFaint,
     GhostFile,
+    /// A command that takes color as it is typed, and one with a typo.
+    Ink,
+    Fix,
     /// A masked password, up close; with more shapes, for the colors; and with its padlock.
     Mask,
     MaskColor,
@@ -141,7 +143,7 @@ impl Demo {
     /// Where a cell of the focused pane is, in the window.
     fn cell(&self, x: f32, y: f32) -> (f32, f32) {
         let Some(p) = self.a.current() else { return (0.0, 0.0) };
-        let (cw, ch, s) = (self.a.font.m.w as f32, self.a.font.m.h as f32, self.a.scale);
+        let (cw, ch, s) = (self.a.metrics().w as f32, self.a.metrics().h as f32, self.a.scale);
         ((p.text.x0 as f32 + (x + 0.5) * cw) / s, (p.text.y0 as f32 + (y + 0.5) * ch) / s)
     }
 }
@@ -196,7 +198,7 @@ impl Demo {
     fn ghost(&mut self, typed: &str) {
         let (Some(id), notes) = (self.a.tab().map(|t| t.focus), tr("notes")) else { return };
         let history = vec!["git push origin main".into()];
-        self.a.set_shelf(Arc::new(Shelf { history, programs: vec!["git".into()] }));
+        self.a.set_shelf(Arc::new(Shelf { history, programs: vec!["git".into(), "ls".into(), "wc".into()].into() }));
         self.a.set_folder(Folder { path: "/".into(), names: vec![(format!("{notes}.txt"), false)] });
         self.a.set_proc(id, Proc { name: "bash".into(), cwd: "/".into(), ..Proc::default() });
         self.say(&format!("\r\x1b[K{}{typed}", prompt()));
@@ -258,6 +260,7 @@ pub struct Reel {
     from: (f32, f32),
     spot: (f32, f32),
     k: f32,
+    fine: usize,
 }
 
 /// Which preview, at what size, and with which version of the configuration.
@@ -290,15 +293,16 @@ pub fn reel(
             r
         }
         None => {
-            let (d, from, spot, k, _) = build(s, cfg, sys, fonts, (w, h), scale, Some(t))?;
+            let (d, from, spot, k, fine) = build(s, cfg, sys, fonts, (w, h), scale, Some(t))?;
             // (`draw` leaves the clock one second further ahead.)
             let ran = if s == Shot::Hello { t.max(FIRST) } else { t };
-            Reel { key, t0: d.now - 1.0 - f64::from(ran), t, d, from, spot, k }
+            Reel { key, t0: d.now - 1.0 - f64::from(ran), t, d, from, spot, k, fine }
         }
     };
     let a = &mut r.d.a;
     a.damage();
-    let shown = Shown { pix: a.pm.clone()?, size: a.size, from: r.from, spot: r.spot };
+    let pix = if r.fine > 1 { shrink(a.pm.as_ref()?, r.fine)? } else { a.pm.clone()? };
+    let shown = Shown { pix, size: a.size, from: r.from, spot: r.spot };
     let k = r.k;
     *kept = Some(r);
     Some((shown, k))
@@ -344,8 +348,8 @@ fn build(
         Shot::Root => w / 210.0,
         Shot::PasteAsk | Shot::CloseAsk => w / 420.0,
         Shot::Toolbar => w / 190.0,
-        Shot::Marks | Shot::Sticky | Shot::Split => w / 260.0,
-        Shot::Ghost | Shot::GhostFaint | Shot::GhostFile => w / 125.0,
+        Shot::Marks | Shot::Split => w / 260.0,
+        Shot::Ghost | Shot::GhostFaint | Shot::GhostFile | Shot::Ink | Shot::Fix => w / 125.0,
         Shot::Mask => w / 72.0,
         Shot::MaskColor => w / 96.0,
         Shot::Lock => w / 84.0,
@@ -428,7 +432,7 @@ fn build(
                 d.say(&format!("{} {i}\r\n", tr("line")));
             }
             d.draw();
-            let (now, ch) = (d.now + 0.5, d.a.font.m.h);
+            let (now, ch) = (d.now + 0.5, d.a.metrics().h);
             if let Some(p) = d.a.current_mut() {
                 // It moves for a while and stops: that is when it can go away.
                 let turn = (t % 3.6 / 1.4).min(1.0) * std::f32::consts::TAU;
@@ -453,7 +457,7 @@ fn build(
                 d.say(&format!("{} {i}\r\n", tr("line")));
             }
             d.draw();
-            let (now, ch, smooth) = (d.now, d.a.font.m.h as f32, d.a.cfg.r#use.smooth_scroll);
+            let (now, ch, smooth) = (d.now, d.a.metrics().h as f32, d.a.cfg.r#use.smooth_scroll);
             if let Some(p) = d.a.current_mut() {
                 // With the option, it passes through half a row; without it, it jumps one at a time.
                 let pos =
@@ -513,16 +517,6 @@ fn build(
             let now = d.now;
             d.a.motion(x, y, now);
             spot = (x, y - top);
-        }
-        Shot::Sticky => {
-            let long: String = (1..30).map(|i| format!("{} {i}\n", tr("file"))).collect();
-            d.say(&ran(&format!("ls {}", tr("photos")), &long, 0));
-            d.say(prompt());
-            d.draw();
-            let (now, ch) = (d.now, d.a.font.m.h);
-            if let Some(p) = d.a.current_mut() {
-                p.scroll(ch as f32 * (14.0 + 8.0 * (t * 1.3).sin()), ch, false, now);
-            }
         }
         Shot::Root => {
             // Administrator, another machine, and neither.
@@ -584,6 +578,22 @@ fn build(
         Shot::Ghost => d.ghost(&typed("git p", play)),
         // Almost all suggestion, which is what changes.
         Shot::GhostFaint => d.ghost("g"),
+        Shot::Ink => {
+            d.say("\x1b]133;W;n=cd echo\x07");
+            d.ghost(&typed("ls -a | wc", play));
+        }
+        Shot::Fix => {
+            // It is typed wrong, it fails, and the good one appears.
+            let t = play.map_or(9.0, |t| t % 4.4);
+            let wrong = "gti push";
+            d.ghost("");
+            if t < 1.7 {
+                d.ghost(&wrong[..((t / 0.14) as usize).min(wrong.len())]);
+            } else {
+                d.say(&format!("\r\x1b[K{}", ran(wrong, "", 127)));
+                d.ghost("");
+            }
+        }
         Shot::GhostFile => {
             let name: String = tr("notes").chars().take(2).collect();
             d.ghost(&typed(&format!("cat {name}"), play));

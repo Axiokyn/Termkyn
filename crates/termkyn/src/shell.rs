@@ -240,6 +240,44 @@ mod tests {
         }
     }
 
+    /// The shell says what it has besides the programs: once, and again when it changes.
+    #[test]
+    fn words_in_bash() {
+        let rc = [(".bashrc", "alias mia='ls -a'\nhello() { :; }\n_hidden() { :; }\n"), ("rc", BASH)];
+        let orders = "true\nPATH=$PATH:/opt/venv\nfalse\nalias otra=ls\nexit\n";
+        words("bash", &["bash", "--rcfile", "HOME_DIR/rc", "-i"], &rc, orders);
+    }
+
+    /// `TERMKYN_ZSH=… cargo test words_in`
+    #[test]
+    fn words_in_zsh() {
+        let zsh = which("TERMKYN_ZSH", "zsh");
+        let own = "alias mia='ls -a'\nhello() { : }\n_hidden() { : }\nsetopt ksh_arrays sh_word_split\n\
+                   source ~/zsh/termkyn.zsh\n";
+        let rc = [("zsh/.zshrc", own), ("zsh/termkyn.zsh", ZSH)];
+        words("zsh", &[&zsh, "-i"], &rc, "true\nPATH=$PATH:/opt/venv\nfalse\nalias otra=ls\nexit\n");
+    }
+
+    fn words(name: &str, args: &[&str], rc: &[(&str, &str)], orders: &str) {
+        let Some((d, out, err)) = talk(&format!("words-{name}"), args, rc, orders) else { return };
+        let _ = std::fs::remove_dir_all(&d);
+        let said: Vec<(Vec<&str>, &str)> = out
+            .split("\x1b]133;W;n=")
+            .skip(1)
+            .map(|s| s.split('\x07').next().and_then(|s| s.split_once(";p=")).expect("both"))
+            .map(|(n, p)| (n.split(' ').collect(), p))
+            .collect();
+        assert_eq!(said.len(), 3, "{name}: {out:?}\n{err}");
+        for w in ["cd", "echo", "if", "mia", "hello"] {
+            assert!(said[0].0.contains(&w), "{name}: {w} is missing in {:?}", said[0]);
+        }
+        assert!(!said[0].0.contains(&"_hidden") && !said[1].0.contains(&"otra") && said[2].0.contains(&"otra"));
+        // Only zsh takes `#` as one more word when typing.
+        assert_eq!(said[0].0.contains(&termkyn_vt::ink::NO_NOTES), name == "zsh");
+        assert!(!said[0].1.contains("/opt/venv") && said[1].1.ends_with(":/opt/venv"), "{name}: {said:?}");
+        assert!(!err.contains("termkyn"), "no complaints: {err}");
+    }
+
     /// All the styles, with different options: the row the shell builds has to be the
     /// same one shown in the settings.
     fn cases() -> Vec<termkyn_core::config::Prompt> {

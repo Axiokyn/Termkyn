@@ -280,37 +280,7 @@ fn blit_coverage(
 ) {
     let pw = pm.width() as i32;
     let ph = pm.height() as i32;
-    let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, pw, ph));
-    let (cx0, cy0, cx1, cy1) = (cx0.max(0), cy0.max(0), cx1.min(pw), cy1.min(ph));
-    let [sr, sg, sb, sa] = color.premul8();
-    let data = pm.data_mut();
-    for gy in 0..bm.h as i32 {
-        let y = y0 + gy;
-        if y < cy0 || y >= cy1 {
-            continue;
-        }
-        for gx in 0..bm.w as i32 {
-            let x = x0 + gx;
-            if x < cx0 || x >= cx1 {
-                continue;
-            }
-            let c = bm.cov[(gy * bm.w as i32 + gx) as usize] as u32;
-            if c == 0 {
-                continue;
-            }
-            let i = ((y * pw + x) * 4) as usize;
-            let Some(px) = data.get_mut(i..i + 4) else { continue };
-            let a = (sa as u32 * c + 127) / 255;
-            if a == 0 {
-                continue;
-            }
-            let inv = 255 - a;
-            let src = [sr as u32 * c / 255, sg as u32 * c / 255, sb as u32 * c / 255, a];
-            for k in 0..4 {
-                px[k] = (src[k] + (px[k] as u32 * inv + 127) / 255).min(255) as u8;
-            }
-        }
-    }
+    crate::gfx::tint_all(pm, (&bm.cov, bm.w as usize), (x0, y0), color, clip.unwrap_or((0, 0, pw, ph)));
 }
 
 #[cfg(test)]

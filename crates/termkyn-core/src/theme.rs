@@ -205,6 +205,22 @@ pub struct Colors {
 
 pub fn colors(s: Scheme, dark: bool) -> Colors {
     let (bg, fg, c) = match (s, dark) {
+        (Scheme::Bright, true) => (
+            0x171717,
+            0xcacaca,
+            [
+                0x000000, 0xff615a, 0xb1e969, 0xebd99c, 0x5da9f6, 0xe86aff, 0x82fff7, 0xdedacf, 0x6c6c6c, 0xf58c80,
+                0xddf88f, 0xeee5b2, 0xa5c7ff, 0xddaaff, 0xb7fff9, 0xffffff,
+            ],
+        ),
+        (Scheme::Bright, false) => (
+            0xf8f9fa,
+            0x4d4d4c,
+            [
+                0x1f1f1f, 0xc82829, 0x647c00, 0x967000, 0x3b69a8, 0x8959a8, 0x2f8288, 0x8e908c, 0x70726e, 0xdb4545,
+                0x718c00, 0xab8000, 0x4b7fc2, 0x9d6dbd, 0x36929a, 0x333332,
+            ],
+        ),
         (Scheme::Own, true) => (
             0x1a1b21,
             0xe6e7ee,

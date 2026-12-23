@@ -317,7 +317,6 @@ fn settings(d: &mut Dice) -> Config {
     c.r#use.scrollbar = d.of(SideBar::ALL);
     c.r#use.smooth_scroll = d.one_in(2);
     c.r#use.history = d.of(&[0, 50, 10_000]);
-    c.commands.sticky = d.one_in(2);
     c.work.effect = d.of(crate::config::Effect::ALL);
     c.work.at = d.of(&[WorkAt::Text, WorkAt::Text, WorkAt::Right, WorkAt::Low]);
     c.work.finish = d.of(Finish::ALL);
@@ -394,7 +393,7 @@ impl Play {
         let programs = ["git", "ls", "npm"].map(String::from).to_vec();
         let history =
             ["git push origin main", "ls -la ~/日本語/naïve", "npm run dev -- --host"].map(String::from).to_vec();
-        a.set_shelf(Arc::new(Shelf { history, programs }));
+        a.set_shelf(Arc::new(Shelf { history, programs: programs.into() }));
         // Some draw on an image of their own, and the others on those of a desktop that lets go of them
         // sooner or later.
         let desk = [None, Some(0), Some(1), Some(2)][seed as usize % 4].map(|hold| Desk { hold, ..Desk::default() });

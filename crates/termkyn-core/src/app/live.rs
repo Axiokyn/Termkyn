@@ -321,8 +321,9 @@ impl App {
     /// Builds what is drawn on the visible rows.
     fn shine(&mut self, id: PaneId) {
         let (now, anim, work) = (self.now, self.cfg.general.animations, self.cfg.work.clone());
-        let (cw, ch, scale) = (self.font.m.w, self.font.m.h, self.scale);
         let Some(p) = self.panes.get_mut(&id) else { return };
+        let m = self.sizes.of(p.grown).m;
+        let (cw, ch, scale) = (m.w, m.h, self.scale);
         let top = p.term.view_top();
         let view = top.saturating_sub(1)..top + p.term.rows() + 1;
         let bg = p.term.theme.bg;
@@ -496,7 +497,8 @@ impl App {
         if !(top..top + pane.term.rows()).contains(&y.line) {
             return;
         }
-        let (cw, ch, s) = (self.font.m.w as f32, self.font.m.h as f32, self.scale);
+        let (m, s) = (self.sizes.of(pane.grown).m, self.scale);
+        let (cw, ch) = (m.w as f32, m.h as f32);
         let used = pane.term.grid.line(y.line).map_or(0, |r| r.occupied()) as f32 * cw;
         let (x, mid) = (pane.text.x0 as f32 + used * 0.5, pane.text.y0 as f32 + ((y.line - top) as f32 + 0.5) * ch);
         let r = Rect::centered(x / s, mid / s, (used / s).clamp(160.0, 320.0), 108.0);

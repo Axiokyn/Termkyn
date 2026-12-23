@@ -36,10 +36,37 @@ pub(super) struct Asked {
     tab: bool,
 }
 
+impl Asked {
+    /// What is known may be from before: it is asked for the next time something is typed.
+    pub fn again(&mut self) {
+        (self.shelf, self.key) = (false, None);
+    }
+}
+
 impl App {
     pub fn set_shelf(&mut self, s: Arc<Shelf>) {
+        if Arc::ptr_eq(&self.book.shelf, &s) {
+            return;
+        }
         self.book.set_shelf(s);
+        self.share_programs();
+    }
+
+    /// Tells each terminal which programs there are, if what is typed takes color. On another machine
+    /// there is no knowing.
+    pub(super) fn share_programs(&mut self) {
+        let all = self.cfg.typing.colors.then(|| self.book.shelf.programs.clone());
+        for p in self.panes.values_mut() {
+            p.term.programs = all.clone().filter(|_| p.proc.remote.is_none());
+        }
         self.dirty.text = true;
+    }
+
+    /// Asks for what there is on the computer the first time something is typed.
+    fn ask_shelf(&mut self) {
+        if !std::mem::replace(&mut self.asked.shelf, true) {
+            self.cmds.push(Cmd::Shelf);
+        }
     }
 
     pub fn set_folder(&mut self, f: Folder) {
@@ -67,6 +94,9 @@ impl App {
 
     /// Looks for how what is being typed goes on.
     pub(super) fn suggest(&mut self) {
+        if self.cfg.typing.colors && !self.asked.shelf && self.current().is_some_and(|p| !p.term.ink().is_empty()) {
+            self.ask_shelf();
+        }
         let old = self.ghost.take();
         self.ghost = self.typing_now().and_then(|(pane, typed, room)| self.think(pane, typed, room, old.as_ref()));
         let seen = |g: &Option<Ghost>| g.as_ref().map(|g| (g.pane, g.shown.clone(), g.show.to_bits()));
@@ -74,21 +104,28 @@ impl App {
     }
 
     fn think(&mut self, pane: PaneId, typed: String, room: usize, old: Option<&Ghost>) -> Option<Ghost> {
-        if typed.trim().is_empty() || self.asked.off.as_ref().is_some_and(|o| *o == (pane, typed.clone())) {
+        let slip = self.panes.get(&pane)?.slip.clone().filter(|_| self.cfg.typing.fix);
+        let empty = if slip.is_some() { typed.starts_with(' ') } else { typed.trim().is_empty() };
+        if empty || self.asked.off.as_ref().is_some_and(|o| *o == (pane, typed.clone())) {
             return None;
         }
         self.asked.off = None;
-        if !self.asked.shelf {
-            self.asked.shelf = true;
-            self.cmds.push(Cmd::Shelf);
-        }
+        self.ask_shelf();
         let p = self.panes.get(&pane)?;
         let cwd = if p.term.cwd.is_empty() { &p.proc.cwd } else { &p.term.cwd };
         let key = (pane, typed.clone(), cwd.clone(), self.book.rev);
         if self.asked.key.as_ref() != Some(&key) {
             let home = self.home.to_string_lossy();
-            let at = Place { cwd, home: &home, files: self.cfg.typing.files };
-            let a = self.book.complete(&typed, &at);
+            let at = Place { cwd, home: &home, files: self.cfg.typing.files, names: p.term.names() };
+            // First, what was meant by the one that just failed.
+            let fixed = slip.map(|(cmd, exit)| self.book.mend(&cmd, exit, &at)).unwrap_or_default();
+            let a = match hints::after(&fixed.rest, &typed) {
+                Some(r) => hints::Answer { rest: r.into(), read: None },
+                None => {
+                    let a = self.book.complete(&typed, &at);
+                    hints::Answer { read: a.read.or(fixed.read), ..a }
+                }
+            };
             // One folder at a time: the next letter may ask for another.
             if let Some(dir) = a.read.filter(|_| self.asked.list.is_none()) {
                 self.asked.list = Some(dir.clone());
@@ -126,6 +163,14 @@ impl App {
     /// The keys that accept the suggestion, whole or word by word. `false`: it was not for that.
     pub(super) fn accept(&mut self, i: &Input) -> bool {
         let again = std::mem::replace(&mut self.asked.tab, i.key == Key::Tab);
+        // An empty line: they moved on.
+        if i.key == Key::Enter
+            && let Some(id) = self.tab().map(|t| t.focus)
+            && let Some(p) = self.panes.get_mut(&id)
+            && p.slip.take().is_some()
+        {
+            self.asked.key = None;
+        }
         let Some(g) = &self.ghost else { return false };
         let m = i.mods;
         // What is shown may be from before the last thing typed.

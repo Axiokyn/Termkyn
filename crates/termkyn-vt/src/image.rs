@@ -8,6 +8,8 @@ use std::rc::Rc;
 pub struct Image {
     pub w: u32,
     pub h: u32,
+    /// It is as the window has its own points: premultiplied BGRA.
+    pub ready: bool,
     data: Data,
 }
 
@@ -31,7 +33,12 @@ impl Image {
         let solid = points.iter().filter(|p| p[3] != 0).count();
         let packs = solid * 3 < points.len() && w > 0 && w <= u32::from(u16::MAX);
         let data = if packs { pack(points, w as usize) } else { Data::Whole(rgba.into_boxed_slice()) };
-        Image { w, h, data }
+        Image { w, h, ready: false, data }
+    }
+
+    /// One that the app draws itself, with nothing left to convert.
+    pub fn ready(w: u32, h: u32, bgra: Vec<u8>) -> Image {
+        Image { ready: true, ..Image::new(w, h, bgra) }
     }
 
     /// The memory it takes up.

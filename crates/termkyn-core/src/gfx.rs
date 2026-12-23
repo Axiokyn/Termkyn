@@ -804,6 +804,13 @@ impl Painter<'_> {
         pm.draw_pixmap(0, 0, pix.as_ref(), &paint, t, self.clip_mask.as_ref().filter(|_| self.masked));
     }
 
+    /// Paints with `c` what `cover` says, `w` points wide, with its corner at that pixel.
+    pub fn tint(&mut self, cover: &[u8], w: usize, at: (i32, i32), c: Rgba) {
+        self.flush_clear();
+        let bounds = self.bounds_phys();
+        tint_all(&mut self.pm, (cover, w), at, c.fade(self.alpha), bounds);
+    }
+
     fn rect_mask(&self, c: Rect) -> Option<Mask> {
         let mut m = Mask::new(self.pw, self.ph)?;
         let path =
@@ -1004,23 +1011,99 @@ fn blit_clipped(dst: &mut PixmapMut, src: &Pixmap, x: i32, y: i32, opacity: f32,
     }
 }
 
+/// `v / 255`, rounded. It just fits in 16 bits (255 × 255 + 128 + 254).
+#[inline(always)]
+fn over255(v: u16) -> u16 {
+    let v = v + 128;
+    (v + (v >> 8)) >> 8
+}
+
+/// Four pixels: what there is, what goes on top and how much it covers, each channel with its own.
+/// All of them with the same operations, so the compiler uses the vector instructions.
+type Four = [u8; 16];
+
 /// One row of `blit_over`: source over with opacity `k` (0..=255).
-fn blend_row(d: &mut [u8], s: &[u8], k: u32) {
-    let (dp, _) = d.as_chunks_mut::<4>();
-    let (sp, _) = s.as_chunks::<4>();
+pub fn blend_row(d: &mut [u8], s: &[u8], k: u32) {
+    let k = k as u16;
+    let mix = |d: &mut Four, s: &Four| {
+        let mut v = [0u16; 16];
+        for (v, s) in v.iter_mut().zip(s) {
+            *v = over255(u16::from(*s) * k);
+        }
+        let inv: [u16; 16] = std::array::from_fn(|i| 255 - v[i | 3]);
+        for ((d, v), inv) in d.iter_mut().zip(v).zip(inv) {
+            *d = (v + over255(u16::from(*d) * inv)).min(255) as u8;
+        }
+    };
+    let (dp, dr) = d.as_chunks_mut::<16>();
+    let (sp, sr) = s.as_chunks::<16>();
     for (d, s) in dp.iter_mut().zip(sp) {
-        let sa = if k == 255 { u32::from(s[3]) } else { div255(u32::from(s[3]) * k) };
-        if sa == 0 {
-            continue;
+        // Almost everything is empty or covers it all.
+        match u128::from_le_bytes(*s) & ALPHAS {
+            0 => {}
+            ALPHAS if k == 255 => *d = *s,
+            _ => mix(d, s),
         }
-        if sa == 255 {
-            *d = *s;
-            continue;
+    }
+    if !dr.is_empty() {
+        let (mut a, mut b) = ([0; 16], [0; 16]);
+        a[..dr.len()].copy_from_slice(dr);
+        b[..sr.len()].copy_from_slice(sr);
+        mix(&mut a, &b);
+        dr.copy_from_slice(&a[..dr.len()]);
+    }
+}
+
+const ALPHAS: u128 = 0xff00_0000_ff00_0000_ff00_0000_ff00_0000;
+
+/// Paints with `color` what `cover` says, `w` points wide, without leaving `bounds`.
+pub fn tint_all(
+    pm: &mut PixmapMut,
+    (cover, w): (&[u8], usize),
+    (x, y): (i32, i32),
+    color: Rgba,
+    bounds: (i32, i32, i32, i32),
+) {
+    let pw = pm.width() as i32;
+    let (x0, x1) = (x.max(bounds.0).max(0), (x + w as i32).min(bounds.2).min(pw));
+    let alpha = (color.a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if x0 >= x1 || alpha == 0 {
+        return;
+    }
+    let c = color.with_alpha(1.0).premul8();
+    let rows = pm.data_mut().as_chunks_mut::<4>().0.chunks_exact_mut(pw as usize);
+    let top = y.max(bounds.1).max(0);
+    let from = cover.chunks_exact(w).skip((top - y) as usize);
+    for (row, cover) in rows.take(bounds.3.max(0) as usize).skip(top as usize).zip(from) {
+        tint_row(&mut row[x0 as usize..x1 as usize], &cover[(x0 - x) as usize..], c, alpha);
+    }
+}
+
+/// One row of a letter: the color `c`, as much as each pixel is covered.
+pub fn tint_row(out: &mut [[u8; 4]], cover: &[u8], c: [u8; 4], alpha: u8) {
+    let c: [u16; 16] = std::array::from_fn(|i| u16::from(c[i % 4]));
+    let alpha = u16::from(alpha);
+    let mix = |d: &mut Four, cover: [u8; 4]| {
+        let a: [u16; 16] = std::array::from_fn(|i| over255(u16::from(cover[i / 4]) * alpha));
+        for ((d, a), c) in d.iter_mut().zip(a).zip(c) {
+            *d = over255(c * a + u16::from(*d) * (255 - a)) as u8;
         }
-        let inv = 255 - sa;
-        for c in 0..4 {
-            let sc = if k == 255 { u32::from(s[c]) } else { div255(u32::from(s[c]) * k) };
-            d[c] = (sc + div255(u32::from(d[c]) * inv)).min(255) as u8;
+    };
+    let n = out.len().min(cover.len());
+    let (dp, dr) = out[..n].as_flattened_mut().as_chunks_mut::<16>();
+    let (sp, sr) = cover[..n].as_chunks::<4>();
+    for (d, s) in dp.iter_mut().zip(sp) {
+        if *s != [0; 4] {
+            mix(d, *s);
+        }
+    }
+    if !dr.is_empty() {
+        let (mut a, mut b) = ([0; 16], [0; 4]);
+        a[..dr.len()].copy_from_slice(dr);
+        b[..sr.len()].copy_from_slice(sr);
+        if b != [0; 4] {
+            mix(&mut a, b);
+            dr.copy_from_slice(&a[..dr.len()]);
         }
     }
 }
@@ -1171,6 +1254,23 @@ mod tests {
             px.copy_from_slice(&[c(0) as u8, c(8) as u8, c(16) as u8, a]);
         }
         pm
+    }
+
+    /// Four pixels at a time gives the same as one by one, also in what is left over at the end.
+    #[test]
+    fn letters_by_fours() {
+        let c = [200, 90, 13, 255];
+        for (n, alpha) in [(1, 255), (3, 128), (4, 255), (7, 77), (64, 255), (61, 200)] {
+            let mut a = sample(n, 1, 31 * n);
+            let cover: Vec<u8> = (0..n).map(|i| [0, 255, 17, 0, 0, 0, 0, 0, 130][i as usize % 9]).collect();
+            let mut b = a.clone();
+            for (px, m) in b.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(&cover) {
+                let k = div255(u32::from(*m) * u32::from(alpha));
+                *px = std::array::from_fn(|i| div255(c[i] * k + u32::from(px[i]) * (255 - k)) as u8);
+            }
+            tint_row(a.data_mut().as_chunks_mut::<4>().0, &cover, c.map(|v| v as u8), alpha);
+            assert_eq!(a.data(), b.data(), "{n} pixels at {alpha}");
+        }
     }
 
     #[test]

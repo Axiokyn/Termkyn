@@ -55,6 +55,7 @@ choice_enum!(BgStyle { Glass => "Glass", Acrylic => "Acrylic", Solid => "Solid",
 choice_enum!(
     /// The colors programs write with.
     Scheme {
+        Bright => "Bright",
         Own => "Termkyn",
         Night => "Night",
         Pastel => "Pastel",
@@ -343,8 +344,6 @@ pub struct Commands {
     pub marks: bool,
     /// The buttons of the command under the pointer.
     pub toolbar: bool,
-    /// The command stays pinned at the top when viewing a long output.
-    pub sticky: bool,
     /// Notification when a long one finishes while you are on something else.
     pub notify: bool,
     pub notify_secs: f32,
@@ -358,7 +357,6 @@ impl Default for Commands {
             integration: true,
             marks: false,
             toolbar: false,
-            sticky: false,
             notify: false,
             notify_secs: 10.0,
             remote_color: false,
@@ -477,12 +475,16 @@ impl Default for Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Typing {
+    /// Colors for what is typed: the command, whether it exists, the options, the quotes.
+    pub colors: bool,
     /// Show, dimmer, how the command could go on.
     pub suggest: bool,
     /// Also with the programs and the files in the folder.
     pub files: bool,
     /// Tab accepts it. Without one in view, it is the shell's.
     pub tab: bool,
+    /// After a command that failed because of a typo, suggest it well written.
+    pub fix: bool,
     /// How noticeable it is, from 0 to 1.
     pub strength: f32,
     pub mask: Mask,
@@ -494,9 +496,11 @@ pub struct Typing {
 impl Default for Typing {
     fn default() -> Self {
         Typing {
+            colors: true,
             suggest: false,
             files: true,
             tab: true,
+            fix: true,
             strength: 0.45,
             mask: Mask::None,
             mask_color: MaskColor::Accent,
@@ -541,13 +545,13 @@ impl Config {
         let mut c = Config::default();
         c.general.theme_mode = ThemeMode::Dark;
         c.look.background = BgStyle::Solid;
-        c.look.scheme = Scheme::Mono;
+        c.look.scheme = Scheme::Bright;
         c.text.ligatures = true;
         c.r#use.smart_copy = true;
         c.r#use.smooth_scroll = true;
         c.r#use.hide_mouse = true;
         let k = &mut c.commands;
-        (k.marks, k.toolbar, k.sticky, k.notify, k.remote_color) = (true, true, true, true, true);
+        (k.marks, k.toolbar, k.notify, k.remote_color) = (true, true, true, true);
         c.tabs.dim = true;
         c.dropdown.hide_on_blur = true;
         c.welcome.style = Greeting::Classic;
@@ -686,9 +690,9 @@ mod tests {
         c.keys.insert("tab.new".into(), "ctrl+t".into());
         let back: Config = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
         assert_eq!(back, c);
-        // What is missing from an old file turns nothing on.
-        let c: Config = toml::from_str("[text]\nsize = 20.0\n").unwrap();
-        assert_eq!((c.text.size, c.text.ligatures, c.commands.sticky), (20.0, false, false));
+        // What is missing from an old file turns nothing on, and what no longer exists does no harm.
+        let c: Config = toml::from_str("[text]\nsize = 20.0\n[commands]\nsticky = true\n").unwrap();
+        assert_eq!((c.text.size, c.text.ligatures, c.commands.marks), (20.0, false, false));
     }
 
     /// How it comes the first time: a file like this, whole, is the same as having none.
@@ -712,7 +716,7 @@ blur = true
 border_opacity = 0.35
 border_accent = false
 shadow = 0.6
-scheme = "mono"
+scheme = "bright"
 readable = false
 padding = 12.0
 [text]
@@ -741,7 +745,6 @@ shell = ""
 integration = true
 marks = true
 toolbar = true
-sticky = true
 notify = true
 notify_secs = 10.0
 remote_color = true
@@ -779,9 +782,11 @@ effect = "blocks"
 at = "text"
 finish = "check"
 [typing]
+colors = true
 suggest = true
 files = true
 tab = true
+fix = true
 strength = 0.45
 mask = "dots"
 mask_color = "accent"

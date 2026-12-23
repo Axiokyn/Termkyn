@@ -4,6 +4,7 @@
 pub mod cell;
 pub mod grid;
 pub mod image;
+pub mod ink;
 pub mod keys;
 mod pack;
 pub mod parser;

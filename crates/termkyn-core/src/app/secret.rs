@@ -142,7 +142,8 @@ impl App {
             let first = n.saturating_sub(mask::fits(cfg.mask, lock, room));
             let kind = if n == 0 { Mask::None } else { cfg.mask };
             let cells = mask::width(kind, lock, n - first).min(room as f32);
-            let (cw, ch) = (self.font.m.w, self.font.m.h);
+            let m = self.sizes.of(p.grown).m;
+            let (cw, ch) = (m.w, m.h);
             let (x, y) = p.term.cursor();
             let from = x - own;
             // The cursor goes after the last one.
@@ -187,7 +188,7 @@ impl App {
                 beat: age(s.beat),
                 born: age(s.since),
             };
-            let pm = marks.draw(&mut self.font, ((wide * cw) as u32, ch as u32), first);
+            let pm = marks.draw(self.sizes.of_mut(p.grown), ((wide * cw) as u32, ch as u32), first);
             s.frames += 1;
             let key = s.frames ^ 1 << 62;
             s.shine = pm.map(|pm| Shine { line, from, to: from + wide, fill: Fill::Art { pm, dy: 0, show: 1.0 }, key });

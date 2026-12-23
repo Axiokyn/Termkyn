@@ -467,7 +467,7 @@ fn the_big_preview_moves_and_stops() {
 /// the one the pointer leaves goes back to how it was.
 #[test]
 fn the_small_drawings_do_not_wait_for_the_big_one() {
-    let mut r = Rig::new(all_on(), 980.0, 900.0, true);
+    let mut r = Rig::new(all_on(), 980.0, 1200.0, true);
     r.w.ui.thumbs.still = false;
     r.settle();
     for page in [Page::Welcome, Page::Work, Page::Typing] {
@@ -489,7 +489,7 @@ fn the_small_drawings_do_not_wait_for_the_big_one() {
         ui::record_controls();
         r.w.ui.again = true;
         r.w.render(r.now);
-        let card = ui::take_controls().into_iter().find(|c| c.kind == "option" && c.rect.bottom() < 880.0);
+        let card = ui::take_controls().into_iter().find(|c| c.kind == "option" && c.rect.bottom() < 1180.0);
         let card = card.unwrap_or_else(|| panic!("{page:?}: no card in view")).rect;
         // With the big one halfway through, the pointer goes over a small one and leaves.
         r.w.motion(card.cx(), card.cy(), r.now);

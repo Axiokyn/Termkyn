@@ -499,6 +499,25 @@ fn typing(f: &mut Form, cfg: &mut Config) {
     if t.suggest || t.mask != Mask::None {
         f.stage("Typing", Art::Shot(Shot::Typing), 116.0, demo::TYPING);
     }
+    f.section("Colors");
+    f.toggle(
+        "Color what you type",
+        "Green if the command exists and red if it doesn’t, with its options and what is in quotes apart",
+        &mut t.colors,
+        Art::Shot(Shot::Ink),
+        |c| c.typing.colors = true,
+    );
+    if (t.colors || t.suggest) && !cfg.commands.integration {
+        f.y += 6.0;
+        f.note("Colors and suggestions need “Recognize commands”.");
+        f.toggle(
+            "Recognize commands",
+            "Knows where each one starts and how it ends. Applies to what you open from now on",
+            &mut cfg.commands.integration,
+            Art::Part(Part::Blocks),
+            |c| c.commands.integration = true,
+        );
+    }
     f.section("Suggestions");
     f.toggle(
         "Suggest the rest",
@@ -508,17 +527,6 @@ fn typing(f: &mut Form, cfg: &mut Config) {
         |c| c.typing.suggest = true,
     );
     if t.suggest {
-        if !cfg.commands.integration {
-            f.y += 6.0;
-            f.note("Suggestions need “Recognize commands”.");
-            f.toggle(
-                "Recognize commands",
-                "Knows where each one starts and how it ends. Applies to what you open from now on",
-                &mut cfg.commands.integration,
-                Art::Part(Part::Blocks),
-                |c| c.commands.integration = true,
-            );
-        }
         f.toggle(
             "Programs and files too",
             "Besides what you have already used, what is installed and what is in the folder",
@@ -532,6 +540,13 @@ fn typing(f: &mut Form, cfg: &mut Config) {
             &mut t.tab,
             Art::Part(Part::TabKey),
             |c| c.typing.tab = true,
+        );
+        f.toggle(
+            "Fix typos",
+            "If a command fails because it was misspelled, the next line suggests it well written",
+            &mut t.fix,
+            Art::Shot(Shot::Fix),
+            |c| c.typing.fix = true,
         );
         f.slider(
             "How visible they are",
@@ -821,13 +836,6 @@ fn commands(f: &mut Form, cfg: &mut Config) {
             &mut k.toolbar,
             Art::Shot(Shot::Toolbar),
             |c| c.commands.toolbar = true,
-        );
-        f.toggle(
-            "Keep the command in view",
-            "While you scroll a long output, its command stays at the top",
-            &mut k.sticky,
-            Art::Shot(Shot::Sticky),
-            |c| c.commands.sticky = true,
         );
         f.toggle(
             "Notify when it finishes",

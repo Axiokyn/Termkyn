@@ -44,6 +44,9 @@ background.
 - **Suggestions while you type** (bash and zsh; fish already has its own): after the cursor, dimmer,
   how the command could go on, from your history, programs and files. Tab or → accepts it, Ctrl + →
   takes one word at a time. With nothing suggested, Tab completes as always.
+- **Commands in color as you type them** (bash and zsh; fish already does it): green if the program
+  exists and red if it does not, with the options, the quotes and the comments apart. When one fails
+  because of a typo, the corrected one is suggested.
 - **Passwords covered your way**: when a program asks for one, each letter is covered with a shape
   (dots, stars, hearts, kittens and fourteen more, with four ways of coloring them). Or with a line
   that beats and does not show how many there are. Nothing you type is kept.
@@ -51,13 +54,13 @@ background.
   the plain block of any terminal.
 - **Commands it recognizes** (bash, zsh and fish, with nothing to configure): a green or red mark
   beside each one, with the error and how long it took. With the mouse over a command, buttons show
-  up to copy its output or repeat it, and when you scroll up a long output, the command it came from
-  stays in sight at the top.
+  up to copy its output or repeat it.
 - **Notifications**: when a long command ends while you are in another window. Clicking one takes you
   back to it.
 - **Care in plain sight**: the bar turns red as administrator and orange on another computer.
 - **Tabs and panes**: drag them, split them to the right or below, zoom them, and type in all of them
-  at once. On start it can reopen the ones from last time.
+  at once. Each pane keeps its own text size (Ctrl + wheel). On start it can reopen the ones from last
+  time.
 - **Drop-down**: a terminal that comes down from an edge with one key and hides by itself.
 - **An action finder** (Ctrl + Shift + P): typing two letters is enough to find anything, including
   the commands you already used.

@@ -209,6 +209,44 @@ pub struct TermFont {
     found: Vec<(Found, bool)>,
 }
 
+/// The letters of a window: one set for each size in use, because every pane can have its own.
+pub struct Sizes(Vec<(f32, TermFont)>);
+
+impl Sizes {
+    /// Only the chosen size, made by `make`: it takes how many points larger it has to be.
+    pub fn new(make: impl Fn(f32) -> TermFont) -> Sizes {
+        Sizes(vec![(0.0, make(0.0))])
+    }
+
+    /// Those that are needed now: the ones already there stay, and the rest go.
+    pub fn keep(&mut self, used: &[f32], make: impl Fn(f32) -> TermFont) {
+        self.0.retain(|(g, _)| *g == 0.0 || used.contains(g));
+        for g in used {
+            if !self.0.iter().any(|(k, _)| k == g) {
+                self.0.push((*g, make(*g)));
+            }
+        }
+    }
+
+    fn at(&self, grown: f32) -> usize {
+        self.0.iter().position(|(g, _)| *g == grown).unwrap_or(0)
+    }
+
+    pub fn of(&self, grown: f32) -> &TermFont {
+        &self.0[self.at(grown)].1
+    }
+
+    pub fn of_mut(&mut self, grown: f32) -> &mut TermFont {
+        let i = self.at(grown);
+        &mut self.0[i].1
+    }
+
+    /// Letters that were being looked for arrived.
+    pub fn poll(&mut self) -> bool {
+        self.0.iter_mut().fold(false, |any, (_, f)| f.poll() | any)
+    }
+}
+
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn next_generation() -> u64 {

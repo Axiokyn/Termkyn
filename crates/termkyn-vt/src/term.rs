@@ -13,6 +13,7 @@ use crate::parser::{Params, Parser, Sink};
 pub use osc::percent_decode;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
@@ -35,6 +36,8 @@ pub enum Event {
     CommandDone(u32),
     /// The program changed some color.
     Colors,
+    /// The folders where the shell looks for programs.
+    Path(String),
 }
 
 /// The progress a program reports (OSC 9;4).
@@ -278,6 +281,10 @@ pub struct Core {
     /// Size of a cell in pixels.
     pub cell_px: (u16, u16),
     pub decoders: Option<Decoders>,
+    /// The programs of the computer, in order, to color what is typed. `None`: it is left alone.
+    pub programs: Option<Arc<Vec<String>>>,
+    /// What the shell itself has, in order: its own commands, the aliases, the functions.
+    names: Vec<String>,
     images: kitty::Store,
     next_key: u64,
 }
@@ -328,6 +335,8 @@ impl Term {
                 progress: None,
                 cell_px: (8, 16),
                 decoders: None,
+                programs: None,
+                names: Vec::new(),
                 images: kitty::Store::default(),
                 next_key: 1,
             },
