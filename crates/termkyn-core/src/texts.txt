@@ -3800,6 +3800,13 @@ fr: Vert si la commande existe et rouge sinon, et à part ses options et ce qui 
 de: Grün, wenn es den Befehl gibt, sonst rot; Optionen und Text in Anführungszeichen extra
 it: Verde se il comando esiste e rosso se no, e a parte le sue opzioni e ciò che è tra virgolette
 
+en: With “No color” they come out gray: choose others in Colors and background › Text colors.
+es: Con «Sin color» salen en gris: elegí otros en Colores y fondo › Colores del texto.
+pt: Com “Sem cor” eles saem em cinza: escolha outros em Cores e fundo › Cores do texto.
+fr: Avec « Sans couleur », elles sortent en gris : choisis-en d’autres dans Couleurs et fond › Couleurs du texte.
+de: Mit „Ohne Farbe“ erscheinen sie grau: Wähle andere unter Farben und Hintergrund › Textfarben.
+it: Con «Senza colore» escono in grigio: scegline altri in Colori e sfondo › Colori del testo.
+
 en: Colors and suggestions need “Recognize commands”.
 es: Para los colores y las sugerencias hace falta «Reconocer los comandos».
 pt: Para as cores e as sugestões é preciso “Reconhecer os comandos”.

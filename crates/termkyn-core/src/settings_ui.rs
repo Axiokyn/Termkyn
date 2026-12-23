@@ -123,7 +123,8 @@ impl Default for Settings {
 const SIDEBAR_W: f32 = 236.0;
 /// Gap between the content panel and the edge of the window (right and bottom).
 const PANEL_GAP: f32 = 8.0;
-const PANEL_RADIUS: f32 = 12.0;
+/// What hides under the edges while there is more content that way fades over this height.
+const FADE_H: f32 = 18.0;
 /// The scrollbar strip, against the right edge of the panel.
 const BAR_LANE: f32 = 16.0;
 /// Minimum margin of the content on each side inside the panel.
@@ -312,20 +313,16 @@ impl Settings {
     ) -> (bool, Vec<Cmd>) {
         let mut cmds = Vec::new();
         p.clear();
-        // The window (without the shadow) and, inside, the content panel.
+        // The window (without the shadow), all of one tone: only the cards stand out.
         let win = self.chrome.window(p.width(), p.height());
-        let frame_bg = if pal.dark { Rgba::rgb8(0x26, 0x27, 0x2d) } else { Rgba::rgb8(0xe4, 0xe4, 0xea) };
         let panel_bg = panel_bg(pal);
-        self.chrome.paint_frame(p, win, frame_bg, pal);
+        self.chrome.paint_frame(p, win, panel_bg, pal);
         let panel = Rect::new(
             win.x + SIDEBAR_W,
             win.y + chrome::TOP_H,
             win.w - SIDEBAR_W - PANEL_GAP,
             win.h - chrome::TOP_H - PANEL_GAP,
         );
-        p.fill_rrect(panel, PANEL_RADIUS, panel_bg);
-        let edge = if pal.dark { Rgba::WHITE.with_alpha(0.05) } else { Rgba::BLACK.with_alpha(0.07) };
-        p.stroke_rrect(panel.inset(0.5), PANEL_RADIUS - 0.5, 1.0, edge);
 
         self.again = false;
         let now = self.now.filter(|_| cfg.general.animations);
@@ -511,6 +508,17 @@ impl Settings {
                 self.again |= self.scroll != before;
             }
             ui.p.set_clip(None);
+            // With no line to cut the content, it fades: that also tells there is more.
+            let more = (self.content_h - view.h - shown).max(0.0);
+            let clear = panel_bg.with_alpha(0.0);
+            if shown > 0.0 {
+                let r = Rect::new(cx, view.y, cw, FADE_H);
+                ui.p.fill_rrect_vgrad(r, 0.0, panel_bg.with_alpha((shown / FADE_H).min(1.0)), clear);
+            }
+            if more > 0.0 {
+                let r = Rect::new(cx, view.bottom() - FADE_H, cw, FADE_H);
+                ui.p.fill_rrect_vgrad(r, 0.0, clear, panel_bg.with_alpha((more / FADE_H).min(1.0)));
+            }
             changed |= ui.changed;
             self.bar.paint(ui.p, pal, &bar_input, lane, view.h, self.content_h, shown);
         }

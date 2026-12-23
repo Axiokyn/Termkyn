@@ -745,3 +745,39 @@ fn a_monkey_in_the_settings() {
         Ok(())
     });
 }
+
+/// Behind the cards there is a single tone: no box around the content and no line.
+#[test]
+fn one_tone_behind_the_cards() {
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        let mut c = all_on();
+        c.general.theme_mode = mode;
+        let r = Rig::new(c, 980.0, 700.0, true);
+        let m = r.w.ui.chrome.margin();
+        let pm = r.w.pixmap().unwrap();
+        let at = |x: f32, y: f32| pm.pixel(x as u32, y as u32).unwrap();
+        let tone = at(m + SIDEBAR_W + 10.0, m + 300.0);
+        // From the sections to the cards, and from the title to the bottom edge.
+        let across = (0..CONTENT_X as i32 + 6).map(|i| at(m + SIDEBAR_W - 8.0 + i as f32, m + 300.0));
+        let down = (4..700 - 2 * m as i32 - 4).map(|i| at(m + SIDEBAR_W + 10.0, m + i as f32));
+        let odd: Vec<_> = across.chain(down).filter(|p| *p != tone).collect();
+        assert!(odd.is_empty(), "{mode:?}: {tone:?} is not {odd:?}");
+    }
+}
+
+/// A preview shows its option, not how wide the margin around the text is: with a wide one its
+/// command was cut or went on below.
+#[test]
+fn previews_do_not_depend_on_the_margin() {
+    use crate::app::demo::{Shot, shot};
+    let sys = SystemLook { dark: true, accent: None };
+    let fonts = Fonts::load();
+    let draw = |s: Shot, padding: f32| {
+        let mut c = all_on();
+        c.look.padding = padding;
+        shot(s, &c, &sys, &fonts, (104.0, 60.0), 1.5, None).unwrap().0.pix
+    };
+    for s in [Shot::Ink, Shot::Fix, Shot::Ghost, Shot::GhostFile, Shot::GhostFaint, Shot::Colors] {
+        assert!(draw(s, 4.0).data() == draw(s, 40.0).data(), "{s:?}");
+    }
+}

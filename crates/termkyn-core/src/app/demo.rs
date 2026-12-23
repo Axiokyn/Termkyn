@@ -341,6 +341,11 @@ fn build(
     if !matches!(s, Shot::Letters | Shot::Lines) {
         cfg.text.size = 12.0;
     }
+    let window = matches!(s, Shot::Window | Shot::Shadow | Shot::Corner | Shot::Bell | Shot::Root);
+    if !window {
+        // With a wide margin the text no longer fit, and it was cut or went on below.
+        cfg.look.padding = Config::default().look.padding;
+    }
     // How much it is shrunk: up close, 15 letters fit.
     let k = match s {
         Shot::Window | Shot::Shadow => w / 300.0,
@@ -349,7 +354,10 @@ fn build(
         Shot::PasteAsk | Shot::CloseAsk => w / 420.0,
         Shot::Toolbar => w / 190.0,
         Shot::Marks | Shot::Split => w / 260.0,
-        Shot::Ghost | Shot::GhostFaint | Shot::GhostFile | Shot::Ink | Shot::Fix => w / 125.0,
+        Shot::Ghost | Shot::GhostFaint | Shot::GhostFile => w / 125.0,
+        // The whole command in one row, with room for the cursor.
+        Shot::Ink => w / 155.0,
+        Shot::Fix => w / 140.0,
         Shot::Mask => w / 72.0,
         Shot::MaskColor => w / 96.0,
         Shot::Lock => w / 84.0,
@@ -368,7 +376,6 @@ fn build(
     };
     let (vw, vh) = (w / k, h / k);
     let top = chrome::TABS_H;
-    let window = matches!(s, Shot::Window | Shot::Shadow | Shot::Corner | Shot::Bell | Shot::Root);
     let size = match s {
         Shot::Window | Shot::Shadow => (vw - 36.0, vh - 30.0),
         Shot::Corner | Shot::Bell | Shot::Root => (vw * 2.0, vh * 2.0),
@@ -566,8 +573,11 @@ fn build(
         Shot::Typing => {
             // Here the update is only the excuse: without its card.
             d.a.cfg.work.card = false;
+            // Two samples side by side, not a pane in use and another at rest.
+            d.a.cfg.tabs.dim = false;
             d.a.split(true);
             d.draw();
+            d.a.dividers.clear();
             let ask = tr("Password");
             d.say(&format!("{}sudo dnf upgrade\r\n\x1b]133;C\x07{ask}: \x1b[?25l", prompt()));
             let first = d.a.tab().map(|t| t.root.leaves()[0]);

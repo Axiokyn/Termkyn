@@ -507,6 +507,11 @@ fn typing(f: &mut Form, cfg: &mut Config) {
         Art::Shot(Shot::Ink),
         |c| c.typing.colors = true,
     );
+    if t.colors && cfg.look.scheme == Scheme::Mono {
+        f.y += 6.0;
+        f.note("With “No color” they come out gray: choose others in Colors and background › Text colors.");
+        f.y += 6.0;
+    }
     if (t.colors || t.suggest) && !cfg.commands.integration {
         f.y += 6.0;
         f.note("Colors and suggestions need “Recognize commands”.");
