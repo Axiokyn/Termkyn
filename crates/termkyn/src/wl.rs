@@ -103,6 +103,7 @@ struct Win {
     /// What the compositor said last time (without the shadow).
     size: Option<(f32, f32)>,
     bounds: Option<(f32, f32)>,
+    tiled: bool,
     state: WindowState,
     configured: bool,
     shape: Option<Shape>,
@@ -128,7 +129,14 @@ impl Win {
     }
 
     fn conf(&self) -> Ev {
-        let c = Conf { size: self.size, whole: false, bounds: self.bounds, scale: self.scale(), state: self.state };
+        let c = Conf {
+            size: self.size,
+            whole: false,
+            bounds: self.bounds,
+            scale: self.scale(),
+            tiled: self.tiled,
+            state: self.state,
+        };
         Ev::Configure(self.id, c)
     }
 }
@@ -445,6 +453,9 @@ impl Screen for Wayland {
                     a.activate::<State>(w.wl_surface(), t.clone());
                 }
                 s.icon.set(w.xdg_toplevel(), &s.shm, &s.qh);
+                if spec.maximized {
+                    w.set_maximized();
+                }
                 w.commit();
                 Role::Window(w)
             }
@@ -461,6 +472,7 @@ impl Screen for Wayland {
             int_scale,
             size: None,
             bounds: None,
+            tiled: false,
             state: WindowState::default(),
             configured: false,
             shape: None,

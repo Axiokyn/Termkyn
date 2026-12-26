@@ -59,6 +59,8 @@ pub struct Conf {
     /// The largest that fits on the screen.
     pub bounds: Option<(f32, f32)>,
     pub scale: f32,
+    /// Against an edge of the screen: the desktop chose that size.
+    pub tiled: bool,
     pub state: WindowState,
 }
 
@@ -70,6 +72,7 @@ pub struct Spec {
     /// Width and height, without the shadow; and the minimum.
     pub size: (f32, f32),
     pub min: (f32, f32),
+    pub maximized: bool,
     /// Permission to come to the front (it comes from whoever opened it).
     pub token: Option<String>,
 }

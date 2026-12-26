@@ -1,6 +1,7 @@
 //! What stays outside the window: opening links, notifications, images, and what is remembered
 //! from one time to the next.
 
+use crate::place::Place;
 use rustix::fs::inotify;
 use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
@@ -223,7 +224,16 @@ pub fn write_session(tabs: &[(String, Option<String>)]) {
     keep("tabs", &tabs.iter().map(line).collect::<String>());
 }
 
-/// Columns and rows of a new window.
+/// The size of the last window, if somebody ever chose one.
+pub fn read_place() -> Option<Place> {
+    Place::parse(&std::fs::read_to_string(state("window")).ok()?)
+}
+
+pub fn write_place(p: Place) {
+    keep("window", &p.text());
+}
+
+/// Columns and rows of a new window, until somebody gives it another size.
 pub fn cells() -> (usize, usize) {
     (100, 28)
 }

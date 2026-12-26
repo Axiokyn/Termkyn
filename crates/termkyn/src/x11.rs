@@ -249,7 +249,7 @@ impl X11 {
         let Some(w) = self.win(id) else { return };
         w.state.flat = flat;
         let size = (f32::from(w.size.0) / scale, f32::from(w.size.1) / scale);
-        let c = Conf { size: Some(size), whole: true, bounds: None, scale, state: w.state };
+        let c = Conf { size: Some(size), whole: true, bounds: None, scale, tiled: false, state: w.state };
         self.evs.push(Ev::Configure(id, c));
     }
 
@@ -597,6 +597,9 @@ impl X11 {
                 a._NET_WM_STATE_SKIP_TASKBAR,
                 a._NET_WM_STATE_SKIP_PAGER,
             ];
+            set32(a._NET_WM_STATE, AtomEnum::ATOM, &st)?;
+        } else if spec.maximized {
+            let st = [a._NET_WM_STATE_MAXIMIZED_VERT, a._NET_WM_STATE_MAXIMIZED_HORZ];
             set32(a._NET_WM_STATE, AtomEnum::ATOM, &st)?;
         }
         if let Some(t) = &spec.token {

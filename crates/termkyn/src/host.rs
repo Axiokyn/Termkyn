@@ -2,6 +2,7 @@
 
 use crate::install;
 use crate::out;
+use crate::place::{Place, Sizes};
 use crate::pty::{Done, Pty};
 use crate::screen::{Conf, Ev, Kindw, Ready, Screen, Shape, Spec, WinId};
 use crate::shell;
@@ -91,9 +92,7 @@ struct Win {
     view: View,
     /// The last thing the desktop said, and what size it ended up with (without the shadow).
     conf: Option<Conf>,
-    size: (f32, f32),
-    /// The one from before maximizing.
-    free: (f32, f32),
+    size: Sizes,
     shape: Option<Shape>,
     pointer: Pointer,
     /// Changes that could not be shown yet.
@@ -156,6 +155,8 @@ pub struct Host {
     pub ipc: Option<std::os::unix::net::UnixListener>,
     next_id: WinId,
     session_at: Option<f64>,
+    /// The size of the last window, not saved yet.
+    place: Option<Place>,
     /// What was chosen in the settings and not saved yet.
     wanted: Option<Config>,
     /// From when what is being dragged can be applied again.
@@ -243,6 +244,7 @@ impl Host {
             ipc: None,
             next_id: 1,
             session_at: None,
+            place: None,
             wanted: None,
             live_at: 0.0,
             hidden_at: f64::MIN,
@@ -354,11 +356,16 @@ impl Host {
         }
         let (w, h) = app.natural(out::cells().0, out::cells().1);
         let m = 2.0 * app.chrome.margin();
-        let size = (w - m, h - m);
+        let min = (240.0, TABS_H + 60.0);
+        // As the last one was left. Maximized, only if there is no other: it would cover it.
+        let last = if o.dropdown { None } else { self.place.or_else(out::read_place) };
+        let size = last.map_or((w - m, h - m), |p| (p.size.0.max(min.0), p.size.1.max(min.1)));
+        let alone = !self.wins.iter().any(|w| w.app().is_some_and(|a| !a.dropdown));
+        let maximized = alone && last.is_some_and(|p| p.maximized);
         let id = self.next_id;
         self.next_id += 1;
         let kind = if o.dropdown { drop_kind(&self.cfg) } else { Kindw::Window };
-        let spec = Spec { title: "Termkyn".into(), kind, size, min: (240.0, TABS_H + 60.0), token: o.token };
+        let spec = Spec { title: "Termkyn".into(), kind, size, min, maximized, token: o.token };
         self.add(id, View::Term(Box::new(app)), &spec);
     }
 
@@ -368,8 +375,7 @@ impl Host {
             id,
             view,
             conf: None,
-            size: spec.size,
-            free: spec.size,
+            size: Sizes::new(spec.size),
             shape: None,
             pointer: Pointer::Arrow,
             owed: Vec::new(),
@@ -395,7 +401,8 @@ impl Host {
         let id = self.next_id;
         self.next_id += 1;
         let title = trf!("{} Settings", "Termkyn");
-        let spec = Spec { title, kind: Kindw::Window, size: settings_ui::SIZE, min: settings_ui::MIN, token };
+        let (size, min) = (settings_ui::SIZE, settings_ui::MIN);
+        let spec = Spec { title, kind: Kindw::Window, size, min, maximized: false, token };
         self.add(id, View::Settings(Box::new(win)), &spec);
     }
 
@@ -682,29 +689,30 @@ impl Host {
             return;
         }
         w.conf = Some(c);
+        let left = w.size.chosen(w.maximized);
         (w.maximized, w.fullscreen) = (c.state.maximized, c.state.fullscreen);
         w.view.face_mut().set_window(c.state);
         let m = 2.0 * w.view.face().chrome().margin();
-        let mut size = match c.size {
-            Some((a, b)) if c.whole => (a - m, b - m),
-            Some(s) => s,
-            // It goes back to its previous size, without exceeding the screen.
-            None => match c.bounds {
-                Some(b) if first => (w.free.0.min(b.0 - 20.0), w.free.1.min(b.1 - 20.0)),
-                _ => w.free,
-            },
-        };
-        size = (size.0.max(120.0), size.1.max(80.0));
-        w.size = size;
-        if !c.state.maximized && !c.state.fullscreen {
-            w.free = size;
-        }
+        w.size.configure(&c, m, now());
+        let size = w.size.now;
         w.view.face_mut().resize(size.0 + m, size.1 + m, c.scale);
         if first {
             // The desktop has nothing of it yet, even if the drawing is the same as before hiding.
             w.owed = vec![w.all()];
         }
+        if w.size.chosen(w.maximized) != left {
+            self.remember(i);
+        }
         self.shapes();
+    }
+
+    /// The next window opens with the size of this one, if somebody changed it.
+    fn remember(&mut self, i: usize) {
+        let w = &self.wins[i];
+        if let Some(p) = w.size.chosen(w.maximized).filter(|_| w.app().is_some_and(|a| !a.dropdown)) {
+            self.place = Some(p);
+            self.session_at.get_or_insert(now() + 2.0);
+        }
     }
 
     /// Tells the desktop which part is window and which part is shadow.
@@ -716,7 +724,7 @@ impl Host {
             }
             let c = w.view.face().chrome();
             let m = 2.0 * c.margin();
-            let size = (w.size.0 + m, w.size.1 + m);
+            let size = (w.size.now.0 + m, w.size.now.1 + m);
             let window = c.window(size.0, size.1);
             // The drop-down is not resized: around it, clicks belong to whatever is behind.
             let drop = w.app().is_some_and(|a| a.dropdown);
@@ -932,10 +940,14 @@ impl Host {
                 self.screen.fullscreen(win, on);
             }
             Cmd::Close => {
+                let at = self.wins.iter().position(|w| w.id == win);
+                if let Some(i) = at {
+                    self.remember(i);
+                }
                 if self.wins.len() == 1 {
                     self.save_session();
                 }
-                if let Some(i) = self.wins.iter().position(|w| w.id == win) {
+                if let Some(i) = at {
                     let w = self.wins.remove(i);
                     if let Some(a) = w.app() {
                         out::write_used(&a.used);
@@ -973,6 +985,9 @@ impl Host {
     }
 
     fn save_session(&mut self) {
+        if let Some(p) = self.place.take() {
+            out::write_place(p);
+        }
         if let Some(a) = self.wins.iter().filter_map(Win::app).find(|a| !a.dropdown) {
             if self.cfg.tabs.restore {
                 out::write_session(&a.session());
@@ -1114,8 +1129,9 @@ impl Host {
         let spec = Spec {
             title: "Termkyn".into(),
             kind: drop_kind(&self.cfg),
-            size: w.size,
+            size: w.size.now,
             min: (240.0, TABS_H + 60.0),
+            maximized: false,
             token,
         };
         self.screen.open(id, &spec);

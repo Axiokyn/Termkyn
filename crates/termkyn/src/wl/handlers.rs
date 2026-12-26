@@ -77,6 +77,8 @@ impl WindowHandler for State {
         let side = |v: Option<NonZeroU32>| v.map(|v| v.get() as f32);
         w.size = side(c.new_size.0).zip(side(c.new_size.1));
         w.bounds = c.suggested_bounds.map(|(a, b)| (a as f32, b as f32)).filter(|b| b.0 > 0.0 && b.1 > 0.0);
+        // `is_tiled` wants the four edges at once.
+        w.tiled = c.is_tiled_left() || c.is_tiled_right() || c.is_tiled_top() || c.is_tiled_bottom();
         w.state.maximized = c.is_maximized();
         w.state.fullscreen = c.is_fullscreen();
         w.state.csd = c.decoration_mode == DecorationMode::Client;

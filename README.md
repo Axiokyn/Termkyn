@@ -60,7 +60,7 @@ background.
 - **Care in plain sight**: the bar turns red as administrator and orange on another computer.
 - **Tabs and panes**: drag them, split them to the right or below, zoom them, and type in all of them
   at once. Each pane keeps its own text size (Ctrl + wheel). On start it can reopen the ones from last
-  time.
+  time, and the window opens with the size it was left with.
 - **Drop-down**: a terminal that comes down from an edge with one key and hides by itself.
 - **An action finder** (Ctrl + Shift + P): typing two letters is enough to find anything, including
   the commands you already used.

@@ -5,6 +5,7 @@ mod install;
 mod ipc;
 mod kbd;
 mod out;
+mod place;
 mod pty;
 mod screen;
 mod shell;
