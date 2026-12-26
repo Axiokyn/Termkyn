@@ -420,8 +420,11 @@ fn build(
         Shot::Lines => d.say(&format!("\x1b[?25l{}\r\n{}\r\n{}", tr("one line"), tr("one more"), tr("another"))),
         Shot::Ligatures => d.say("\x1b[?25la -> b => c\r\nx != y <= z"),
         Shot::Bold => {
-            let (b, r, g) = (tr("blue"), tr("red"), tr("green"));
-            d.say(&format!("\x1b[?25l\x1b[34m{b}\r\n\x1b[1;34m{b}\x1b[0m\r\n\x1b[1;31m{r} \x1b[1;32m{g}\x1b[0m"));
+            // Like an update: the new version comes in bold, and the old one does not.
+            let (r, b) = (tr("red"), tr("blue"));
+            d.say(&format!(
+                "\x1b[?25l\x1b[32mtux\x1b[0m \x1b[1m7.3.11\x1b[0m\r\n  ← 7.3.9\r\n\x1b[1;31m{r} \x1b[1;34m{b}\x1b[0m"
+            ));
         }
         Shot::Cursor | Shot::Thickness => d.say("Aa"),
         Shot::Blink | Shot::AccentCursor => {

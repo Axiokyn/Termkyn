@@ -6,7 +6,6 @@ use super::draw::HALO;
 use super::input::Spot;
 use super::*;
 use crate::anim::ease_out_cubic;
-use crate::color::Rgba;
 use crate::config::{Finish, WorkAt};
 use crate::effects::{self, PARTY, Scene};
 use crate::geom::{Rect, clamp01, lerp};
@@ -411,7 +410,7 @@ impl App {
         let out = ended.map_or(1.0, |t| if anim { clamp01((stay - t) / FADE as f32) } else { 1.0 });
         let show = ease_out_cubic(age(j.since.unwrap_or(now))).min(out);
         let r = place.translate(0.0, (1.0 - show) * from);
-        let base = if pal.dark { Rgba::rgb8(0x27, 0x28, 0x2e) } else { Rgba::rgb8(0xfb, 0xfb, 0xfd) };
+        let base = pal.panel;
         let good = ended.is_some() && !j.bad();
         let accent = if j.bad() {
             pal.bad

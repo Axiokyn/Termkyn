@@ -16,7 +16,7 @@ pub(crate) mod work;
 
 use crate::actions::{Action, Keymap};
 use crate::chrome::{self, ButtonStyle, Chrome, ResizeEdge, WinButton};
-use crate::config::{Bell, Config, OpenWith};
+use crate::config::{Bell, BoldColor, Config, OpenWith};
 use crate::field::Field;
 use crate::geom::Rect;
 use crate::gfx::Res;
@@ -32,7 +32,7 @@ use crate::text::Fonts;
 use crate::theme::{self, Palette, SystemLook};
 use crate::trf;
 use crate::ui::Input;
-use crate::view::{Area, Tones};
+use crate::view::{Area, Bold, Tones};
 use crate::xdg;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1550,7 +1550,11 @@ impl App {
             bad: pal.bad,
             busy: pal.warn,
             readable: self.cfg.look.readable,
-            bold_bright: self.cfg.text.bold_bright,
+            bold: match self.cfg.text.bold {
+                BoldColor::Color => Bold::Ink(pal.bold.bytes()),
+                BoldColor::Bright => Bold::Bright,
+                BoldColor::Same => Bold::Same,
+            },
             strength: if focus || !self.cfg.tabs.dim { 1.0 } else { 0.66 },
             marks: self.cfg.commands.marks,
         }

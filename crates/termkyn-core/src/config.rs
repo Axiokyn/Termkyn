@@ -53,9 +53,28 @@ choice_enum!(
 );
 choice_enum!(BgStyle { Glass => "Glass", Acrylic => "Acrylic", Solid => "Solid", Gradient => "Gradient" });
 choice_enum!(
+    /// The color of the window: its background, the menus and the settings.
+    WindowColors {
+        /// The background that comes with the text colors.
+        Text => "Same as the text",
+        Breeze => "Breeze",
+        Contrast => "Contrast",
+        Graphite => "Graphite",
+        Night => "Night",
+        Frost => "Frost",
+        Ocean => "Ocean",
+        Forest => "Forest",
+        Grape => "Grape",
+        Earth => "Earth",
+        Own => "Your own",
+    }
+);
+choice_enum!(
     /// The colors programs write with.
     Scheme {
         Bright => "Bright",
+        /// KDE's, the ones in Konsole.
+        Breeze => "Breeze",
         Own => "Termkyn",
         Night => "Night",
         Pastel => "Pastel",
@@ -64,6 +83,18 @@ choice_enum!(
         Neon => "Neon",
         Sun => "Solar",
         Mono => "No color",
+        /// The ones in `OwnColors`.
+        Custom => "Your own",
+    }
+);
+choice_enum!(
+    /// What bold text gets besides thicker letters.
+    BoldColor {
+        /// What has no color of its own gets one, like in Konsole.
+        Color => "In color",
+        /// The colors get their lighter version.
+        Bright => "Brighter",
+        Same => "Same as the text",
     }
 );
 choice_enum!(
@@ -225,8 +256,8 @@ impl Default for General {
 #[serde(default)]
 pub struct Look {
     pub background: BgStyle,
-    /// The background is the one from the chosen colors; otherwise, the ones below.
-    pub bg_from_scheme: bool,
+    pub window: WindowColors,
+    /// The background with `WindowColors::Own`.
     pub bg_dark: Rgba,
     pub bg_light: Rgba,
     pub bg_opacity: f32,
@@ -245,7 +276,7 @@ impl Default for Look {
     fn default() -> Self {
         Look {
             background: BgStyle::Glass,
-            bg_from_scheme: true,
+            window: WindowColors::Text,
             bg_dark: Rgba::rgb8(0x1a, 0x1b, 0x21),
             bg_light: Rgba::rgb8(0xf6, 0xf6, 0xfa),
             bg_opacity: 1.0,
@@ -260,6 +291,51 @@ impl Default for Look {
     }
 }
 
+/// The text colors with `Scheme::Custom`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnColors {
+    /// The ones it started from: the background and the grays are still theirs.
+    pub base: Scheme,
+    pub text: Rgba,
+    pub bold: Rgba,
+    pub red: Rgba,
+    pub green: Rgba,
+    pub yellow: Rgba,
+    pub blue: Rgba,
+    pub purple: Rgba,
+    pub cyan: Rgba,
+}
+
+impl Default for OwnColors {
+    fn default() -> Self {
+        OwnColors::of(Scheme::Bright, true)
+    }
+}
+
+impl OwnColors {
+    /// Text, bold and the six colors in the order of the terminal.
+    pub fn inks(&self) -> [Rgba; 8] {
+        [self.text, self.bold, self.red, self.green, self.yellow, self.blue, self.purple, self.cyan]
+    }
+
+    /// The ones of a scheme, to change them from there.
+    pub fn of(base: Scheme, dark: bool) -> OwnColors {
+        let (c, bold) = crate::theme::colors(base, dark);
+        OwnColors {
+            base,
+            text: hex(c.fg),
+            bold: hex(bold),
+            red: hex(c.c[1]),
+            green: hex(c.c[2]),
+            yellow: hex(c.c[3]),
+            blue: hex(c.c[4]),
+            purple: hex(c.c[5]),
+            cyan: hex(c.c[6]),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Text {
@@ -269,8 +345,7 @@ pub struct Text {
     /// Row height (1 = the font's).
     pub line_height: f32,
     pub ligatures: bool,
-    /// Bold also gets the brighter color.
-    pub bold_bright: bool,
+    pub bold: BoldColor,
     pub cursor: CursorStyle,
     /// How thick the cursors made of lines are, in points.
     pub cursor_width: f32,
@@ -287,7 +362,8 @@ impl Default for Text {
             size: 12.0,
             line_height: 1.0,
             ligatures: false,
-            bold_bright: false,
+            // The only one that comes on for an old file too: it was asked for.
+            bold: BoldColor::Color,
             cursor: CursorStyle::Block,
             cursor_width: 2.0,
             blink: false,
@@ -514,6 +590,7 @@ impl Default for Typing {
 pub struct Config {
     pub general: General,
     pub look: Look,
+    pub own_colors: OwnColors,
     pub text: Text,
     pub r#use: Use,
     pub commands: Commands,
@@ -589,6 +666,32 @@ impl Config {
         c
     }
 
+    fn parse(text: &str) -> Result<Config, toml::de::Error> {
+        let mut c: Config = toml::from_str(text)?;
+        // Two toggles that are now one more option among several.
+        if (text.contains("bg_from_scheme") || text.contains("bold_bright"))
+            && let Ok(t) = text.parse::<toml::Table>()
+        {
+            let at = |group: &str, key: &str| t.get(group).and_then(|g| g.get(key));
+            if at("look", "bg_from_scheme").and_then(|v| v.as_bool()) == Some(false) && at("look", "window").is_none() {
+                c.look.window = WindowColors::Own;
+            }
+            if at("text", "bold_bright").and_then(|v| v.as_bool()) == Some(true) && at("text", "bold").is_none() {
+                c.text.bold = BoldColor::Bright;
+            }
+        }
+        c.sanitize();
+        Ok(c)
+    }
+
+    /// Chooses the text colors. The first time, your own start from the ones there were.
+    pub fn pick_scheme(&mut self, to: Scheme) {
+        if to == Scheme::Custom && self.look.scheme != to && self.own_colors == OwnColors::default() {
+            self.own_colors = OwnColors::of(self.look.scheme, true);
+        }
+        self.look.scheme = to;
+    }
+
     /// Reads the configuration without touching the file (when it changes from outside).
     pub fn read(path: &Path) -> Result<Config, String> {
         let text = match std::fs::read_to_string(path) {
@@ -596,21 +699,15 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::factory()),
             Err(e) => return Err(trf!("Could not read {}: {}", path.display(), e)),
         };
-        let mut c: Config =
-            toml::from_str(&text).map_err(|e| trf!("There is an error in {}: {}", path.display(), e))?;
-        c.sanitize();
-        Ok(c)
+        Config::parse(&text).map_err(|e| trf!("There is an error in {}: {}", path.display(), e))
     }
 
     /// Reads the configuration at startup. If the file is broken, moves it aside to `.bad` and uses
     /// the factory values. The `bool` tells whether it already existed.
     pub fn load_from(path: &Path, dokyn: &Path) -> (Config, Option<String>, bool) {
         match std::fs::read_to_string(path) {
-            Ok(text) => match toml::from_str::<Config>(&text) {
-                Ok(mut c) => {
-                    c.sanitize();
-                    (c, None, true)
-                }
+            Ok(text) => match Config::parse(&text) {
+                Ok(c) => (c, None, true),
                 Err(e) => {
                     let bad = path.with_extension("toml.bad");
                     let _ = std::fs::rename(path, &bad);
@@ -652,6 +749,10 @@ impl Config {
     pub fn sanitize(&mut self) {
         fn fit(v: &mut f32, def: f32, min: f32, max: f32) {
             *v = if v.is_finite() { *v } else { def }.clamp(min, max);
+        }
+        // There is nothing under your own but one of the others.
+        if self.own_colors.base == Scheme::Custom {
+            self.own_colors.base = Scheme::Bright;
         }
         let l = &mut self.look;
         fit(&mut l.bg_opacity, 0.94, 0.0, 1.0);
@@ -708,7 +809,7 @@ window_buttons = "block"
 animations = true
 [look]
 background = "solid"
-bg_from_scheme = true
+window = "text"
 bg_dark = "#1a1b21"
 bg_light = "#f6f6fa"
 bg_opacity = 1.0
@@ -719,12 +820,22 @@ shadow = 0.6
 scheme = "bright"
 readable = false
 padding = 12.0
+[own_colors]
+base = "bright"
+text = "#cacaca"
+bold = "#5da9f6"
+red = "#ff615a"
+green = "#b1e969"
+yellow = "#ebd99c"
+blue = "#5da9f6"
+purple = "#e86aff"
+cyan = "#82fff7"
 [text]
 font = ""
 size = 12.0
 line_height = 1.0
 ligatures = true
-bold_bright = false
+bold = "color"
 cursor = "block"
 cursor_width = 2.0
 blink = false
@@ -797,6 +908,35 @@ lock = true
         // And no option is missing from the list above.
         let keys = |t: &str| t.lines().filter(|l| l.contains(" = ")).count();
         assert_eq!(keys(text), keys(&toml::to_string_pretty(&c).unwrap()));
+    }
+
+    /// The two toggles there used to be are kept as the option they became.
+    #[test]
+    fn old_toggles() {
+        let c = Config::parse("[look]\nbg_from_scheme = false\n[text]\nbold_bright = true\n").unwrap();
+        assert_eq!((c.look.window, c.text.bold), (WindowColors::Own, BoldColor::Bright));
+        let c = Config::parse("[look]\nbg_from_scheme = true\n[text]\nbold_bright = false\n").unwrap();
+        assert_eq!((c.look.window, c.text.bold), (WindowColors::Text, BoldColor::Color));
+        // What was chosen later wins.
+        let t = "[look]\nbg_from_scheme = false\nwindow = \"contrast\"\n[text]\nbold_bright = true\nbold = \"same\"\n";
+        let c = Config::parse(t).unwrap();
+        assert_eq!((c.look.window, c.text.bold), (WindowColors::Contrast, BoldColor::Same));
+    }
+
+    /// Your own colors start from the ones there were, once: changing back and forth keeps them.
+    #[test]
+    fn own_colors_start_from_the_chosen_ones() {
+        let mut c = Config::factory();
+        c.pick_scheme(Scheme::Neon);
+        c.pick_scheme(Scheme::Custom);
+        assert_eq!(c.own_colors, OwnColors::of(Scheme::Neon, true));
+        c.own_colors.green = Rgba::WHITE;
+        c.pick_scheme(Scheme::Sun);
+        c.pick_scheme(Scheme::Custom);
+        assert_eq!((c.own_colors.base, c.own_colors.green), (Scheme::Neon, Rgba::WHITE));
+        c.own_colors.base = Scheme::Custom;
+        c.sanitize();
+        assert_eq!(c.own_colors.base, Scheme::Bright);
     }
 
     #[test]

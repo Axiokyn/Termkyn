@@ -67,6 +67,8 @@ background.
 - **Links and files**: with Ctrl and a click, or with the keyboard (Ctrl + Shift + L).
 - **Safe pasting**: if it is several lines, it first shows what is about to be pasted.
 - **Copying with Ctrl+C**: with text selected, it copies; otherwise, it stops the program as always.
+- **Your colors**: those of the window and those of the text are chosen separately, from a ready set
+  or one by one. Bold text, like the new versions in an update, has its own color.
 - **Images in the text** (Kitty, iTerm2 and Sixel protocols), Nerd Fonts icons, ligatures, color
   emoji, every kind of underline and the full keyboard for editors.
 - **Settings you can see**: each option says in one sentence what it does and has its own drawing,

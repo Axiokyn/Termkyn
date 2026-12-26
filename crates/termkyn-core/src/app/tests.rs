@@ -2,7 +2,7 @@
 //! checked.
 
 use super::*;
-use crate::config::{BgStyle, Effect, Greeting, ThemeMode, WindowButtons, WorkAt};
+use crate::config::{BgStyle, Effect, Greeting, Scheme, ThemeMode, WindowButtons, WindowColors, WorkAt};
 use crate::ui;
 use termkyn_vt::keys::{Button, Input as KeyIn, Key, Kind, Mods};
 
@@ -242,11 +242,11 @@ fn it_shows() {
 
 #[test]
 fn it_shows_in_light_and_other_styles() {
-    for (i, (bg, b)) in [
-        (BgStyle::Glass, WindowButtons::Lights),
-        (BgStyle::Acrylic, WindowButtons::Chip),
-        (BgStyle::Gradient, WindowButtons::Stroke),
-        (BgStyle::Solid, WindowButtons::Block),
+    for (i, (bg, b, window, scheme)) in [
+        (BgStyle::Glass, WindowButtons::Lights, WindowColors::Text, Scheme::Bright),
+        (BgStyle::Acrylic, WindowButtons::Chip, WindowColors::Grape, Scheme::Night),
+        (BgStyle::Gradient, WindowButtons::Stroke, WindowColors::Earth, Scheme::Breeze),
+        (BgStyle::Solid, WindowButtons::Block, WindowColors::Ocean, Scheme::Breeze),
     ]
     .into_iter()
     .enumerate()
@@ -254,10 +254,13 @@ fn it_shows_in_light_and_other_styles() {
         let mut c = Config::factory();
         c.general.theme_mode = if i % 2 == 0 { ThemeMode::Light } else { ThemeMode::Dark };
         (c.look.background, c.general.window_buttons) = (bg, b);
+        (c.look.window, c.look.scheme) = (window, scheme);
         let mut r = Rig::new(c, 760.0, 420.0, 1.5);
         r.feed(&session());
         r.key("ctrl+shift+t");
         r.feed(&session());
+        let (x, y) = r.cell(12, 3);
+        r.click_with(Button::Right, x, y);
         r.save(&format!("style-{i}"));
         r.check("style");
     }
@@ -423,6 +426,26 @@ fn links_and_more() {
     r.settle();
     r.check("unfocused");
     r.save("unfocused");
+}
+
+/// The close button lights up over its whole height and nothing below: there the bar goes on.
+#[test]
+fn close_button_under_the_mouse() {
+    let scale = 1.5;
+    let mut r = Rig::new(Config::factory(), 760.0, 420.0, scale);
+    r.feed(&session());
+    let b = r.a.buttons.iter().find(|(_, s)| *s == input::Spot::Window(chrome::WinButton::Close)).unwrap().0;
+    r.a.motion(b.cx(), b.cy(), r.now);
+    r.settle();
+    r.save("close-hover");
+    let pm = r.a.pixmap().unwrap();
+    // Column to the left of the cross, away from the rounding. The image goes in BGRA.
+    let red = |y: f32| {
+        let c = pm.pixel(((b.x + 12.0) * scale) as u32, (y * scale) as u32).unwrap();
+        c.blue() > 150 && c.red() < 80
+    };
+    assert!(red(b.y + 1.0) && red(b.cy()) && red(b.bottom() - 1.0), "{b:?}");
+    assert!(!red(b.bottom() + 1.0), "{b:?}");
 }
 
 /// Nothing at the top overlaps even with the window at its minimum size, with each set of

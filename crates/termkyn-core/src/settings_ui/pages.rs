@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::demo::{self, Shot};
 use crate::sketch::{Bit, Part};
-use crate::termfont;
+use crate::{termfont, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -60,7 +60,7 @@ impl Page {
     pub fn subtitle(self) -> &'static str {
         tr(match self {
             Page::Look => "Language and how the window looks",
-            Page::Colors => "The text colors and what shows behind",
+            Page::Colors => "The window, the text and what shows behind",
             Page::Text => "The font and the spot where you type",
             Page::Typing => "Suggestions for commands and how passwords are hidden",
             Page::Welcome => "Your system at a glance when the terminal opens",
@@ -97,10 +97,13 @@ impl Page {
 const DARKS: &[u32] = &[0x1a1b21, 0x000000, 0x12151c, 0x10201f, 0x231a2c, 0x2a1b1b, 0x2b2d33];
 const LIGHTS: &[u32] = &[0xf6f6fa, 0xffffff, 0xfdf6e3, 0xeef4ee, 0xeaf1fb, 0xfaeef2, 0xe4e5ea];
 
+/// For the text: white and KDE's.
+const INKS: &[u32] = &[0xfcfcfc, 0xff615a, 0xf67400, 0xfdbc4b, 0x11d116, 0x1abc9c, 0x3daee9, 0xb57bd0];
+
 const TINTS: &[u32] = &[0xff6b6b, 0xffa552, 0xf2cf5b, 0x6fcf8e, 0x5cc8c8, 0x6aa9f7, 0xb48cf2, 0xf48fb1];
 
 fn rgb(list: &[u32]) -> Vec<Rgba> {
-    list.iter().map(|&v| crate::theme::hex(v)).collect()
+    list.iter().map(|&v| theme::hex(v)).collect()
 }
 
 fn pct(v: f32) -> String {
@@ -155,17 +158,6 @@ fn look(f: &mut Form, cfg: &mut Config) {
         Art::Part(Part::Mode),
         |c, v| c.general.theme_mode = v,
     );
-    f.toggle(
-        "System accent color",
-        "Uses the same color as the rest of the desktop",
-        &mut g.accent_from_system,
-        Art::Part(Part::SystemAccent),
-        |c| c.general.accent_from_system = true,
-    );
-    if !g.accent_from_system {
-        let all: Vec<Rgba> = ACCENTS.iter().map(|&(r, g, b)| Rgba::rgb8(r, g, b)).collect();
-        f.colors("Accent color", "For selected items, buttons and marks", &mut g.accent, &all, Art::Accent, |_| {});
-    }
     f.toggle("Animations", "Menus and tabs fade in smoothly", &mut g.animations, Art::Part(Part::Motion), |c| {
         c.general.animations = true
     });
@@ -205,15 +197,86 @@ fn look(f: &mut Form, cfg: &mut Config) {
 }
 
 fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
-    f.section("The colors");
+    f.section("The window");
     f.choice(
+        "Window colors",
+        |_| "The background, the menus and the settings. Each one has a light and a dark version",
+        &mut cfg.look.window,
+        WindowColors::ALL,
+        WindowColors::label,
+        Art::Part(Part::Tone),
+        |c, v| c.look.window = v,
+    );
+    let l = &mut cfg.look;
+    if l.window == WindowColors::Own {
+        f.colors(
+            "Dark background",
+            "The color when the window is dark",
+            &mut l.bg_dark,
+            &rgb(DARKS),
+            Art::Shot(Shot::Window),
+            |c| {
+                c.general.theme_mode = ThemeMode::Dark;
+            },
+        );
+        f.colors(
+            "Light background",
+            "The color when the window is light",
+            &mut l.bg_light,
+            &rgb(LIGHTS),
+            Art::Shot(Shot::Window),
+            |c| {
+                c.general.theme_mode = ThemeMode::Light;
+            },
+        );
+    }
+    f.toggle(
+        "System accent color",
+        "Uses the same color as the rest of the desktop",
+        &mut cfg.general.accent_from_system,
+        Art::Part(Part::SystemAccent),
+        |c| c.general.accent_from_system = true,
+    );
+    if !cfg.general.accent_from_system {
+        let all: Vec<Rgba> = ACCENTS.iter().map(|&(r, g, b)| Rgba::rgb8(r, g, b)).collect();
+        f.colors(
+            "Accent color",
+            "For selected items, buttons and marks",
+            &mut cfg.general.accent,
+            &all,
+            Art::Accent,
+            |_| {},
+        );
+    }
+    f.section("The text");
+    let mut scheme = cfg.look.scheme;
+    let changed = f.choice(
         "Text colors",
         |_| "The colors programs write with. Each one has a light and a dark version",
-        &mut cfg.look.scheme,
+        &mut scheme,
         Scheme::ALL,
         Scheme::label,
         Art::Shot(Shot::Colors),
-        |c, v| c.look.scheme = v,
+        Config::pick_scheme,
+    );
+    if changed {
+        cfg.pick_scheme(scheme);
+    }
+    if cfg.look.scheme == Scheme::Custom {
+        own_colors(f, cfg);
+    }
+    f.choice(
+        "Bold text",
+        |b| match b {
+            BoldColor::Color => "new versions, titles and whatever a program highlights stand out",
+            BoldColor::Bright => "what already has a color gets its lighter version",
+            BoldColor::Same => "only the letters are thicker",
+        },
+        &mut cfg.text.bold,
+        BoldColor::ALL,
+        BoldColor::label,
+        Art::Shot(Shot::Bold),
+        |c, v| c.text.bold = v,
     );
     let l = &mut cfg.look;
     f.toggle(
@@ -257,37 +320,6 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
             |c| c.look.blur = true,
         );
     }
-    let mut own = !l.bg_from_scheme;
-    f.toggle(
-        "Another background color",
-        "Instead of the one that comes with the text colors",
-        &mut own,
-        Art::Part(Part::Tint),
-        |_| {},
-    );
-    l.bg_from_scheme = !own;
-    if own {
-        f.colors(
-            "Dark background",
-            "The color when the window is dark",
-            &mut l.bg_dark,
-            &rgb(DARKS),
-            Art::Shot(Shot::Window),
-            |c| {
-                c.general.theme_mode = ThemeMode::Dark;
-            },
-        );
-        f.colors(
-            "Light background",
-            "The color when the window is light",
-            &mut l.bg_light,
-            &rgb(LIGHTS),
-            Art::Shot(Shot::Window),
-            |c| {
-                c.general.theme_mode = ThemeMode::Light;
-            },
-        );
-    }
     f.slider(
         "Space around the text",
         "The distance between the text and the edge",
@@ -298,6 +330,28 @@ fn colors(f: &mut Form, cfg: &mut Config, info: &Info) {
         &|v| format!("{v:.0} px"),
         Some(Art::Part(Part::Padding)),
     );
+}
+
+/// One row per color of the text, with what programs use it for. What is shown and changed is the
+/// one in use now, light or dark (`theme::own_inks`).
+fn own_colors(f: &mut Form, cfg: &mut Config) {
+    let list = rgb(INKS);
+    let now = theme::own_inks(cfg, f.ui.pal.dark);
+    let o = &mut cfg.own_colors;
+    let mut row = |label, desc, v: &mut Rgba, ink: u8| {
+        let mut c = now[usize::from(ink)];
+        if f.colors(label, desc, &mut c, &list, Art::Part(Part::Ink(ink)), |_| {}) {
+            *v = c;
+        }
+    };
+    row("Text", "What has no color of its own", &mut o.text, 0);
+    row("Bold", "New versions, titles and what stands out", &mut o.bold, 1);
+    row("Green", "Programs, package names and what went well", &mut o.green, 3);
+    row("Blue", "Folders", &mut o.blue, 5);
+    row("Cyan", "Links and details", &mut o.cyan, 7);
+    row("Purple", "Pictures and videos", &mut o.purple, 6);
+    row("Yellow", "Warnings", &mut o.yellow, 4);
+    row("Red", "Errors and compressed files", &mut o.red, 2);
 }
 
 fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
@@ -347,13 +401,6 @@ fn text(f: &mut Form, cfg: &mut Config, info: &Info) {
         &mut t.ligatures,
         Art::Shot(Shot::Ligatures),
         |c| c.text.ligatures = true,
-    );
-    f.toggle(
-        "Brighter bold",
-        "Bold text also gets the brighter color",
-        &mut t.bold_bright,
-        Art::Shot(Shot::Bold),
-        |c| c.text.bold_bright = true,
     );
     f.section("The cursor");
     f.choice(

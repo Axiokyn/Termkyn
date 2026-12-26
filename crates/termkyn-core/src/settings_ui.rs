@@ -139,13 +139,9 @@ fn content_column(panel: Rect) -> (f32, f32) {
     (panel.x + ((panel.w - w) * 0.5).max(CONTENT_X), w)
 }
 
-fn panel_bg(pal: &Palette) -> Rgba {
-    if pal.dark { Rgba::rgb8(0x1d, 0x1e, 0x23) } else { Rgba::rgb8(0xf4, 0xf4, 0xf7) }
-}
-
 /// A white veil over the panel, already blended: an opaque color is painted much faster.
 fn raised(pal: &Palette, a: f32) -> Rgba {
-    panel_bg(pal).mix(Rgba::WHITE, a)
+    pal.sheet.mix(Rgba::WHITE, a)
 }
 
 const ACCENTS: &[(u8, u8, u8)] = &[
@@ -315,7 +311,7 @@ impl Settings {
         p.clear();
         // The window (without the shadow), all of one tone: only the cards stand out.
         let win = self.chrome.window(p.width(), p.height());
-        let panel_bg = panel_bg(pal);
+        let panel_bg = pal.sheet;
         self.chrome.paint_frame(p, win, panel_bg, pal);
         let panel = Rect::new(
             win.x + SIDEBAR_W,

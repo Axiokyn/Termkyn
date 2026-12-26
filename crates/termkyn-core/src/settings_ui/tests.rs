@@ -77,7 +77,10 @@ impl Rig {
 fn all_on() -> Config {
     let mut c = Config::factory();
     c.general.accent_from_system = false;
-    c.look.bg_from_scheme = false;
+    c.look.window = WindowColors::Own;
+    c.look.bg_dark = Rgba::rgb8(0x4a, 0x1b, 0x21);
+    c.look.scheme = Scheme::Custom;
+    (c.own_colors.green, c.own_colors.bold) = (Rgba::rgb8(0x11, 0xd1, 0x16), Rgba::rgb8(0x3d, 0xae, 0xe9));
     c.commands.notify = true;
     (c.text.cursor, c.text.cursor_width) = (crate::config::CursorStyle::Bar, 3.0);
     // With this in view all the rows are there, and no slider starts at the end of its track.
@@ -428,6 +431,9 @@ fn every_option_can_be_clicked_and_is_saved() {
     assert_eq!(count(&|c| c.prompt.style != d.prompt.style), PromptStyle::ALL.len() - 1);
     assert_eq!(count(&|c| c.prompt.colors != d.prompt.colors), PromptColors::ALL.len() - 1);
     assert_eq!(count(&|c| c.work.effect != d.work.effect), Effect::ALL.len() - 1);
+    assert_eq!(count(&|c| c.look.window != d.look.window), WindowColors::ALL.len() - 1);
+    assert_eq!(count(&|c| c.look.scheme != d.look.scheme), Scheme::ALL.len() - 1);
+    assert_eq!(count(&|c| c.text.bold != d.text.bold), BoldColor::ALL.len() - 1);
     assert_eq!(count(&|c| c.work.at != d.work.at), WorkAt::ALL.len() - 1);
     assert_eq!(count(&|c| c.work.finish != d.work.finish), Finish::ALL.len() - 1);
     assert!(got.len() > 100, "few options: {}", got.len());
@@ -583,7 +589,17 @@ fn every_option_moves() {
         "Language",
         "Light or dark",
         "Window buttons",
+        "Window colors",
         "Text colors",
+        "Text",
+        "Bold",
+        "Green",
+        "Blue",
+        "Cyan",
+        "Purple",
+        "Yellow",
+        "Red",
+        "Bold text",
         "Background style",
         "Dark background",
         "Light background",
@@ -627,7 +643,7 @@ fn drawings_move_with_the_pointer_still() {
         assert!(r.w.next(r.now).is_none(), "{p:?}: does not stop");
         r.w.leave(r.now);
     }
-    assert_eq!(n, 9, "rows");
+    assert_eq!(n, 8, "rows");
 }
 
 /// Clicking a shortcut shows right away that it is waiting for the keys, without moving the

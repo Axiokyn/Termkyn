@@ -774,6 +774,41 @@ fr: Arc-en-ciel
 de: Regenbogen
 it: Arcobaleno
 
+en: Breeze
+es: Brisa
+pt: Brisa
+fr: Brise
+de: Breeze
+it: Brezza
+
+en: Contrast
+es: Contraste
+pt: Contraste
+fr: Contraste
+de: Kontrast
+it: Contrasto
+
+en: Graphite
+es: Grafito
+pt: Grafite
+fr: Graphite
+de: Graphit
+it: Grafite
+
+en: In color
+es: De color
+pt: Colorido
+fr: En couleur
+de: Farbig
+it: A colori
+
+en: Brighter
+es: Más claro
+pt: Mais claro
+fr: Plus clair
+de: Heller
+it: Più chiaro
+
 # xdg.rs
 
 en: path without a folder: {}
@@ -1568,13 +1603,6 @@ fr: rouge
 de: rot
 it: rosso
 
-en: green
-es: verde
-pt: verde
-fr: vert
-de: grün
-it: verde
-
 en: line
 es: línea
 pt: linha
@@ -2135,13 +2163,6 @@ fr: La langue et l’aspect de la fenêtre
 de: Sprache und Aussehen des Fensters
 it: La lingua e com’è la finestra
 
-en: The text colors and what shows behind
-es: Los colores del texto y lo que se ve detrás
-pt: As cores do texto e o que se vê atrás
-fr: Les couleurs du texte et ce qu’on voit derrière
-de: Die Textfarben und was dahinter zu sehen ist
-it: I colori del testo e ciò che si vede dietro
-
 en: The font and the spot where you type
 es: La letra y el lugar donde escribís
 pt: A letra e o lugar onde você escreve
@@ -2352,13 +2373,6 @@ fr: À quel point elle se détache du bureau
 de: Wie stark es sich vom Desktop abhebt
 it: Quanto si stacca dal desktop
 
-en: The colors
-es: Los colores
-pt: As cores
-fr: Les couleurs
-de: Die Farben
-it: I colori
-
 en: Text colors
 es: Colores del texto
 pt: Cores do texto
@@ -2456,13 +2470,6 @@ pt: O que transparece fica borrado e o texto se lê melhor
 fr: Ce qui transparaît est flou et le texte se lit mieux
 de: Was durchscheint, wird unscharf und der Text besser lesbar
 it: Ciò che traspare è sfocato e il testo si legge meglio
-
-en: Another background color
-es: Fondo de otro color
-pt: Fundo de outra cor
-fr: Fond d’une autre couleur
-de: Andere Hintergrundfarbe
-it: Sfondo di un altro colore
 
 en: Instead of the one that comes with the text colors
 es: En vez del que viene con los colores del texto
@@ -2582,20 +2589,6 @@ pt: Os sinais como =>, != e <= são desenhados como um só
 fr: Les signes comme =>, != et <= sont dessinés d’un seul trait
 de: Zeichen wie =>, != und <= werden als eines gezeichnet
 it: I segni come =>, != e <= si disegnano come uno solo
-
-en: Brighter bold
-es: Negrita más viva
-pt: Negrito mais vivo
-fr: Gras plus vif
-de: Kräftigeres Fett
-it: Grassetto più vivo
-
-en: Bold text also gets the brighter color
-es: El texto en negrita va, además, con el color más claro
-pt: O texto em negrito também fica com a cor mais clara
-fr: Le texte en gras prend aussi la couleur plus claire
-de: Fetter Text bekommt zusätzlich die hellere Farbe
-it: Il testo in grassetto prende anche il colore più chiaro
 
 en: The cursor
 es: El cursor
@@ -3960,6 +3953,174 @@ pt: Nada da senha é guardado: só se contam as teclas. Quem olhar a tela també
 fr: Rien du mot de passe n’est gardé : seules les touches sont comptées. Quelqu’un qui regarde l’écran peut aussi les compter, sauf avec « Pouls » ou « Rien ».
 de: Vom Passwort wird nichts gespeichert: Nur die Tasten werden gezählt. Wer auf den Bildschirm schaut, kann mitzählen, außer bei „Puls“ oder „Nichts“.
 it: Della password non si salva niente: si contano solo i tasti. Anche chi guarda lo schermo può contarli, tranne con «Battito» o «Niente».
+
+en: The window, the text and what shows behind
+es: La ventana, el texto y lo que se ve detrás
+pt: A janela, o texto e o que aparece atrás
+fr: La fenêtre, le texte et ce qui se voit derrière
+de: Das Fenster, der Text und was dahinter zu sehen ist
+it: La finestra, il testo e ciò che si vede dietro
+
+en: Window colors
+es: Colores de la ventana
+pt: Cores da janela
+fr: Couleurs de la fenêtre
+de: Fensterfarben
+it: Colori della finestra
+
+en: The background, the menus and the settings. Each one has a light and a dark version
+es: El fondo, los menús y los ajustes. Cada uno tiene versión clara y oscura
+pt: O fundo, os menus e as configurações. Cada uma tem versão clara e escura
+fr: Le fond, les menus et les réglages. Chacune a une version claire et une sombre
+de: Hintergrund, Menüs und Einstellungen. Jede hat eine helle und eine dunkle Version
+it: Lo sfondo, i menu e le impostazioni. Ognuno ha una versione chiara e una scura
+
+en: The text
+es: El texto
+pt: O texto
+fr: Le texte
+de: Der Text
+it: Il testo
+
+en: Bold text
+es: Texto en negrita
+pt: Texto em negrito
+fr: Texte en gras
+de: Fetter Text
+it: Testo in grassetto
+
+en: new versions, titles and whatever a program highlights stand out
+es: se destacan las versiones nuevas, los títulos y lo que un programa resalta
+pt: destacam-se as versões novas, os títulos e o que um programa realça
+fr: les nouvelles versions, les titres et ce qu’un programme met en avant ressortent
+de: neue Versionen, Titel und was ein Programm hervorhebt, fallen auf
+it: risaltano le versioni nuove, i titoli e ciò che un programma evidenzia
+
+en: what already has a color gets its lighter version
+es: lo que ya tiene color toma su versión más clara
+pt: o que já tem cor ganha a versão mais clara
+fr: ce qui a déjà une couleur prend sa version plus claire
+de: was schon eine Farbe hat, bekommt die hellere Version
+it: ciò che ha già un colore prende la versione più chiara
+
+en: only the letters are thicker
+es: solo cambia el grosor de las letras
+pt: só muda a espessura das letras
+fr: seules les lettres sont plus épaisses
+de: nur die Buchstaben sind dicker
+it: cambia solo lo spessore delle lettere
+
+en: Text
+es: Texto
+pt: Texto
+fr: Texte
+de: Text
+it: Testo
+
+en: What has no color of its own
+es: Lo que no tiene un color propio
+pt: O que não tem cor própria
+fr: Ce qui n’a pas de couleur propre
+de: Was keine eigene Farbe hat
+it: Ciò che non ha un colore proprio
+
+en: Bold
+es: Negrita
+pt: Negrito
+fr: Gras
+de: Fett
+it: Grassetto
+
+en: New versions, titles and what stands out
+es: Versiones nuevas, títulos y lo que se destaca
+pt: Versões novas, títulos e o que se destaca
+fr: Nouvelles versions, titres et ce qui ressort
+de: Neue Versionen, Titel und was auffällt
+it: Versioni nuove, titoli e ciò che risalta
+
+en: Green
+es: Verde
+pt: Verde
+fr: Vert
+de: Grün
+it: Verde
+
+en: Programs, package names and what went well
+es: Programas, nombres de paquetes y lo que salió bien
+pt: Programas, nomes de pacotes e o que deu certo
+fr: Programmes, noms de paquets et ce qui a réussi
+de: Programme, Paketnamen und was geklappt hat
+it: Programmi, nomi dei pacchetti e ciò che è riuscito
+
+en: Blue
+es: Azul
+pt: Azul
+fr: Bleu
+de: Blau
+it: Blu
+
+en: Folders
+es: Carpetas
+pt: Pastas
+fr: Dossiers
+de: Ordner
+it: Cartelle
+
+en: Cyan
+es: Celeste
+pt: Ciano
+fr: Cyan
+de: Cyan
+it: Ciano
+
+en: Links and details
+es: Enlaces y detalles
+pt: Links e detalhes
+fr: Liens et détails
+de: Links und Details
+it: Collegamenti e dettagli
+
+en: Purple
+es: Violeta
+pt: Roxo
+fr: Violet
+de: Violett
+it: Viola
+
+en: Pictures and videos
+es: Imágenes y videos
+pt: Imagens e vídeos
+fr: Images et vidéos
+de: Bilder und Videos
+it: Immagini e video
+
+en: Yellow
+es: Amarillo
+pt: Amarelo
+fr: Jaune
+de: Gelb
+it: Giallo
+
+en: Warnings
+es: Avisos
+pt: Avisos
+fr: Avertissements
+de: Warnungen
+it: Avvisi
+
+en: Red
+es: Rojo
+pt: Vermelho
+fr: Rouge
+de: Rot
+it: Rosso
+
+en: Errors and compressed files
+es: Errores y archivos comprimidos
+pt: Erros e arquivos compactados
+fr: Erreurs et fichiers compressés
+de: Fehler und komprimierte Dateien
+it: Errori e file compressi
 
 # main.rs
 

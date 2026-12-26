@@ -97,8 +97,7 @@ pub struct Menu {
 pub fn panel(p: &mut Painter, pal: &Palette, r: Rect, radius: f32) {
     let dark = pal.dark;
     p.shadow(r, radius, 12.0, Rgba::BLACK.with_alpha(if dark { 0.5 } else { 0.2 }), 4.0);
-    let base = if dark { Rgba::rgb8(0x27, 0x28, 0x2e) } else { Rgba::rgb8(0xfb, 0xfb, 0xfd) };
-    p.fill_rrect(r, radius, base.with_alpha(0.98));
+    p.fill_rrect(r, radius, pal.panel.with_alpha(0.98));
     // Dark border outside and a light edge inside (gives depth over any background).
     p.stroke_rrect(r, radius, 1.0, pal.panel_border);
     p.stroke_rrect(r.inset(1.0), radius - 1.0, 1.0, Rgba::WHITE.with_alpha(if dark { 0.06 } else { 0.5 }));

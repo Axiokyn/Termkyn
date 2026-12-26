@@ -16,7 +16,7 @@ pub const MARGIN: f32 = 24.0;
 pub const RADIUS: f32 = 10.0;
 /// Height of the top bar: the one in the settings windows and the one with the tabs.
 pub const TOP_H: f32 = 52.0;
-pub const TABS_H: f32 = 40.0;
+pub const TABS_H: f32 = 36.0;
 /// Strip for resizing: both inside the window and outside (over the shadow). Outside it is
 /// wide, since that is where people look for it; inside it is not, so as not to cover the
 /// scrollbar.
@@ -213,7 +213,7 @@ impl Chrome {
     fn cell(&self) -> (f32, f32, f32, f32) {
         match self.style {
             ButtonStyle::Stroke => (28.0, 28.0, 2.0, 12.0),
-            ButtonStyle::Block => (46.0, 36.0, 0.0, 0.0),
+            ButtonStyle::Block => (46.0, BLOCK_H, 0.0, 0.0),
             ButtonStyle::Lights => (20.0, 20.0, 0.0, 14.0),
             ButtonStyle::Chip => (26.0, 26.0, 10.0, 12.0),
         }
@@ -456,7 +456,10 @@ impl Chrome {
     }
 }
 
-/// Bottom rounding of the box of a strip button.
+/// Height of a strip button, the same in all the Axiokyn apps: it hangs from the edge and leaves a
+/// bit of the bar free below.
+const BLOCK_H: f32 = 32.0;
+/// Bottom rounding of its box.
 const BLOCK_RADIUS: f32 = 8.0;
 
 /// Rectangle with one radius per corner: top left, top right, bottom right and bottom left.
@@ -559,6 +562,20 @@ mod tests {
         }
     }
 
+    /// Whichever style is chosen, the buttons stay inside the bar with the tabs, which is the lowest
+    /// of the two.
+    #[test]
+    fn the_buttons_fit_in_the_tab_bar() {
+        use ButtonStyle::*;
+        for style in [Stroke, Block, Lights, Chip] {
+            let c = Chrome { top: TABS_H, ..chrome(style) };
+            let win = c.window(1000.0, 700.0);
+            for (_, r) in c.buttons(win) {
+                assert!(r.y >= win.y && r.bottom() < win.y + TABS_H, "{style:?}: {r:?}");
+            }
+        }
+    }
+
     /// On X11 with nobody to blend the windows there is no shadow, but it still resizes.
     #[test]
     fn resizes_without_a_shadow_too() {
@@ -602,7 +619,7 @@ mod tests {
     /// close one, also at the window corner.
     #[test]
     fn strip_buttons_are_round_at_the_bottom() {
-        let r = Rect::new(10.0, 0.0, 46.0, 36.0);
+        let r = Rect::new(10.0, 0.0, 46.0, BLOCK_H);
         let covers = |rads: [f32; 4], x: f32, y: f32| {
             let mut pm = tiny_skia::Pixmap::new(70, 40).unwrap();
             let mut res = crate::gfx::test_res();
@@ -612,9 +629,10 @@ mod tests {
         };
         let min = [0.0, 0.0, BLOCK_RADIUS, BLOCK_RADIUS];
         let close = [0.0, RADIUS, BLOCK_RADIUS, BLOCK_RADIUS];
-        assert!(covers(min, 10.5, 0.5) && covers(min, 55.5, 0.5) && covers(min, 33.0, 18.0));
-        assert!(!covers(min, 10.5, 35.5) && !covers(min, 55.5, 35.5));
-        assert!(covers(close, 10.5, 0.5) && !covers(close, 55.5, 0.5) && !covers(close, 55.5, 35.5));
+        assert!(covers(min, 10.5, 0.5) && covers(min, 55.5, 0.5) && covers(min, 33.0, 16.0));
+        let low = BLOCK_H - 0.5;
+        assert!(!covers(min, 10.5, low) && !covers(min, 55.5, low));
+        assert!(covers(close, 10.5, 0.5) && !covers(close, 55.5, 0.5) && !covers(close, 55.5, low));
     }
 
     #[test]

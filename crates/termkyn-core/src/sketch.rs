@@ -75,8 +75,10 @@ pub enum Part {
     Prompt(Bit),
     /// The color of one of the parts, and its icon.
     PromptColor(&'static str),
-    /// A background color of your own.
-    Tint,
+    /// The color of the window, with a menu open.
+    Tone,
+    /// One of your own text colors (its place in `OwnColors::inks`).
+    Ink(u8),
 }
 
 /// What can be chosen of the start of each line.
@@ -107,8 +109,8 @@ impl Art {
     pub fn animated(self) -> bool {
         match self {
             // These are only a look: there is nothing to see happen.
-            Art::Shot(s) => !matches!(s, Shot::Window | Shot::Colors | Shot::Cursor | Shot::Prompt),
-            Art::Part(p) => !matches!(p, Part::Mode | Part::PromptColor(_)),
+            Art::Shot(s) => !matches!(s, Shot::Window | Shot::Colors | Shot::Bold | Shot::Cursor | Shot::Prompt),
+            Art::Part(p) => !matches!(p, Part::Mode | Part::Tone | Part::PromptColor(_) | Part::Ink(_)),
             Art::Accent => true,
             Art::Buttons | Art::Language | Art::Font | Art::Glyph(_) => false,
         }
@@ -139,7 +141,6 @@ impl Art {
         match (self, label) {
             (Art::Shot(Shot::Corner), "Border in the accent color") => c.look.border_accent = on,
             (Art::Shot(Shot::Ligatures), _) => c.text.ligatures = on,
-            (Art::Shot(Shot::Bold), _) => c.text.bold_bright = on,
             (Art::Shot(Shot::AccentCursor), _) => c.text.cursor_accent = on,
             (Art::Shot(Shot::Faint), _) => c.look.readable = on,
             (Art::Part(Part::Blur), _) => c.look.blur = on,
@@ -920,7 +921,7 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             });
             return;
         }
-        Part::DropEdge | Part::DropWidth | Part::DropHeight | Part::DropHide => backdrop(c, pal.dark),
+        Part::Tone | Part::DropEdge | Part::DropWidth | Part::DropHeight | Part::DropHide => backdrop(c, pal.dark),
         _ => plain(c, &pal),
     }
     let scale = c.scale;
@@ -1063,18 +1064,55 @@ fn part(c: &mut Canvas, part: Part, env: &Env, play: Option<f32>) {
             ink.line(p, r.x + 27.0 * u, r.cy() - 1.6 * u, 25.0 * u, u, paper.with_alpha(0.75));
         }
         Part::Prompt(bit) => prompt_bit(p, bit, &pal, &ink, (w, h, u), play),
-        Part::Tint => {
-            let k = play.map_or(0.0, |t| smoothstep(t / 0.4));
-            // Through every hue, dark or light as the rest.
-            let (s, l) = if pal.dark { (0.34, 0.17) } else { (0.6, 0.9) };
-            let r = Rect::new(w * 0.14, h * 0.16, w * 0.72, h * 0.9);
-            p.fill_rrect(r, 5.0 * u, Rgba::from_hsl((225.0 + t * 80.0) % 360.0, s, l).fade(k));
-            p.stroke_rrect(r, 5.0 * u, 1.0, ink.edge.fade(k));
-            p.glyph("chevron-right", Rect::new(r.x + 5.0 * u, r.y + 6.0 * u, 12.0 * u, 12.0 * u), pal.fg.fade(k));
-            ink.line(p, r.x + 20.0 * u, r.y + 10.5 * u, 22.0 * u, u, pal.fg.fade(k));
-            ink.line(p, r.x + 8.0 * u, r.y + 23.0 * u, 38.0 * u, u, pal.fg.with_alpha(0.6).fade(k));
-            let to = Rect::centered(r.right() - 13.0 * u, h - 13.0 * u, 16.0 * u, 16.0 * u);
-            p.glyph("palette", shrinking(w, h, to, k), pal.accent_text(pal.panel));
+        Part::Tone => {
+            let (bg, over) = (theme::background(cfg, env.sys), Palette::over_terminal(cfg, env.sys));
+            let r = Rect::new(w * 0.1, h * 0.13, w * 0.8, h);
+            p.fill_rrect(r, 5.0 * u, bg);
+            p.stroke_rrect(r, 5.0 * u, 1.0, ink.edge);
+            p.fill_rrect(Rect::new(r.x + 5.0 * u, r.y + 4.0 * u, 26.0 * u, 8.0 * u), 3.0 * u, over.fg.with_alpha(0.14));
+            ink.line(p, r.x + 9.0 * u, r.y + 6.4 * u, 14.0 * u, u, over.fg);
+            // Where the color comes from, or two rows of text.
+            let mark = match cfg.look.window {
+                WindowColors::Text => Some("text"),
+                WindowColors::Own => Some("palette"),
+                _ => None,
+            };
+            if let Some(g) = mark {
+                p.glyph(g, Rect::new(r.x + 9.0 * u, r.y + 18.0 * u, 18.0 * u, 18.0 * u), over.fg);
+            } else {
+                ink.line(p, r.x + 6.0 * u, r.y + 18.0 * u, 24.0 * u, u, over.fg.with_alpha(0.7));
+                ink.line(p, r.x + 6.0 * u, r.y + 26.0 * u, 17.0 * u, u, over.fg.with_alpha(0.7));
+            }
+            // A menu, in its own shade, with the accent color.
+            let q = Rect::new(r.right() - 40.0 * u, r.y + 10.0 * u, 34.0 * u, 29.0 * u);
+            p.shadow(q, 4.0 * u, 4.0 * u, Rgba::BLACK.with_alpha(0.3), 1.0);
+            p.fill_rrect(q, 4.0 * u, pal.panel);
+            p.stroke_rrect(q, 4.0 * u, 1.0, pal.panel_border);
+            p.fill_rrect(Rect::new(q.x + 3.0 * u, q.y + 3.0 * u, q.w - 6.0 * u, 8.0 * u), 2.5 * u, pal.accent);
+            for (i, c) in [pal.on_accent, pal.fg, pal.fg].into_iter().enumerate() {
+                let y = q.y + (5.4 + i as f32 * 8.0) * u;
+                ink.line(p, q.x + 6.0 * u, y, [18.0, 14.0, 20.0][i] * u, u, c.with_alpha(0.85));
+            }
+        }
+        Part::Ink(i) => {
+            // On the window's background, the way it is going to look.
+            let (t, bold) = (theme::terminal(cfg, env.sys), Palette::over_terminal(cfg, env.sys).bold);
+            let c = match i {
+                0 => t.fg,
+                1 => bold.bytes(),
+                _ => t.palette[usize::from(i - 1).min(15)],
+            };
+            let c = Rgba::rgb8(c[0], c[1], c[2]);
+            let r = Rect::centered(w * 0.5, h * 0.5, 82.0 * u, 34.0 * u);
+            p.fill_rrect(r, 6.0 * u, theme::background(cfg, env.sys));
+            p.stroke_rrect(r, 6.0 * u, 1.0, ink.edge);
+            let glyph = ["text", "star", "close", "check", "warning", "folder", "image", "link"][usize::from(i).min(7)];
+            p.glyph(glyph, Rect::centered(r.x + 18.0 * u, r.cy(), 17.0 * u, 17.0 * u), c);
+            let k = if i == 1 { 1.5 } else { 1.0 };
+            for (row, len) in [(-4.5, 38.0), (4.5, 26.0)] {
+                let line = Rect::centered(r.x + (34.0 + len * 0.5) * u, r.cy() + row * u, len * u, 3.2 * k * u);
+                p.fill_rrect(line, line.h * 0.5, c);
+            }
         }
         Part::Live => {
             for (i, (k, speed)) in [(0.35, 2.1), (0.62, 0.7), (0.5, 1.3)].into_iter().enumerate() {

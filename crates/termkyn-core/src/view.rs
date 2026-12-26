@@ -272,6 +272,16 @@ fn div255(v: u32) -> u32 {
     (v + 128 + ((v + 128) >> 8)) >> 8
 }
 
+/// What bold text gets besides thicker letters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Bold {
+    Same,
+    /// The colors, their lighter version.
+    Bright,
+    /// What has no color, this one.
+    Ink([u8; 3]),
+}
+
 /// The app's own colors and how those of the text look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tones {
@@ -282,7 +292,7 @@ pub struct Tones {
     pub bad: Rgba,
     pub busy: Rgba,
     pub readable: bool,
-    pub bold_bright: bool,
+    pub bold: Bold,
     /// 1 if the pane has the focus; less, dimmed.
     pub strength: f32,
     /// Mark of each command on the side, and how long it took on the right.
@@ -612,13 +622,23 @@ impl View {
     /// The two colors of a cell. The background, only if it is not the window's.
     fn colors(&mut self, core: &Core, cell: &Cell, t: &Tones) -> ([u8; 3], Option<[u8; 3]>) {
         let mut fg = cell.fg;
-        if t.bold_bright
-            && cell.attr.has(Attr::BOLD)
+        let bold = if cell.attr.has(Attr::BOLD) { t.bold } else { Bold::Same };
+        if bold == Bold::Bright
             && let termkyn_vt::cell::ColorKind::Index(i @ 0..8) = fg.kind()
         {
             fg = Color::index(i + 8);
         }
-        let mut f = core.rgb(fg, true);
+        let mut f = match bold {
+            // Only over the window's background and with its text color: a program that sets one of the
+            // two already chose how it goes with the other.
+            Bold::Ink(c) if fg == Color::DEFAULT && cell.bg == Color::DEFAULT => {
+                match core.colors.fg.or(core.colors.bg) {
+                    None if !cell.attr.has(Attr::REVERSE) && !core.modes.reverse_screen => c,
+                    _ => core.rgb(fg, true),
+                }
+            }
+            _ => core.rgb(fg, true),
+        };
         let mut b = (cell.bg != Color::DEFAULT || core.colors.bg.is_some()).then(|| core.rgb(cell.bg, false));
         if cell.attr.has(Attr::REVERSE) != core.modes.reverse_screen {
             (f, b) = (b.unwrap_or_else(|| core.rgb(Color::DEFAULT, false)), Some(f));
@@ -1089,7 +1109,7 @@ pub mod tests {
         bad: Rgba { r: 1.0, g: 0.4, b: 0.4, a: 1.0 },
         busy: Rgba { r: 1.0, g: 0.7, b: 0.2, a: 1.0 },
         readable: false,
-        bold_bright: false,
+        bold: Bold::Same,
         strength: 1.0,
         marks: true,
     };
@@ -1137,6 +1157,38 @@ pub mod tests {
         ┌──────┬──────┐ ╔══╦══╗ ╭──╮ ▁▂▃▄▅▆▇█ ░▒▓ ⣿⡇⠿\r\n\
         │ box  │ more │ ║  ║  ║ │  │ \x1b[44m fill \x1b[48;2;200;80;40m color \x1b[0m\r\n\
         └──────┴──────┘ ╚══╩══╝ ╰──╯ àéîõü ñ ¿? e\u{301} ¡!\r\n";
+
+    /// Bold text gets its color, like dnf's new versions, only when the program chose no other.
+    #[test]
+    fn bold_in_color() {
+        let blue = [0x3d, 0xae, 0xe9];
+        let seen = |text: &str, bold: Bold| {
+            let mut b = Bench::new(8, 1, 12.0, 1.0);
+            b.t.feed(text.as_bytes());
+            let cell = b.t.grid.row(0).at(0);
+            let got = b.view.colors(&b.t, &cell, &Tones { bold, ..TONES });
+            let core: &Core = &b.t;
+            (got, [core.rgb(Color::DEFAULT, true), core.rgb(Color::index(1), true), core.rgb(Color::index(9), true)])
+        };
+        let ((f, b), [fg, ..]) = seen("\x1b[1mx", Bold::Ink(blue));
+        assert_eq!((f, b), (blue, None));
+        assert_eq!(seen("\x1b[1mx", Bold::Same).0.0, fg);
+        assert_eq!(seen("\x1b[1mx", Bold::Bright).0.0, fg);
+        // Not bold, with a color or a background of its own, inverted, or in a program with its own.
+        for text in [
+            "x",
+            "\x1b[1;31mx",
+            "\x1b[1;44mx",
+            "\x1b[1;7mx",
+            "\x1b]10;#abcdef\x07\x1b[1mx",
+            "\x1b]11;#102030\x07\x1b[1mx",
+        ] {
+            let ((f, b), _) = seen(text, Bold::Ink(blue));
+            assert!(f != blue && b != Some(blue), "{text:?}");
+        }
+        let ((f, _), [_, red, bright]) = seen("\x1b[1;31mx", Bold::Bright);
+        assert!(f == bright && f != red);
+    }
 
     /// Painting in pieces gives the same as painting everything again.
     #[test]

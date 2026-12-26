@@ -2,7 +2,7 @@
 //! desktop says.
 
 use crate::color::Rgba;
-use crate::config::{BgStyle, Config, Scheme, ThemeMode};
+use crate::config::{BgStyle, Config, OwnColors, Scheme, ThemeMode, WindowColors};
 use crate::xdg;
 use termkyn_vt::term::Theme;
 
@@ -58,7 +58,11 @@ pub struct Palette {
     /// Primary and secondary text.
     pub fg: Rgba,
     pub fg_dim: Rgba,
-    /// Background of menus and panels.
+    /// Bold text without a color of its own.
+    pub bold: Rgba,
+    /// Background of the settings window, and of the menus and everything that floats. They follow
+    /// the window's color.
+    pub sheet: Rgba,
     pub panel: Rgba,
     pub panel_border: Rgba,
     pub hover: Rgba,
@@ -123,6 +127,7 @@ impl Palette {
             line.with_alpha(cfg.look.border_opacity * if dark { 0.5 } else { 0.35 })
         };
         let pick = |d: u32, l: u32| hex(if dark { d } else { l });
+        let base = sheet_base(cfg, sys, dark);
         Palette {
             dark,
             accent,
@@ -131,11 +136,17 @@ impl Palette {
             border,
             fg,
             fg_dim: fg.with_alpha(0.62),
-            panel: pick(0x24252b, 0xf3f3f6),
+            bold: bold(cfg, background(cfg, sys)),
+            // (From pure white, a bit more: the cards on it are lighter.)
+            sheet: match dark {
+                true => base.lighten(0.013),
+                false => base.darken(if base.luminance() > 0.94 { 0.04 } else { 0.01 }),
+            },
+            panel: base.lighten(if dark { 0.057 } else { 0.5 }),
             panel_border: line.with_alpha(if dark { 0.12 } else { 0.10 }),
             hover: fg.with_alpha(if dark { 0.10 } else { 0.07 }),
             pressed: fg.with_alpha(if dark { 0.16 } else { 0.12 }),
-            field: if dark { hex(0x18191e).with_alpha(0.7) } else { Rgba::WHITE.with_alpha(0.8) },
+            field: if dark { base.darken(0.08).with_alpha(0.7) } else { Rgba::WHITE.with_alpha(0.8) },
             separator: fg.with_alpha(if dark { 0.16 } else { 0.14 }),
             shadow: Rgba::BLACK.with_alpha(if dark { 0.55 } else { 0.32 }),
             good: pick(0x4cc38a, 0x1f8f5c),
@@ -160,13 +171,35 @@ pub fn is_dark(cfg: &Config, sys: &SystemLook) -> bool {
 /// The terminal's background color, without opacity.
 pub fn background(cfg: &Config, sys: &SystemLook) -> Rgba {
     let dark = is_dark(cfg, sys);
-    if cfg.look.bg_from_scheme {
-        hex(colors(cfg.look.scheme, dark).bg)
-    } else if dark {
-        cfg.look.bg_dark
-    } else {
-        cfg.look.bg_light
+    let (d, l) = match cfg.look.window {
+        WindowColors::Text => return hex(ready(cfg, dark).0.bg),
+        WindowColors::Own => return if dark { cfg.look.bg_dark } else { cfg.look.bg_light },
+        WindowColors::Breeze => (0x232627, 0xeff0f1),
+        WindowColors::Contrast => (0x000000, 0xffffff),
+        WindowColors::Graphite => (0x303030, 0xe0e1e4),
+        WindowColors::Night => (0x10182f, 0xdde5fb),
+        WindowColors::Frost => (0x2e3440, 0xe3ebf5),
+        WindowColors::Ocean => (0x05262f, 0xdcf0f2),
+        WindowColors::Forest => (0x0f2a1c, 0xe2f2e5),
+        WindowColors::Grape => (0x2a1a3a, 0xf0e6fb),
+        WindowColors::Earth => (0x332a20, 0xf8eed6),
+    };
+    hex(if dark { d } else { l })
+}
+
+/// The color the settings and the menus start from: the window's, unless one chosen by hand goes
+/// against the theme or would leave their text hard to read.
+fn sheet_base(cfg: &Config, sys: &SystemLook, dark: bool) -> Rgba {
+    let own = background(cfg, sys).with_alpha(1.0);
+    let mut c = if own.is_dark() == dark { own } else { hex(ready(cfg, dark).0.bg) };
+    let fg = text_color(dark);
+    for _ in 0..20 {
+        if fg.contrast(&c) >= 9.0 {
+            break;
+        }
+        c = if dark { c.darken(0.08) } else { c.lighten(0.08) };
     }
+    c
 }
 
 /// The window background, from top to bottom: the layers that make up each style.
@@ -196,6 +229,35 @@ pub fn layers(cfg: &Config, pal: &Palette) -> Vec<[(f32, Rgba); 2]> {
     }
 }
 
+/// The ready-made colors: the chosen ones, or the ones your own started from.
+fn ready(cfg: &Config, dark: bool) -> (Colors, u32) {
+    colors(if cfg.look.scheme == Scheme::Custom { cfg.own_colors.base } else { cfg.look.scheme }, dark)
+}
+
+/// Your own text colors (`OwnColors::inks`). The ones not changed by hand are still those of the
+/// scheme they came from, so they follow light and dark.
+pub fn own_inks(cfg: &Config, dark: bool) -> [Rgba; 8] {
+    let o = &cfg.own_colors;
+    let (now, other) = (OwnColors::of(o.base, dark).inks(), OwnColors::of(o.base, !dark).inks());
+    let mut inks = o.inks();
+    for (i, c) in inks.iter_mut().enumerate() {
+        if *c == other[i] {
+            *c = now[i];
+        }
+    }
+    inks
+}
+
+/// The color of bold text without one of its own, over `bg`.
+fn bold(cfg: &Config, bg: Rgba) -> Rgba {
+    let dark = bg.is_dark();
+    let c = if cfg.look.scheme == Scheme::Custom { own_inks(cfg, dark)[1] } else { hex(ready(cfg, dark).1) };
+    readable(c, bg, INK_CONTRAST)
+}
+
+/// How much a text color has to stand out from a background it was not made for.
+const INK_CONTRAST: f32 = 3.0;
+
 /// The colors of a scheme: background, text and the usual 16.
 pub struct Colors {
     pub bg: u32,
@@ -203,7 +265,8 @@ pub struct Colors {
     pub c: [u32; 16],
 }
 
-pub fn colors(s: Scheme, dark: bool) -> Colors {
+/// The colors of a scheme, and the one for bold text.
+pub fn colors(s: Scheme, dark: bool) -> (Colors, u32) {
     let (bg, fg, c) = match (s, dark) {
         (Scheme::Bright, true) => (
             0x171717,
@@ -221,7 +284,23 @@ pub fn colors(s: Scheme, dark: bool) -> Colors {
                 0x718c00, 0xab8000, 0x4b7fc2, 0x9d6dbd, 0x36929a, 0x333332,
             ],
         ),
-        (Scheme::Own, true) => (
+        (Scheme::Breeze, true) => (
+            0x232627,
+            0xfcfcfc,
+            [
+                0x3b4045, 0xf04848, 0x11d116, 0xf67400, 0x1d99f3, 0xb57bd0, 0x1abc9c, 0xe3e5e7, 0x7f8c8d, 0xff7b6e,
+                0x1cdc9a, 0xfdbc4b, 0x3daee9, 0xcb9be0, 0x4fd6bd, 0xffffff,
+            ],
+        ),
+        (Scheme::Breeze, false) => (
+            0xeff0f1,
+            0x232627,
+            [
+                0x232627, 0xbf2f26, 0x0c7f13, 0xad5200, 0x1b6fb5, 0x8440a3, 0x0d7461, 0x7f8c8d, 0x667375, 0xd8432f,
+                0x1f8a2a, 0xbd6108, 0x2a7fc9, 0x9b52bb, 0x17826d, 0x31363b,
+            ],
+        ),
+        (Scheme::Own | Scheme::Custom, true) => (
             0x1a1b21,
             0xe6e7ee,
             [
@@ -229,7 +308,7 @@ pub fn colors(s: Scheme, dark: bool) -> Colors {
                 0x73dba8, 0xffd07a, 0x8bbaff, 0xccb0ff, 0x74dce6, 0xffffff,
             ],
         ),
-        (Scheme::Own, false) => (
+        (Scheme::Own | Scheme::Custom, false) => (
             0xf6f6fa,
             0x24262e,
             [
@@ -350,18 +429,39 @@ pub fn colors(s: Scheme, dark: bool) -> Colors {
             ],
         ),
     };
-    Colors { bg, fg, c }
+    let bold = match (s, dark) {
+        (Scheme::Breeze, true) => 0x3daee9,
+        // Without color, bold does not get one either.
+        (Scheme::Mono, _) => c[15],
+        _ => c[4],
+    };
+    (Colors { bg, fg, c }, bold)
 }
 
 /// The colors the engine uses: those of the scheme over the chosen background.
 pub fn terminal(cfg: &Config, sys: &SystemLook) -> Theme {
     let bg = background(cfg, sys);
     let dark = bg.is_dark();
-    let s = colors(cfg.look.scheme, dark);
+    let (s, _) = ready(cfg, dark);
+    let (mut fg, mut c) = (hex(s.fg), s.c.map(hex));
+    if cfg.look.scheme == Scheme::Custom {
+        let inks = own_inks(cfg, dark);
+        fg = readable(inks[0], bg, INK_CONTRAST);
+        for (i, own) in inks.into_iter().skip(2).enumerate() {
+            c[i + 1] = own;
+            c[i + 9] = if dark { own.lighten(0.25) } else { own.darken(0.15) };
+        }
+    }
+    // Over another background they shift only if they get lost in it. Not the first one, which is meant
+    // to, nor the grays.
+    if cfg.look.scheme == Scheme::Custom || bg != hex(s.bg) {
+        for i in (1..7).chain(9..15) {
+            c[i] = readable(c[i], bg, INK_CONTRAST);
+        }
+    }
     let pal = Palette::over_terminal(cfg, sys);
-    let fg = hex(s.fg);
     let cursor = if cfg.text.cursor_accent { readable(pal.accent, bg, 2.0) } else { fg };
-    Theme { fg: fg.bytes(), bg: bg.bytes(), cursor: cursor.bytes(), palette: s.c.map(|c| hex(c).bytes()), dark }
+    Theme { fg: fg.bytes(), bg: bg.bytes(), cursor: cursor.bytes(), palette: c.map(|c| c.bytes()), dark }
 }
 
 #[cfg(test)]
@@ -376,8 +476,9 @@ mod tests {
     fn schemes_are_readable() {
         for &s in Scheme::ALL {
             for dark in [true, false] {
-                let c = colors(s, dark);
+                let (c, bold) = colors(s, dark);
                 let bg = hex(c.bg);
+                assert!(hex(bold).contrast(&bg) >= 3.4, "{s:?} {dark} bold");
                 assert_eq!(bg.is_dark(), dark, "{s:?}");
                 assert!(hex(c.fg).contrast(&bg) >= 7.0 || s == Scheme::Sun, "{s:?} {dark} text");
                 for (i, v) in c.c.iter().enumerate().skip(1) {
@@ -401,10 +502,81 @@ mod tests {
         let mut c = Config::factory();
         c.general.theme_mode = ThemeMode::Auto;
         assert!(terminal(&c, &DARK).dark && !terminal(&c, &LIGHT).dark);
-        c.look.bg_from_scheme = false;
+        c.look.window = WindowColors::Own;
         c.look.bg_dark = Rgba::rgb8(250, 250, 240);
         assert!(!terminal(&c, &DARK).dark);
         assert!(!Palette::over_terminal(&c, &DARK).dark && Palette::resolve(&c, &DARK).dark);
+    }
+
+    /// Any text colors over any window color: the text, its colors and the bold can be read, and so
+    /// can the settings and the menus.
+    #[test]
+    fn any_text_over_any_window() {
+        let mut c = Config::factory();
+        c.general.theme_mode = ThemeMode::Auto;
+        c.own_colors.green = Rgba::rgb8(0x10, 0x10, 0x60);
+        for own in [0x1a1b21, 0x7a1010, 0x103a8a, 0xe0e000, 0x808080] {
+            (c.look.bg_dark, c.look.bg_light) = (hex(own), hex(own));
+            for sys in [&DARK, &LIGHT] {
+                for &w in WindowColors::ALL {
+                    for &s in Scheme::ALL {
+                        (c.look.window, c.look.scheme) = (w, s);
+                        let (t, pal) = (terminal(&c, sys), Palette::over_terminal(&c, sys));
+                        let rgb = |c: [u8; 3]| Rgba::rgb8(c[0], c[1], c[2]);
+                        let (bg, what) = (rgb(t.bg), format!("{w:?} {s:?} dark={} {own:x}", sys.dark));
+                        assert_eq!(bg.to_hex(), background(&c, sys).to_hex(), "{what}");
+                        // (Give or take the rounding to 8 bits. In the middle of the grays there is no more.)
+                        let min = if w == WindowColors::Own { 2.6 } else { 2.95 };
+                        for i in (1..7).chain(9..15) {
+                            let k = rgb(t.palette[i]).contrast(&bg);
+                            assert!(k >= min, "{what}: color {i}, {k:.2}");
+                        }
+                        assert!(pal.bold.contrast(&bg) >= min, "{what}: bold");
+                        for pal in [pal, Palette::resolve(&c, sys)] {
+                            for (on, min) in [(pal.sheet, 8.0), (pal.panel, 7.0)] {
+                                assert!(pal.fg.contrast(&on) >= min, "{what}: {:.2}", pal.fg.contrast(&on));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Your own colors: what was changed stays as it is, and the rest follows light and dark.
+    #[test]
+    fn own_colors_follow_the_theme() {
+        let mut c = Config::factory();
+        c.general.theme_mode = ThemeMode::Auto;
+        c.look.scheme = Scheme::Breeze;
+        let ready = [&DARK, &LIGHT].map(|s| terminal(&c, s));
+        c.pick_scheme(Scheme::Custom);
+        let own = [&DARK, &LIGHT].map(|s| terminal(&c, s));
+        for (a, b) in ready.iter().zip(&own) {
+            assert_eq!((a.fg, a.bg, &a.palette[..8]), (b.fg, b.bg, &b.palette[..8]));
+        }
+        c.own_colors.green = Rgba::rgb8(0x20, 0x90, 0x20);
+        for s in [&DARK, &LIGHT] {
+            assert_eq!(terminal(&c, s).palette[2], [0x20, 0x90, 0x20]);
+        }
+    }
+
+    /// The settings and the menus keep the look they had with Termkyn's own colors.
+    #[test]
+    fn panels_come_from_the_window() {
+        let mut c = Config::factory();
+        c.general.theme_mode = ThemeMode::Auto;
+        (c.look.window, c.look.scheme) = (WindowColors::Text, Scheme::Own);
+        for (sys, sheet, panel) in [(&DARK, 0x1d1e23, 0x27282e), (&LIGHT, 0xf4f4f7, 0xfbfbfd)] {
+            let pal = Palette::resolve(&c, sys);
+            for (got, want) in [(pal.sheet, sheet), (pal.panel, panel)] {
+                let near = got.bytes().iter().zip(hex(want).bytes()).all(|(a, b)| a.abs_diff(b) <= 1);
+                assert!(near, "{} is not {want:06x}", got.to_hex());
+            }
+        }
+        // And change with it.
+        c.look.window = WindowColors::Contrast;
+        assert!(Palette::resolve(&c, &DARK).sheet.luminance() < 0.002);
     }
 
     #[test]
