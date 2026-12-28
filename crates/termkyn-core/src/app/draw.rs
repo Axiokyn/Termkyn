@@ -112,10 +112,14 @@ pub(super) const HINT: f64 = 1.0;
 pub(super) const HALO: f32 = 24.0;
 
 /// What separates the tabs from the window edges: the same above, below and at the side.
-pub(super) const TAB_GAP: f32 = 6.0;
+pub(super) const TAB_GAP: f32 = 5.0;
 /// The air on each side of a tab, and its corners.
 const TAB_SIDE: f32 = 2.0;
 const TAB_RADIUS: f32 = 8.0;
+/// How narrow a tab gets before they start to scroll, and how wide with room to spare.
+const TAB_W: (f32, f32) = (96.0, 240.0);
+/// Size of its title.
+const TAB_TEXT: f32 = 13.0;
 
 fn clamp01(v: f32) -> f32 {
     v.clamp(0.0, 1.0)
@@ -756,7 +760,7 @@ impl App {
     /// The place of tab `i`.
     fn slot(&self, i: usize) -> Rect {
         let n = self.tabs.len().max(1) as f32;
-        let w = (self.strip.w / n).clamp(84.0, 210.0).min(self.strip.w.max(1.0));
+        let w = (self.strip.w / n).clamp(TAB_W.0, TAB_W.1).min(self.strip.w.max(1.0));
         Rect::new(self.strip.x + i as f32 * w - self.tab_scroll, self.strip.y, w, self.strip.h)
     }
 
@@ -854,31 +858,32 @@ impl App {
             let pill = cell.inset_xy(TAB_SIDE, TAB_GAP);
             let on = i == self.active;
             let hot = matches!(self.hover_spot, Some(Spot::Tab(id) | Spot::TabClose(id)) if id == t.id);
+            // All of them have a background, so that they are seen as tabs even when not in use.
+            let (used, over, idle) = if pal.dark { (0.19, 0.115, 0.075) } else { (0.17, 0.095, 0.065) };
             if on {
-                let k = if pal.dark { 0.11 } else { 0.08 };
                 if held {
                     p.shadow(pill, TAB_RADIUS, 6.0, Rgba::BLACK.with_alpha(0.35), 2.0);
                     p.fill_rrect(pill, TAB_RADIUS, pal.bg.with_alpha(1.0));
                 }
-                p.fill_rrect(pill, TAB_RADIUS, pal.fg.with_alpha(k * (0.5 + fade * 0.5)));
-            } else if hot {
-                p.fill_rrect(pill, TAB_RADIUS, pal.fg.with_alpha(0.05));
+                p.fill_rrect(pill, TAB_RADIUS, pal.fg.with_alpha(used * (0.5 + fade * 0.5)));
+            } else {
+                p.fill_rrect(pill, TAB_RADIUS, pal.fg.with_alpha(if hot { over } else { idle }));
             }
             let mark = self.tab_mark(t);
-            let mut x = pill.x + 12.0;
+            let mut x = pill.x + 13.0;
             if let Some(m) = &mark {
                 self.paint_mark(&mut p, m, Rect::centered(x + 6.0, pill.cy(), 14.0, 14.0));
                 x += 20.0;
             }
             let closing = hot || on && t.w > 110.0;
-            let end = pill.right() - if closing { 28.0 } else { 10.0 };
+            let end = pill.right() - if closing { 31.0 } else { 12.0 };
             let ink = if on { pal.fg.fade(fade) } else { pal.fg_dim.fade(fade) };
             let title = self.tab_title(i);
-            let shown = p.ellipsize(&title, 12.5, Weight::Regular, (end - x).max(0.0));
+            let shown = p.ellipsize(&title, TAB_TEXT, Weight::Regular, (end - x).max(0.0));
             p.text_in(
                 &shown,
                 Rect::new(x, pill.y, (end - x).max(0.0) + 1.0, pill.h),
-                12.5,
+                TAB_TEXT,
                 Weight::Regular,
                 ink,
                 HAlign::Left,
@@ -886,7 +891,7 @@ impl App {
             note_control("tab", &title, pill, on);
             buttons.push((pill.intersect(&self.strip).unwrap_or(pill), Spot::Tab(t.id)));
             if closing {
-                let r = Rect::centered(pill.right() - 15.0, pill.cy(), 20.0, 20.0);
+                let r = Rect::centered(pill.right() - 16.0, pill.cy(), 22.0, 22.0);
                 self.round_button(&mut p, r, "close", Spot::TabClose(t.id), 0.5, 0.7 * fade);
                 if r.right() <= self.strip.right() {
                     buttons.push((r, Spot::TabClose(t.id)));
@@ -1225,7 +1230,7 @@ impl App {
 
     /// A rough estimate, to avoid measuring with the font outside of drawing.
     fn res_width(&self, t: &str) -> f32 {
-        t.chars().count() as f32 * 6.6
+        t.chars().count() as f32 * 6.9
     }
 
     fn paint_tip(&mut self, p: &mut Painter, win: Rect) {

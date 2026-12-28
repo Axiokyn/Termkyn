@@ -477,6 +477,36 @@ fn narrow_bar() {
     }
 }
 
+/// The tabs that are not in use are seen as tabs too, not just as loose text, and the one in use
+/// stands out from them. Also with the window in the background.
+#[test]
+fn every_tab_can_be_seen() {
+    for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        for active in [true, false] {
+            let mut cfg = Config::factory();
+            cfg.general.theme_mode = mode;
+            cfg.look.bg_opacity = 1.0;
+            let mut r = Rig::new(cfg, 900.0, 300.0, 2.0);
+            r.key("ctrl+shift+t");
+            r.key("ctrl+shift+t");
+            r.a.chrome.active = active;
+            r.a.dirty.everything();
+            r.settle();
+            r.save(&format!("tabs-{name}-{active}"));
+            let y = r.a.strip.cy();
+            let at = |x: f32| {
+                let c = r.a.pixmap().unwrap().pixel((x * 2.0) as u32, (y * 2.0) as u32).unwrap().demultiply();
+                crate::color::Rgba::rgb8(c.red(), c.green(), c.blue())
+            };
+            let (idle, used) = (at(r.a.tabs[0].x + 7.0), at(r.a.tabs[2].x + 7.0));
+            let bar = at(r.a.tabs[1].x);
+            let (seen, more) = (idle.contrast(&bar), used.contrast(&idle));
+            assert!(seen >= 1.12 && more >= 1.12, "{name}, {active}: {seen} {more}");
+            assert!(used.contrast(&bar) > seen, "{name}, {active}");
+        }
+    }
+}
+
 /// A long notice fits even if the window is small, and stays for as long as it takes to read.
 #[test]
 fn long_toasts() {

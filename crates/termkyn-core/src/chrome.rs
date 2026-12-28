@@ -16,7 +16,7 @@ pub const MARGIN: f32 = 24.0;
 pub const RADIUS: f32 = 10.0;
 /// Height of the top bar: the one in the settings windows and the one with the tabs.
 pub const TOP_H: f32 = 52.0;
-pub const TABS_H: f32 = 36.0;
+pub const TABS_H: f32 = 40.0;
 /// Strip for resizing: both inside the window and outside (over the shadow). Outside it is
 /// wide, since that is where people look for it; inside it is not, so as not to cover the
 /// scrollbar.

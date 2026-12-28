@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/termkyn-vt", "crates/termkyn-core", "crates/termkyn", "crates/packager"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "MIT"
 rust-version = "1.95"
