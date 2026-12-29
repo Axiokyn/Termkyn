@@ -121,6 +121,9 @@ fn differ(a: &Pixmap, b: &Pixmap) -> f32 {
 #[test]
 fn drawings_differ() {
     let mut r = Rig::new(all_on(), 980.0, 900.0, true);
+    // One that is really there: without it, its card shows Termkyn's own.
+    let fonts = crate::fontdb::monospaced().into_iter().filter(|n| n != crate::termfont::OWN).take(1).collect();
+    r.w.set_info(Info { fonts, ..info() });
     let mut bad = Vec::new();
     for &p in Page::ALL {
         r.w.ui.thumbs.log.clear();
