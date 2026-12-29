@@ -16,7 +16,14 @@ struct Rig {
 }
 
 fn info() -> Info {
-    Info { fonts: vec!["Adwaita Mono".into()], installed: false, main: false, blur: true, dropdown: true }
+    Info {
+        fonts: vec!["Adwaita Mono".into()],
+        installed: false,
+        main: false,
+        flatpak: false,
+        blur: true,
+        dropdown: true,
+    }
 }
 
 impl Rig {
@@ -224,7 +231,7 @@ fn everything_fits_in_every_language() {
     crate::i18n::tests::each_language(|c| {
         for w in [980.0, win::MIN.0] {
             let mut r = Rig::new(all_on(), w + 48.0, 3200.0, false);
-            for info in [info(), Info { installed: true, main: true, ..info() }] {
+            for info in [info(), Info { installed: true, main: true, ..info() }, Info { flatpak: true, ..info() }] {
                 r.w.set_info(info);
                 for &p in Page::ALL {
                     r.w.ui.show_page(p);
@@ -243,6 +250,21 @@ fn everything_fits_in_every_language() {
             c.frame("sure", || r.settle());
         }
     });
+}
+
+/// From a Flatpak it does not offer to copy itself to the menu, where it already is. A copy from
+/// before can be removed.
+#[test]
+fn a_flatpak_is_already_in_the_menu() {
+    let mut r = Rig::new(all_on(), 980.0, 700.0, false);
+    let mut tall = |installed, flatpak| {
+        r.w.set_info(Info { installed, flatpak, ..info() });
+        r.whole(Page::About);
+        r.w.ui.content_height()
+    };
+    let with = tall(false, false);
+    assert!(tall(false, true) < with - 20.0);
+    assert_eq!(tall(true, true), with);
 }
 
 /// The bar on the right is grabbed with the mouse: the page follows it in the same frame,

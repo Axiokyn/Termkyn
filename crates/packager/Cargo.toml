@@ -1,6 +1,6 @@
 [package]
 name = "packager"
-description = "Builds the AppImage"
+description = "Builds the AppImage and gathers the files of the Flatpak"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

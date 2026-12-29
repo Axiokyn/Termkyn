@@ -182,12 +182,18 @@ fn kde(service: Option<&str>, app: Option<&str>) {
 
 /// Have the desktop open it when a terminal is needed.
 pub fn make_main() -> Result<(), String> {
-    install()?;
+    let bin = match crate::flatpak::launcher() {
+        Some(p) => p,
+        None => {
+            install()?;
+            paths().bin
+        }
+    };
+    let bin = bin.to_string_lossy();
     let mut v = lines();
     v.retain(|l| l.trim() != entry());
     v.insert(0, entry());
     write(&list(), (v.join("\n") + "\n").as_bytes())?;
-    let bin = paths().bin.to_string_lossy().into_owned();
     kde(Some(&entry()), Some(&bin));
     for schema in
         ["org.gnome.desktop.default-applications.terminal", "org.cinnamon.desktop.default-applications.terminal"]

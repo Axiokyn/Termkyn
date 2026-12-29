@@ -411,6 +411,7 @@ impl Host {
         Info {
             fonts: fontdb::monospaced(),
             installed: install::installed(),
+            flatpak: crate::flatpak::launcher().is_some(),
             main: install::is_main(),
             blur: self.screen.has_blur(),
             dropdown: self.screen.has_edges(),

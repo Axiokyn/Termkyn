@@ -26,6 +26,15 @@ chmod +x Termkyn-*.AppImage
 It is copied to your own folder and touches nothing in the system. `termkyn --uninstall` deletes
 what installing created and keeps the configuration. It comes dark, with a solid background.
 
+There is also a Flatpak, on the same page:
+
+```
+flatpak install --user Termkyn-*.flatpak
+```
+
+It works the same: a terminal has to reach your shell, your programs and your files, so it opens
+outside the sandbox.
+
 ## What it has
 
 - **A welcome with your computer's details**: system, processor, graphics, memory and disk, with the
@@ -107,13 +116,14 @@ packages are needed.
 scripts/build.sh              # the executable for a PC (x86_64)
 scripts/build.sh aarch64      # for ARM
 scripts/package.sh            # both AppImages, in dist/
+scripts/flatpak.sh            # both Flatpaks, in dist/ (it takes flatpak)
 scripts/licenses.sh           # rebuilds THIRD-PARTY-LICENSES.md
 cargo test --workspace        # the tests
 ```
 
 How it is split: `termkyn-vt` understands what programs send and keeps the text, `termkyn-core` draws
 and decides (without windows, which is why it can all be tested without a screen), `termkyn` talks to
-Wayland, X11 and the system, and `packager` builds the AppImage.
+Wayland, X11 and the system, and `packager` builds the packages.
 
 ## License
 

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.axiokyn.Termkyn</id>
+  <name>Termkyn</name>
+  <summary>A simple, complete terminal</summary>
+  <developer id="com.axiokyn">
+    <name>Axiokyn</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <launchable type="desktop-id">com.axiokyn.Termkyn.desktop</launchable>
+  <provides>
+    <binary>termkyn</binary>
+  </provides>
+  <description>
+    <p>A terminal that comes ready to use, with settings that show what each option does.</p>
+    <ul>
+      <li>Tabs, panes and a drop-down window that opens with one key</li>
+      <li>A prompt with the folder and the git branch, with nothing to configure</li>
+      <li>Suggestions while you type, and commands in color</li>
+      <li>Animated progress when updating, downloading, copying or compiling</li>
+      <li>A mark beside each command: whether it worked and how long it took</li>
+      <li>Images in the text, ligatures and color emoji</li>
+      <li>In English, Spanish, Brazilian Portuguese, French, German and Italian</li>
+    </ul>
+    <p>It does not use the network.</p>
+  </description>
+  <url type="homepage">https://axiokyn.com</url>
+  <url type="vcs-browser">https://github.com/Axiokyn/Termkyn</url>
+  <url type="bugtracker">https://github.com/Axiokyn/Termkyn/issues</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#ffcf87</color>
+    <color type="primary" scheme_preference="dark">#1e2128</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-29">
+      <description>
+        <p>First public version.</p>
+      </description>
+    </release>
+  </releases>
+</component>

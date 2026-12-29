@@ -1,0 +1,119 @@
+# Builds and tests Termkyn on a PC and on ARM, each on a real one; a tag "v*" publishes the release.
+#   build    formatting, lints and tests; the AppImage and the Flatpak, each opened for real with a
+#            program inside, which has to run on the computer itself and not in a sandbox
+#   release  on a "v*" tag: the four packages on the release page
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST: 1.100.1
+
+# Only actions from GitHub (actions/*) run here: the rest is done by hand.
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST"
+      - name: Tools
+        # zsh and fish are for the tests: without them, those are skipped.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q zsh fish fonts-dejavu-core flatpak appstream appstream-compose fuse3 xvfb xauth dbus
+          # bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 restricts.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: AppImage
+        run: scripts/package.sh ${{ matrix.arch }}
+      - name: Flatpak
+        run: scripts/flatpak.sh ${{ matrix.arch }}
+      - name: Test program
+        run: |
+          cat > /tmp/inside.sh <<'EOF'
+          # $1: where to leave the answer.
+          [ ! -e /.flatpak-info ] && [ -t 0 ] && echo "$TERM_PROGRAM $(uname -m) $(stty size)" > "$1"
+          EOF
+      - name: The AppImage opens
+        run: |
+          app=$(ls dist/*.AppImage)
+          "$app" --version
+          timeout 60 xvfb-run -a "$app" -e sh /tmp/inside.sh /tmp/appimage.txt
+          cat /tmp/appimage.txt
+      - name: The Flatpak opens
+        run: |
+          flatpak install --user -y --noninteractive dist/*.flatpak
+          # The bus starts inside the screen, so that what it opens knows about it.
+          timeout 120 xvfb-run -a dbus-run-session -- \
+            flatpak run com.axiokyn.Termkyn -e sh /tmp/inside.sh /tmp/flatpak.txt
+          cat /tmp/flatpak.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termkyn-${{ matrix.arch }}
+          path: |
+            dist/*.AppImage
+            dist/*.flatpak
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME and Cargo.toml says $version"
+            exit 1
+          fi
+          {
+            scripts/release-notes.py "$version"
+            cat <<'EOF'
+
+          ## Download
+
+          - **AppImage:** `x86_64` for a PC, `aarch64` for ARM. Make it executable and open it; there is nothing else to install. To have it in the application menu: Settings, About, Install.
+          - **Flatpak:** `flatpak install --user Termkyn-*.flatpak`. It opens outside the sandbox, because a terminal has to reach your shell, your programs and your files.
+          EOF
+          } > /tmp/notes.md
+          cat /tmp/notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Termkyn $version" --notes-file /tmp/notes.md \
+            dist/*.AppImage dist/*.flatpak

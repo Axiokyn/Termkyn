@@ -1,5 +1,6 @@
 //! Termkyn: a terminal for Linux.
 
+mod flatpak;
 mod host;
 mod install;
 mod ipc;
@@ -133,6 +134,10 @@ fn dokyn() -> std::path::PathBuf {
 }
 
 fn main() -> ExitCode {
+    if let Err(e) = flatpak::leave() {
+        eprintln!("termkyn: {e}");
+        return ExitCode::FAILURE;
+    }
     util::now();
     let path = Config::path();
     i18n::set(Config::read(&path).map_or(Language::Auto, |c| c.general.language));
@@ -162,6 +167,9 @@ fn main() -> ExitCode {
         Do::Version => {
             println!("termkyn {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
+        }
+        Do::Install if flatpak::launcher().is_some() => {
+            return done(Ok(()), tr("It’s there: open it from the menu like any application").into());
         }
         Do::Install => {
             return done(

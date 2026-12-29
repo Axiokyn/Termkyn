@@ -108,6 +108,8 @@ pub struct Info {
     /// It is in the applications menu, and it is the one the desktop opens.
     pub installed: bool,
     pub main: bool,
+    /// From a Flatpak: it is already in the menu, and it is not Termkyn that removes it.
+    pub flatpak: bool,
     /// The desktop can blur what is behind.
     pub blur: bool,
     /// It can be placed against an edge of the screen.

@@ -1045,7 +1045,8 @@ fn about(f: &mut Form, cfg: &mut Config, info: &Info, cmds: &mut Vec<Cmd>) {
     } else {
         ("Copies it to your folder and adds it to the menu", "Install")
     };
-    if f.button("Application menu", d, b, Art::Glyph("download")) {
+    // With a copy from before, that is the one the menu opens: it has to be possible to remove it.
+    if (info.installed || !info.flatpak) && f.button("Application menu", d, b, Art::Glyph("download")) {
         cmds.push(if info.installed { Cmd::Uninstall } else { Cmd::Install });
     }
     if info.main {
