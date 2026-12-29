@@ -321,6 +321,8 @@ mod tests {
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("ZDOTDIR", d.join("zsh"))
             .env("TERM", "xterm-256color")
+            // Some prompts say the folder, and the one of the project is called like what is looked for.
+            .current_dir(&d)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

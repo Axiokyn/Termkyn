@@ -19,6 +19,10 @@ env:
   CARGO_INCREMENTAL: 0
   RUST: 1.100.1
 
+defaults:
+  run:
+    shell: bash
+
 # Only actions from GitHub (actions/*) run here: the rest is done by hand.
 
 jobs:
@@ -51,11 +55,11 @@ jobs:
       - name: Lints
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee /tmp/step.txt
       - name: AppImage
-        run: scripts/package.sh ${{ matrix.arch }}
+        run: scripts/package.sh ${{ matrix.arch }} 2>&1 | tee /tmp/step.txt
       - name: Flatpak
-        run: scripts/flatpak.sh ${{ matrix.arch }}
+        run: scripts/flatpak.sh ${{ matrix.arch }} 2>&1 | tee /tmp/step.txt
       - name: Test program
         run: |
           cat > /tmp/inside.sh <<'EOF'
@@ -65,16 +69,27 @@ jobs:
       - name: The AppImage opens
         run: |
           app=$(ls dist/*.AppImage)
-          "$app" --version
-          timeout 60 xvfb-run -a "$app" -e sh /tmp/inside.sh /tmp/appimage.txt
-          cat /tmp/appimage.txt
+          {
+            "$app" --version
+            timeout 60 xvfb-run -a -e /dev/stdout "$app" -e sh /tmp/inside.sh /tmp/appimage.txt
+            cat /tmp/appimage.txt
+          } 2>&1 | tee /tmp/step.txt
       - name: The Flatpak opens
         run: |
-          flatpak install --user -y --noninteractive dist/*.flatpak
-          # The bus starts inside the screen, so that what it opens knows about it.
-          timeout 120 xvfb-run -a dbus-run-session -- \
-            flatpak run com.axiokyn.Termkyn -e sh /tmp/inside.sh /tmp/flatpak.txt
-          cat /tmp/flatpak.txt
+          {
+            flatpak install --user -y --noninteractive dist/*.flatpak
+            # The bus starts inside the screen, so that what it opens knows about it.
+            timeout 120 xvfb-run -a -e /dev/stdout dbus-run-session -- \
+              flatpak run com.axiokyn.Termkyn -e sh /tmp/inside.sh /tmp/flatpak.txt
+            cat /tmp/flatpak.txt
+          } 2>&1 | tee /tmp/step.txt
+      - name: What failed
+        # As a note of the run, which can be read without signing in; the log cannot.
+        if: failure()
+        run: |
+          text=$(grep -A 6 ' panicked at ' /tmp/step.txt || tail -n 30 /tmp/step.txt)
+          text=${text//'%'/%25}
+          echo "::error::${text//$'\n'/%0A}"
       - uses: actions/upload-artifact@v4
         with:
           name: termkyn-${{ matrix.arch }}
