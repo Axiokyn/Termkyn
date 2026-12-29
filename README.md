@@ -1,9 +1,24 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="88" alt="">
+
 # Termkyn
 
-An app by [Axiokyn](https://axiokyn.com). A simple, complete terminal for Linux.
+**A simple, complete terminal for Linux, in a single file.**
 
-It is **a single file** that uses no system library: it runs the same on any distribution, old or
-new, on Wayland or X11, on 64-bit PCs (x86_64) and ARM (aarch64).
+Wayland and X11 · x86_64 and ARM · Free software (MIT)
+
+[**Download**](https://github.com/Axiokyn/Termkyn/releases/latest) &nbsp;·&nbsp; [What it has](#what-it-has) &nbsp;·&nbsp; [Building](#building) &nbsp;·&nbsp; [axiokyn.com](https://axiokyn.com)
+
+<br>
+
+<img src="docs/screenshots/window.webp" alt="Termkyn: the welcome with the computer's details, the prompt, and a download with its bar animated in the text" width="900">
+
+</div>
+
+An app by [Axiokyn](https://axiokyn.com). It is **a single file** that uses no system library: it
+runs the same on any distribution, old or new, on Wayland or X11, on 64-bit PCs (x86_64) and ARM
+(aarch64).
 
 | Measured on KDE Plasma 6 (Ryzen 5 5600) | |
 |---|---|
@@ -36,6 +51,11 @@ It works the same: a terminal has to reach your shell, your programs and your fi
 outside the sandbox.
 
 ## What it has
+
+<p align="center">
+  <img src="docs/screenshots/panes.webp" alt="Three panes: a suggestion while typing, a download and some tests" width="49%">
+  <img src="docs/screenshots/settings.webp" alt="The settings, where each option has its own drawing" width="49%">
+</p>
 
 - **A welcome with your computer's details**: system, processor, graphics, memory and disk, with the
   logo of your distribution and gauges. Five styles, or none. It is built in, there is no need to
