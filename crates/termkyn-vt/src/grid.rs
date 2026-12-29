@@ -170,6 +170,20 @@ impl Grid {
         old.chain(self.screen.iter_mut().filter_map(|r| r.images.as_deref_mut())).flatten()
     }
 
+    /// Removes the images that `gone` says.
+    pub fn drop_images(&mut self, gone: impl Fn(&Placement) -> bool) {
+        let old = self.hist.iter_mut().map(|p| &mut p.images);
+        for list in old.chain(self.screen.iter_mut().map(|r| &mut r.images)) {
+            if let Some(l) = list {
+                l.retain(|p| !gone(p));
+                if l.is_empty() {
+                    *list = None;
+                }
+            }
+        }
+        self.touch_all();
+    }
+
     /// All the lines, with their absolute number.
     pub fn lines(&self) -> impl DoubleEndedIterator<Item = (usize, Cow<'_, Row>)> {
         self.numbers().filter_map(|l| Some((l, self.line(l)?)))

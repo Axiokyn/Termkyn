@@ -646,6 +646,23 @@ fn drawings_move_with_the_pointer_still() {
     assert_eq!(n, 8, "rows");
 }
 
+/// On a slow computer the drawings are made a few at a time: the last ones have to show up on their
+/// own, without waiting for the mouse to move.
+#[test]
+fn late_drawings_show_up() {
+    let mut r = Rig::new(all_on(), 980.0, 700.0, true);
+    r.w.ui.thumbs.patience = std::time::Duration::ZERO;
+    for &p in Page::ALL {
+        r.w.ui.show_page(p);
+        r.w.ui.again = true;
+        r.settle();
+        let got = r.w.pixmap().unwrap().data().to_vec();
+        r.w.ui.again = true;
+        r.w.render(r.now);
+        assert!(got == r.w.pixmap().unwrap().data(), "{p:?}: some were made and not shown");
+    }
+}
+
 /// Clicking a shortcut shows right away that it is waiting for the keys, without moving the
 /// mouse.
 #[test]

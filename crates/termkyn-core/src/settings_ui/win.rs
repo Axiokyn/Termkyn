@@ -302,6 +302,7 @@ impl Face for SettingsWin {
         self.ui.chrome.style = chrome::ButtonStyle::of(self.cfg.general.window_buttons);
         // Twice if drawings were missing: they get made in between, and the page never shows without
         // them.
+        let mut late = false;
         for _ in 0..2 {
             self.ui.tick(now);
             let mut p = Painter::new(again(pm), self.scale, &mut self.res);
@@ -313,10 +314,13 @@ impl Face for SettingsWin {
                 self.dirty = true;
             }
             // What the click changed is drawn in the next one.
-            if self.dirty || !self.ui.thumbs.make(&self.res.fonts) {
+            late = !self.dirty && self.ui.thumbs.make(&self.res.fonts);
+            if !late {
                 break;
             }
         }
+        // On a slow computer some are made after the last time: they show in the next one.
+        self.dirty |= late;
         self.damage = vec![Area::new(0, 0, pm.width() as i32, pm.height() as i32)];
     }
 

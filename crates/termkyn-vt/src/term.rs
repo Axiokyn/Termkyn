@@ -11,8 +11,8 @@ use crate::grid::{Grid, Head, split_wide};
 use crate::image::{self, Image, Placement};
 use crate::parser::{Params, Parser, Sink};
 pub use osc::percent_decode;
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
@@ -286,11 +286,17 @@ pub struct Core {
     /// What the shell itself has, in order: its own commands, the aliases, the functions.
     names: Vec<String>,
     images: kitty::Store,
+    /// The images on the screen and in the scrollback, in the order they came, what they take up at
+    /// most, and how much they can.
+    placed: VecDeque<Weak<Image>>,
+    placed_bytes: usize,
+    image_room: usize,
     next_key: u64,
 }
 
 const MAX_COMMANDS: usize = 5000;
 const MAX_TITLE: usize = 512;
+const IMAGE_ROOM: usize = 512 << 20;
 
 impl Term {
     pub fn new(cols: usize, rows: usize, history: usize) -> Term {
@@ -338,6 +344,9 @@ impl Term {
                 programs: None,
                 names: Vec::new(),
                 images: kitty::Store::default(),
+                placed: VecDeque::new(),
+                placed_bytes: 0,
+                image_room: IMAGE_ROOM,
                 next_key: 1,
             },
         }
@@ -809,6 +818,7 @@ impl Core {
     /// Puts an image where the cursor is, scrolling the screen as much as needed.
     /// `after`: the cursor ends up to the right of the image (otherwise, below its start).
     fn place(&mut self, mut p: Placement, after: Option<bool>) {
+        self.make_room(&p.image);
         p.col = self.x as u16;
         p.key = self.next_key;
         self.next_key += 1;
@@ -830,6 +840,37 @@ impl Core {
             self.x = (self.x + usize::from(cols)).min(self.cols() - 1);
         }
         self.pending = false;
+    }
+
+    /// Counts one more image. If they no longer fit, the oldest leave the screen and the scrollback:
+    /// a few bytes are enough to ask for a huge one, and a text can bring thousands.
+    fn make_room(&mut self, new: &Rc<Image>) {
+        let size = |im: &Rc<Image>| im.bytes() + size_of::<Placement>();
+        self.placed_bytes += size(new);
+        self.placed.push_back(Rc::downgrade(new));
+        if self.placed_bytes <= self.image_room {
+            return;
+        }
+        // The ones that are gone do not count, and each one only once, where it was last placed.
+        let mut seen = HashSet::new();
+        let mut live: VecDeque<_> = std::mem::take(&mut self.placed).into_iter().filter_map(|w| w.upgrade()).collect();
+        live = live.into_iter().rev().filter(|im| seen.insert(Rc::as_ptr(im))).collect();
+        self.placed_bytes = live.iter().map(size).sum();
+        // With some to spare, so as not to go through this for each one.
+        let mut gone = HashSet::new();
+        while self.placed_bytes > self.image_room / 4 * 3 && live.len() > 1 {
+            let Some(old) = live.pop_back() else { break };
+            self.placed_bytes -= size(&old);
+            gone.insert(Rc::as_ptr(&old));
+        }
+        self.placed = live.iter().rev().map(Rc::downgrade).collect();
+        if gone.is_empty() {
+            return;
+        }
+        let other = self.other.as_mut().map(|o| &mut o.grid);
+        for g in std::iter::once(&mut self.grid).chain(other) {
+            g.drop_images(|p| gone.contains(&Rc::as_ptr(&p.image)));
+        }
     }
 
     /// How many cells something of `w`×`h` pixels takes.

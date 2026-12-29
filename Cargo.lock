@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "packager"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "backhand",
  "sha2",
@@ -916,7 +916,7 @@ checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "termkyn"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "kbvm",
  "libc",
@@ -927,18 +927,16 @@ dependencies = [
  "termkyn-core",
  "termkyn-vt",
  "tiny-skia",
- "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-plasma",
- "wayland-protocols-wlr",
  "x11rb",
  "zune-jpeg",
 ]
 
 [[package]]
 name = "termkyn-core"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
@@ -951,12 +949,11 @@ dependencies = [
  "termkyn-vt",
  "tiny-skia",
  "toml",
- "unicode-width",
 ]
 
 [[package]]
 name = "termkyn-vt"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "unicode-width",
 ]

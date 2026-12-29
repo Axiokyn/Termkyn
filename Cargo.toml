@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/termkyn-vt", "crates/termkyn-core", "crates/termkyn", "crates/packager"]
 
 [workspace.package]
-version = "0.1.3"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.95"
@@ -25,9 +25,7 @@ toml = "0.8.23"
 # Wayland and X11, both in pure Rust (no libwayland, no libxcb).
 smithay-client-toolkit = { version = "0.20.0", default-features = false }
 wayland-client = "0.31"
-wayland-backend = "0.3"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.14.0", features = ["xkb", "shm", "render", "randr", "xinput", "cursor", "resource_manager", "sync", "shape"] }
 # Keyboard: XKB maps and dead keys without libxkbcommon.

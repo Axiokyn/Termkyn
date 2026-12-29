@@ -1,7 +1,6 @@
 # Termkyn
 
-An app by [Axiokyn](https://axiokyn.com). A simple, complete terminal for Linux, with the same
-design, settings and styles as [Dokyn](https://github.com/Axiokyn/Dokyn).
+An app by [Axiokyn](https://axiokyn.com). A simple, complete terminal for Linux.
 
 It is **a single file** that uses no system library: it runs the same on any distribution, old or
 new, on Wayland or X11, on 64-bit PCs (x86_64) and ARM (aarch64).
@@ -15,8 +14,9 @@ new, on Wayland or X11, on 64-bit PCs (x86_64) and ARM (aarch64).
 
 ## Installing
 
-Download the AppImage, make it executable and open it. To have it in the application menu:
-**Settings, About, Install**, or from another terminal:
+Download the AppImage from [Releases](https://github.com/Axiokyn/Termkyn/releases/latest), make it
+executable and open it. To have it in the application menu: **Settings, About, Install**, or from
+another terminal:
 
 ```
 chmod +x Termkyn-*.AppImage
@@ -24,9 +24,7 @@ chmod +x Termkyn-*.AppImage
 ```
 
 It is copied to your own folder and touches nothing in the system. `termkyn --uninstall` deletes
-what installing created and keeps the configuration. It comes dark, with a solid background. If you
-already use Dokyn, the first time it takes its look: language, accent color, window buttons and
-background.
+what installing created and keeps the configuration. It comes dark, with a solid background.
 
 ## What it has
 
@@ -97,11 +95,13 @@ The configuration is in `~/.config/termkyn/config.toml`.
 - No program inside can read what you copied, or type on the command line by itself.
 - A link does not run programs: if it leads to one, the folder it is in opens instead.
 - What you paste cannot carry hidden keys.
+- A text cannot fill the memory with images, or make Termkyn open the system's special files.
 - It does not use the network.
 
 ## Building
 
-It takes Rust 1.95 and `curl`, nothing else: no C compiler and no `-dev` packages.
+It takes Rust 1.95, `curl` and a linker (`cc`, from GCC or Clang). No C code is compiled and no `-dev`
+packages are needed.
 
 ```
 scripts/build.sh              # the executable for a PC (x86_64)

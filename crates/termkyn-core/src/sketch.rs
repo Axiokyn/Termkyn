@@ -175,6 +175,8 @@ pub struct Thumbs {
     seen: Option<(Config, SystemLook, f32)>,
     /// The ones that were asked for and are not there yet.
     jobs: Vec<Job>,
+    /// How long a frame waits for the ones in view.
+    pub patience: Duration,
     /// A control is being dragged: only what is urgent is redone.
     pub paused: bool,
     /// When off, their places stay empty (to test the controls quickly).
@@ -228,6 +230,7 @@ impl Default for Thumbs {
             rev: 0,
             seen: None,
             jobs: Vec::new(),
+            patience: IN_VIEW,
             paused: false,
             on: true,
             still: false,
@@ -356,13 +359,14 @@ impl Thumbs {
         let Some((_, sys, scale)) = self.seen.as_ref().filter(|_| !self.jobs.is_empty()) else { return false };
         self.jobs.sort_by_key(|j| !j.seen);
         let (jobs, next, t0, lang) = (&self.jobs, AtomicUsize::new(0), Instant::now(), crate::i18n::current());
+        let patience = self.patience;
         let work = || {
             let (mut res, mut out) = (Res::new(fonts.clone()), Vec::new());
             loop {
                 let i = next.fetch_add(1, Relaxed);
                 let Some(j) = jobs.get(i) else { break };
                 // The first one always gets made: that way it always ends.
-                if i > 0 && t0.elapsed() > if j.seen { IN_VIEW } else { AHEAD } {
+                if i > 0 && t0.elapsed() > if j.seen { patience } else { AHEAD } {
                     break;
                 }
                 let env = Env { cfg: &j.cfg, sys, reel: None, wall: None };

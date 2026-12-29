@@ -1,6 +1,7 @@
 //! Images with the Kitty protocol: they are sent once and then placed wherever needed.
 
 use super::*;
+use std::io::Read;
 
 /// Maximum memory for the stored images.
 const QUOTA: usize = 256 << 20;
@@ -135,13 +136,17 @@ impl Core {
             b'd' => data,
             b'f' | b't' => {
                 let path = std::path::PathBuf::from(String::from_utf8_lossy(&data).into_owned());
+                let path = path.canonicalize().map_err(|_| "ENOENT:no file")?;
                 let meta = std::fs::metadata(&path).map_err(|_| "ENOENT:no file")?;
-                if !meta.is_file() || meta.len() > QUOTA as u64 {
+                // The system's own say they are empty and some never end.
+                let system = ["/proc", "/sys", "/dev"].iter().any(|d| path.starts_with(d));
+                if !meta.is_file() || meta.len() > QUOTA as u64 || system && !path.starts_with("/dev/shm") {
                     return Err("EINVAL:bad file");
                 }
-                let d = std::fs::read(&path).map_err(|_| "EPERM:unreadable")?;
+                let mut d = Vec::new();
+                let file = std::fs::File::open(&path).map_err(|_| "EPERM:unreadable")?;
+                file.take(QUOTA as u64).read_to_end(&mut d).map_err(|_| "EPERM:unreadable")?;
                 // Only what claims to be temporary and from this protocol is deleted.
-                let path = path.canonicalize().unwrap_or(path);
                 let temp =
                     path.starts_with("/tmp") || path.starts_with("/dev/shm") || path.starts_with(std::env::temp_dir());
                 if a.letter(b't', b'd') == b't' && temp && path.to_string_lossy().contains("tty-graphics-protocol") {

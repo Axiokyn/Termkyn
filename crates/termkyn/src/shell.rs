@@ -53,7 +53,7 @@ pub const FORGET: &[&str] = &[
 ];
 
 /// Where the files the shells read are kept.
-fn data_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     xdg::data_home().join("termkyn/shell")
 }
 

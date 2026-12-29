@@ -314,6 +314,44 @@ fn images() {
     assert_eq!(l, 4);
 }
 
+/// A text could name a file that never ends (`/proc/self/pagemap`) and take all the memory.
+#[test]
+fn an_image_is_not_read_from_the_system() {
+    let ask = |path: &str| {
+        let mut t = run(20, 5, "");
+        t.feed(format!("\x1b_Ga=T,t=f,f=32,s=1,v=1,i=3;{}\x1b\\", image::to_base64(path.as_bytes())).as_bytes());
+        reply(&mut t)
+    };
+    for path in ["/proc/self/status", "/proc/self/../self/status", "/sys/kernel/uevent_seqnum", "/dev/null"] {
+        assert_eq!(ask(path), "^_Gi=3;EINVAL:bad file^\\", "{path}");
+    }
+    let own = std::env::temp_dir().join(format!("termkyn-image-{}", std::process::id()));
+    std::fs::write(&own, [9; 4]).unwrap();
+    assert_eq!(ask(&own.to_string_lossy()), "^_Gi=3;OK^\\");
+    std::fs::remove_file(&own).unwrap();
+}
+
+/// The images in the scrollback have a limit too: the oldest leave, the newest stays.
+#[test]
+fn images_do_not_fill_the_memory() {
+    let mut t = run(20, 5, "");
+    t.image_room = 100_000;
+    // Of 100×100 px, solid: 40 KB each.
+    let left = |t: &Term| t.grid.heads().map(|(_, r)| r.images.len()).sum::<usize>();
+    for _ in 0..50 {
+        t.feed(b"\x1bPq\"1;1;100;100#1~\x1b\\\r\n");
+        assert!((1..=2).contains(&left(&t)), "{}", left(&t));
+    }
+    // The same one many times takes up the memory of one.
+    t.feed(b"\x1b[H\x1b[2J\x1b[3J");
+    let data = image::to_base64(&[9; 100 * 100 * 3]);
+    t.feed(format!("\x1b_Ga=t,q=2,f=24,s=100,v=100,i=7;{data}\x1b\\").as_bytes());
+    for _ in 0..50 {
+        t.feed(b"\x1b_Ga=p,q=2,i=7\x1b\\\r\n");
+    }
+    assert_eq!(left(&t), 50);
+}
+
 /// An image of our own goes under the text, can have its drawing changed, leaves with its row.
 #[test]
 fn own_image() {

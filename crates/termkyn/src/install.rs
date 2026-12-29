@@ -126,6 +126,8 @@ pub fn uninstall() -> Result<(), String> {
             _ => {}
         }
     }
+    // What the shells read: it is written again when starting. The ones open go back to their prompt.
+    let _ = std::fs::remove_dir_all(crate::shell::data_dir());
     // The folders, only if they ended up empty.
     for d in p.bin.ancestors().skip(1).take(2) {
         let _ = std::fs::remove_dir(d);
