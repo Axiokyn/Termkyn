@@ -15,6 +15,7 @@ mod wl;
 mod x11;
 
 use host::{Host, Open};
+use ipc::Only;
 use std::process::ExitCode;
 use termkyn_core::config::{Config, Language, PromptStyle};
 use termkyn_core::i18n::{self, later, tr};
@@ -183,7 +184,8 @@ fn main() -> ExitCode {
                 trf!("Done. The configuration was kept in {}.", Config::dir().display()),
             );
         }
-        Do::DropDown if ipc::toggle() => return ExitCode::SUCCESS,
+        Do::DropDown if ipc::ask(Only::DropDown, ipc::token().as_deref()) => return ExitCode::SUCCESS,
+        Do::Settings if ipc::ask(Only::Settings, ipc::token().as_deref()) => return ExitCode::SUCCESS,
         _ => {}
     }
     // It is looked for while the rest gets ready.
@@ -209,9 +211,7 @@ fn main() -> ExitCode {
     if !existed && let Err(e) = cfg.save_to(&path) {
         eprintln!("termkyn: {e}");
     }
-    let token = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
+    let token = ipc::token();
     let run = || -> Result<(), String> {
         let mut h = Host::new(connect()?, cfg, fonts)?;
         match args.what {
@@ -219,7 +219,7 @@ fn main() -> ExitCode {
             what => {
                 let dropdown = what == Do::DropDown;
                 if dropdown {
-                    h.ipc = ipc::listen();
+                    h.ipc = ipc::listen(Only::DropDown);
                 }
                 h.open_window(Open { cwd: args.cwd, argv: args.argv, first: !dropdown, token, dropdown });
             }
@@ -230,11 +230,7 @@ fn main() -> ExitCode {
         } else if !existed && std::env::var_os("APPIMAGE").is_some() && !install::installed() {
             h.say_all(tr("To have it in the application menu: Settings, About"), "info");
         }
-        let r = h.run();
-        if h.ipc.is_some() {
-            ipc::cleanup();
-        }
-        r
+        h.run()
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,

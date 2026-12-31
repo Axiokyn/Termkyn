@@ -34,6 +34,15 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.1" date="2026-12-31">
+      <description>
+        <ul>
+          <li>The drop-down tells the dock or the menu it was opened from that it is already on view, so that they stop waiting for a window.</li>
+          <li>Its shortcut pressed several times in a row no longer loses any of them.</li>
+          <li>The settings are a single window: asking for them again brings to the front the one that is open.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-29">
       <description>
         <p>First public version.</p>

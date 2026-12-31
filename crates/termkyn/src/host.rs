@@ -1,6 +1,7 @@
 //! The program: brings the windows, the panes and the desktop together in a single loop.
 
 use crate::install;
+use crate::ipc::{self, Door, Only};
 use crate::out;
 use crate::place::{Place, Sizes};
 use crate::pty::{Done, Pty};
@@ -152,7 +153,9 @@ pub struct Host {
     pipe: (OwnedFd, Arc<OwnedFd>),
     incoming: Vec<Incoming>,
     watch: Option<out::Watch>,
-    pub ipc: Option<std::os::unix::net::UnixListener>,
+    /// Where the other Termkyns ask for the drop-down and for the settings, if they are here.
+    pub ipc: Option<Door>,
+    settings_door: Option<Door>,
     next_id: WinId,
     session_at: Option<f64>,
     /// The size of the last window, not saved yet.
@@ -161,7 +164,7 @@ pub struct Host {
     wanted: Option<Config>,
     /// From when what is being dragged can be applied again.
     live_at: f64,
-    /// When the drop-down was hidden.
+    /// When the drop-down hid by itself.
     hidden_at: f64,
     buf: Vec<u8>,
     pub quit: bool,
@@ -242,6 +245,7 @@ impl Host {
             incoming: Vec::new(),
             watch: out::Watch::new(),
             ipc: None,
+            settings_door: None,
             next_id: 1,
             session_at: None,
             place: None,
@@ -389,12 +393,17 @@ impl Host {
         });
     }
 
-    /// The settings window: only one; if it is already there, it comes to the front.
+    /// The settings window: only one, here or in another Termkyn; if it is already there, it comes
+    /// to the front.
     pub fn open_settings(&mut self, token: Option<String>) {
         if let Some(w) = self.wins.iter().find(|w| w.app().is_none()) {
             self.screen.raise(w.id, token);
             return;
         }
+        if ipc::ask(Only::Settings, token.as_deref()) {
+            return;
+        }
+        self.settings_door = ipc::listen(Only::Settings);
         // So that the previews of the welcome are of this machine.
         self.read_facts();
         let win = SettingsWin::new(self.cfg.clone(), self.sys.clone(), self.info(), self.fonts.clone());
@@ -485,7 +494,7 @@ impl Host {
                 let s = (u - t).max(0.0);
                 Timespec { tv_sec: s as i64, tv_nsec: ((s.fract()) * 1.0e9) as i64 }
             });
-            // The order: the screen, the notice from other threads, the files, the request from another
+            // The order: the screen, the notice from other threads, the files, the requests from another
             // Termkyn, what is being pasted and the programs.
             let mut ids: Vec<PaneId> = Vec::with_capacity(self.ptys.len());
             let ready: Vec<PollFlags> = {
@@ -494,7 +503,7 @@ impl Host {
                     PollFd::new(&self.pipe.0, PollFlags::IN),
                 ];
                 fds.extend(self.watch.iter().map(|w| PollFd::new(&w.fd, PollFlags::IN)));
-                fds.extend(self.ipc.iter().map(|l| PollFd::new(l, PollFlags::IN)));
+                fds.extend(self.ipc.iter().chain(&self.settings_door).map(|d| PollFd::new(&d.l, PollFlags::IN)));
                 fds.extend(self.incoming.iter().map(|i| PollFd::new(&i.fd, PollFlags::IN)));
                 for (id, p) in self.ptys.iter().filter(|(_, p)| !p.over) {
                     let w = if p.pending() { PollFlags::OUT } else { PollFlags::empty() };
@@ -511,7 +520,7 @@ impl Host {
             let mut on = || it.next().is_some_and(|r| !r.is_empty());
             let (screen, woke) = (on(), on());
             let files = self.watch.is_some() && on();
-            let asked = self.ipc.is_some() && on();
+            let asked = [self.ipc.is_some() && on(), self.settings_door.is_some() && on()].contains(&true);
             let coming: Vec<bool> = self.incoming.iter().map(|_| on()).collect();
             let programs: Vec<PaneId> = ids.into_iter().filter(|_| on()).collect();
 
@@ -687,6 +696,7 @@ impl Host {
         let lost = w.conf.is_some_and(|o| o.state.active) && !c.state.active;
         if lost && hide_on_blur && w.app().is_some_and(|a| a.dropdown) {
             self.hide(i);
+            self.hidden_at = now();
             return;
         }
         w.conf = Some(c);
@@ -955,6 +965,8 @@ impl Host {
                         for p in a.panes.keys() {
                             self.ptys.remove(p);
                         }
+                    } else {
+                        self.settings_door = None;
                     }
                 }
                 self.screen.close(win);
@@ -1069,11 +1081,15 @@ impl Host {
         self.apply(cfg, sys);
     }
 
-    /// Another Termkyn asks to show or hide the drop-down.
+    /// Another Termkyn asks to show or hide the drop-down, or for the settings.
     fn asked(&mut self) {
-        let Some(l) = &self.ipc else { return };
-        for token in crate::ipc::requests(l) {
+        let of = |d: &Option<Door>| d.as_ref().map(ipc::requests).unwrap_or_default();
+        let (toggles, settings) = (of(&self.ipc), of(&self.settings_door));
+        for token in toggles {
             self.toggle(token);
+        }
+        for token in settings {
+            self.open_settings(token);
         }
     }
 
@@ -1103,7 +1119,7 @@ impl Host {
             // If it just hid by itself, it is because the same click that asks for it took its focus away.
         } else if self.ipc.is_some() {
             self.open_window(Open { dropdown: true, token, ..Open::default() });
-        } else if !crate::ipc::toggle()
+        } else if !ipc::ask(Only::DropDown, token.as_deref())
             && let Ok(me) = std::env::current_exe()
             && let Some(me) = me.to_str()
         {
@@ -1116,7 +1132,6 @@ impl Host {
         (w.hidden, w.conf, w.shape) = (true, None, None);
         w.owed.clear();
         w.rest_at = None;
-        self.hidden_at = now();
         self.screen.close(w.id);
     }
 

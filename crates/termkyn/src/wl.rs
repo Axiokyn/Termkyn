@@ -441,6 +441,11 @@ impl Screen for Wayland {
                 l.set_size(0, 0);
                 l.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
                 l.commit();
+                // Without this it could end up without the keyboard, and whoever opened it (a dock)
+                // does not know that it is already on view.
+                if let (Some(a), Some(t)) = (&s.activation, &spec.token) {
+                    a.activate::<State>(l.wl_surface(), t.clone());
+                }
                 measured = false;
                 Role::Layer(l)
             }
